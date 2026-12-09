@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nagaraju Restaurant — Delivery Order State Machines (v0.6 Final)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .dot-grid {
+      background-color: #f8fafc;
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .svg-node { cursor: pointer; transition: filter 0.15s ease; }
+    .svg-node:hover { filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.14)); }
+    .svg-node.selected rect.node-box { stroke-width: 3px; filter: drop-shadow(0 0 0 3px rgba(79,70,229,0.25)); }
+    .svg-node.fix-highlight rect.node-box {
+      stroke: #7c3aed !important;
+      stroke-width: 2.6px !important;
+      filter: drop-shadow(0 0 9px rgba(124, 58, 237, 0.28));
+    }
+    .edge-path { fill: none; transition: opacity 0.15s ease, stroke-width 0.15s ease; }
+    .dimmed { opacity: 0.2; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+        FSM
+      </div>
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Nagaraju Restaurant — Delivery State Machines</h1>
+          <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">v0.6 Locked</span>
+        </div>
+        <p class="text-xs text-slate-500">Master + all 5 roles (User, Counter, KOT, Delivery Boy, Admin). Click any state to inspect guards &amp; fixes.</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 flex-wrap">
+      <button id="toggleFixBtn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100 transition flex items-center gap-1.5">
+        <span id="fixDot" class="w-2 h-2 rounded-full bg-violet-600"></span>
+        <span>Highlight v0.6 Fixes</span>
+      </button>
+      <div id="zoomControls" class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200">
+        <button id="zoomOutBtn" type="button" class="px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white rounded-md transition" title="Zoom out">−</button>
+        <span id="zoomLabel" class="px-2 text-xs font-medium text-slate-600 mono">100%</span>
+        <button id="zoomInBtn" type="button" class="px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white rounded-md transition" title="Zoom in">+</button>
+        <button id="zoomResetBtn" type="button" class="px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white rounded-md transition border-l border-slate-200 ml-0.5" title="Fit to screen">Fit</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navigation Tabs (Core | Roles | Audit) -->
+  <nav class="bg-white border-b border-slate-200 px-4 sm:px-6 overflow-x-auto">
+    <div id="tabBar" class="flex items-center gap-1 min-w-max py-1.5">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1.5">Core</span>
+      <button data-tab="checkout" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Checkout</button>
+      <button data-tab="payment" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Payment</button>
+      <button data-tab="master" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Master Flow</button>
+
+      <span class="h-4 w-px bg-slate-200 mx-1.5"></span>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1.5">Roles</span>
+      <button data-tab="user" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">User</button>
+      <button data-tab="counter" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Counter</button>
+      <button data-tab="kot" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">KOT</button>
+      <button data-tab="boy" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Delivery Boy</button>
+      <button data-tab="admin" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Admin</button>
+
+      <span class="h-4 w-px bg-slate-200 mx-1.5"></span>
+      <button data-tab="matrix" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition">Verification &amp; Mapping</button>
+    </div>
+  </nav>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+    <!-- Diagram Canvas Area -->
+    <section id="diagramView" class="flex-1 flex flex-col min-w-0">
+      <!-- Legend Bar -->
+      <div class="bg-white/95 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-sky-100 border border-sky-500"></span> Session / UI</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-indigo-100 border border-indigo-500"></span> Active Order</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-amber-100 border border-amber-500"></span> Payment / COD</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-100 border border-emerald-600"></span> Terminal Success</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-rose-100 border border-rose-500"></span> Terminal Fail / Cancel</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-violet-100 border-2 border-violet-600"></span> v0.6 Locked Fix</span>
+        </div>
+        <span id="diagramSubtitle" class="text-slate-500 font-medium"></span>
+      </div>
+
+      <!-- Scrollable SVG Viewport -->
+      <div id="svgViewport" class="flex-1 dot-grid overflow-auto custom-scroll p-3 sm:p-5">
+        <div id="svgContainer" class="origin-top-left transition-transform duration-150 inline-block"></div>
+      </div>
+    </section>
+
+    <!-- Node Inspector Sidebar -->
+    <aside id="inspectorPanel" class="w-full lg:w-96 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col max-h-[42vh] lg:max-h-none overflow-y-auto custom-scroll">
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">State Inspector</h2>
+        <button id="clearSelectionBtn" type="button" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium hidden">Clear selection</button>
+      </div>
+      <div id="inspectorBody" class="p-4 space-y-4 text-sm"></div>
+    </aside>
+
+    <!-- Verification Matrix Full View -->
+    <section id="matrixView" class="hidden flex-1 overflow-y-auto custom-scroll p-4 sm:p-6 space-y-6 bg-slate-50">
+      <div class="max-w-6xl mx-auto space-y-6">
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-white rounded-xl border border-slate-200 p-4">
+            <div class="text-xs font-semibold text-slate-500 uppercase">P0 Critical Fixes</div>
+            <div class="text-2xl font-bold text-rose-600 mt-1">10 / 10</div>
+            <div class="text-xs text-slate-500 mt-0.5">All patched in v0.6</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4">
+            <div class="text-xs font-semibold text-slate-500 uppercase">v0.6 Business Rules</div>
+            <div class="text-2xl font-bold text-violet-600 mt-1">8 Locked</div>
+            <div class="text-xs text-slate-500 mt-0.5">No checkout OTP, 1 WA, Counter-verified KOT reject</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4">
+            <div class="text-xs font-semibold text-slate-500 uppercase">Role Machines</div>
+            <div class="text-2xl font-bold text-indigo-600 mt-1">5 / 5</div>
+            <div class="text-xs text-slate-500 mt-0.5">User, Counter, KOT, Boy, Admin</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4">
+            <div class="text-xs font-semibold text-slate-500 uppercase">Deadlocks Removed</div>
+            <div class="text-2xl font-bold text-emerald-600 mt-1">6 / 6</div>
+            <div class="text-xs text-slate-500 mt-0.5">Zero trap states remaining</div>
+          </div>
+        </div>
+
+        <!-- Filter & Search -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Problem → Fix Verification Matrix (v0.6)</h2>
+              <p class="text-xs text-slate-500">Every red-team finding and v0.6 business rule mapped to its diagram.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div id="severityFilters" class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs font-semibold">
+                <button data-filter="ALL" class="sev-btn px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm">All</button>
+                <button data-filter="V06" class="sev-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">v0.6 Rules</button>
+                <button data-filter="P0" class="sev-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">P0</button>
+                <button data-filter="P1" class="sev-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">P1</button>
+                <button data-filter="SPEC" class="sev-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Spec Bug</button>
+              </div>
+              <input id="matrixSearch" type="text" placeholder="Filter fixes..." class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 w-44" />
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b border-slate-200 text-slate-500 uppercase text-[11px] bg-slate-50">
+                  <th class="py-2.5 px-3 font-semibold">ID</th>
+                  <th class="py-2.5 px-3 font-semibold">Original Flaw / Requirement</th>
+                  <th class="py-2.5 px-3 font-semibold">Exact Fix in v0.6</th>
+                  <th class="py-2.5 px-3 font-semibold">Diagram</th>
+                </tr>
+              </thead>
+              <tbody id="verificationTbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Canonical State Mapping -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Unified Canonical State Mapping (All 5 Roles)</h2>
+            <p class="text-xs text-slate-500">Every role screen reads one canonical Master state. Admin has passive read-only visibility across all states.</p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-200 text-slate-500 uppercase text-[11px] bg-slate-50">
+                  <th class="py-2.5 px-3 font-semibold">Canonical State</th>
+                  <th class="py-2.5 px-3 font-semibold">User View</th>
+                  <th class="py-2.5 px-3 font-semibold">Counter View</th>
+                  <th class="py-2.5 px-3 font-semibold">KOT View</th>
+                  <th class="py-2.5 px-3 font-semibold">Delivery Boy View</th>
+                </tr>
+              </thead>
+              <tbody id="mappingTbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ---------- PALETTE STYLES ----------
+    const NODE_STYLES = {
+      session: { fill: '#f0f9ff', stroke: '#0284c7', title: '#0c4a6e', sub: '#0369a1' },
+      active:  { fill: '#eef2ff', stroke: '#4f46e5', title: '#1e1b4b', sub: '#4338ca' },
+      payment: { fill: '#fffbeb', stroke: '#d97706', title: '#78350f', sub: '#b45309' },
+      success: { fill: '#ecfdf5', stroke: '#059669', title: '#064e3b', sub: '#047857' },
+      danger:  { fill: '#fff1f2', stroke: '#e11d48', title: '#881337', sub: '#be123c' },
+      warning: { fill: '#faf5ff', stroke: '#7c3aed', title: '#4c1d95', sub: '#6d28d9' },
+      start:   { fill: '#0f172a', stroke: '#0f172a', title: '#ffffff', sub: '#cbd5e1' }
+    };
+
+    // ---------- DIAGRAM DEFINITIONS ----------
+    const DIAGRAMS = {
+      checkout: {
+        title: 'Checkout Session Flow (v0.6)',
+        subtitle: 'No checkout OTP for Prepaid OR COD. First-time user = Prepaid only; Returning user = Prepaid or COD directly to ORDER_PLACED.',
+        width: 1120,
+        height: 470,
+        nodes: [
+          {
+            id: 'START', label: 'QR Scanned', sub: 'Guard: Store OPEN', x: 30, y: 120, w: 125, h: 60, type: 'start', isFix: true,
+            fixes: ['E20: Counter OPEN/CLOSED toggle blocks checkout after hours'],
+            actor: 'User / System',
+            guards: ['Restaurant status == OPEN'],
+            effects: ['Opens menu webpage; ephemeral CheckoutSession only (no Order row)']
+          },
+          {
+            id: 'MENU', label: 'MENU', sub: 'Browse items', x: 205, y: 120, w: 145, h: 64, type: 'session', isFix: true,
+            fixes: ['P0-1: Added MENU to session flow', 'P0-1: Separated from Order FSM'],
+            actor: 'User',
+            guards: ['Live menu & item availability loaded'],
+            effects: ['No DB Order row created']
+          },
+          {
+            id: 'CART', label: 'CART', sub: 'Select & adjust', x: 405, y: 120, w: 150, h: 64, type: 'session', isFix: false,
+            fixes: ['P0-1: Back-edge CART → MENU'],
+            actor: 'User',
+            guards: ['Cart non-empty'],
+            effects: ['Items & quantities held in session']
+          },
+          {
+            id: 'DETAILS', label: 'DETAILS', sub: 'Name, phone, addr', x: 615, y: 120, w: 175, h: 64, type: 'session', isFix: true,
+            fixes: ['v0.6: No phone verification gate after DETAILS', 'Includes DPDP/WhatsApp opt-in consent'],
+            actor: 'User',
+            guards: ['Required fields + consent present'],
+            effects: ['Map pin + landmark saved; flows directly to ADDRESS_CHECK']
+          },
+          {
+            id: 'ADDRESS_CHECK', label: 'ADDRESS_CHECK', sub: 'Boundary check', x: 855, y: 120, w: 185, h: 64, type: 'session', isFix: false,
+            fixes: ['Out-of-range can be edited or flagged for counter review'],
+            actor: 'System',
+            guards: ['Within admin delivery boundary (or manual review flag)'],
+            effects: ['Checks returning-user history (earlier delivered order) for COD eligibility']
+          },
+          {
+            id: 'PAYMENT_METHOD', label: 'PAYMENT_METHOD', sub: '1st Order: Prepaid Only', x: 825, y: 275, w: 225, h: 68, type: 'payment', isFix: true,
+            fixes: ['v0.6: First-time user sees Prepaid ONLY (COD hidden)', 'v0.6: Returning user can place COD with NO checkout OTP', 'P0-2: Server computes total in paise'],
+            actor: 'User / System',
+            guards: ['First-time (no prior delivered order) → Prepaid only', 'Returning user (under open-order cap) → Prepaid or COD'],
+            effects: ['Locks server-side immutable item & price snapshot']
+          },
+          {
+            id: 'TO_PAYMENT', label: 'PAYMENT_PENDING', sub: '→ Payment Flow (Prepaid)', x: 380, y: 235, w: 230, h: 64, type: 'payment', isFix: false,
+            fixes: ['P0-2: Gateway order created with server-computed total'],
+            actor: 'System / PG',
+            guards: ['Gateway available', 'Items still available'],
+            effects: ['Hands off to Payment Sub-Machine']
+          },
+          {
+            id: 'TO_ORDER_COD', label: 'ORDER_PLACED', sub: '→ Master Flow (Direct COD)', x: 380, y: 345, w: 230, h: 66, type: 'success', isFix: true,
+            fixes: ['v0.6: Returning user COD goes straight to ORDER_PLACED (no checkout OTP)', 'E16: Immediate on-page confirmation'],
+            actor: 'System',
+            guards: ['Returning user (prior delivered order exists)', 'Idempotency key unique', 'Open-order cap not exceeded'],
+            effects: ['Creates Order row + enters counter queue + POS alert']
+          }
+        ],
+        edges: [
+          { from: 'START', to: 'MENU', label: 'open menu', d: 'M 155 150 L 205 150' },
+          { from: 'MENU', to: 'CART', label: 'add items', d: 'M 350 142 L 405 142' },
+          { from: 'CART', to: 'MENU', label: 'back', d: 'M 405 165 L 350 165', dashed: true, isFix: true },
+          { from: 'CART', to: 'DETAILS', label: 'proceed', d: 'M 555 142 L 615 142' },
+          { from: 'DETAILS', to: 'CART', label: 'edit cart', d: 'M 615 165 L 555 165', dashed: true, isFix: true },
+          { from: 'DETAILS', to: 'ADDRESS_CHECK', label: 'submit (no OTP)', d: 'M 790 142 L 855 142', isFix: true },
+          { from: 'ADDRESS_CHECK', to: 'DETAILS', label: 'out of range', d: 'M 855 165 L 790 165', dashed: true },
+          { from: 'ADDRESS_CHECK', to: 'PAYMENT_METHOD', label: 'valid / flagged', d: 'M 947 184 L 947 275' },
+          { from: 'PAYMENT_METHOD', to: 'DETAILS', label: 'edit details', d: 'M 825 290 C 740 260, 725 220, 710 184', dashed: true, isFix: true },
+          { from: 'PAYMENT_METHOD', to: 'TO_PAYMENT', label: 'Prepaid (all users)', labelT: 0.5, d: 'M 825 295 L 610 267' },
+          { from: 'PAYMENT_METHOD', to: 'TO_ORDER_COD', label: 'COD (returning only, no OTP)', labelT: 0.5, d: 'M 825 322 L 610 378', isFix: true }
+        ]
+      },
+
+      payment: {
+        title: 'Payment & Atomic Order Creation Sub-Machine',
+        subtitle: 'Collapses PAYMENT_SUCCESS into atomic ORDER_PLACED; handles expiry, retry cap, returning-user COD switch, and late-webhook refunds.',
+        width: 1080,
+        height: 490,
+        nodes: [
+          {
+            id: 'PG_INIT', label: 'Prepaid Selected', sub: 'Server snapshot locked', x: 30, y: 175, w: 165, h: 64, type: 'start', isFix: true,
+            fixes: ['P0-2: Server computes integer paise total from menu_version'],
+            actor: 'System',
+            guards: ['Items available', 'Idempotency key present'],
+            effects: ['Creates PG order session; stores PaymentAttempt row']
+          },
+          {
+            id: 'PAYMENT_PENDING', label: 'PAYMENT_PENDING', sub: 'Awaiting PG webhook', x: 250, y: 175, w: 195, h: 66, type: 'payment', isFix: false,
+            fixes: ['P0-3: Strict expiry timer (e.g. 15 min)', 'P0-9: Webhook deduped by provider_event_id'],
+            actor: 'Payment Gateway',
+            guards: ['HMAC signature valid', 'Webhook amount == server snapshot total'],
+            effects: ['Reconciled by scheduled job if webhook delayed']
+          },
+          {
+            id: 'ORDER_PLACED', label: 'ORDER_PLACED', sub: 'Atomic Order + Queue', x: 550, y: 55, w: 215, h: 68, type: 'success', isFix: true,
+            fixes: ['P0-3: Collapsed PAYMENT_SUCCESS into atomic TX', 'E16: Immediate on-page confirmation'],
+            actor: 'System',
+            guards: ['Expected state == PAYMENT_PENDING', 'Verified capture amount match'],
+            effects: ['Single DB TX: creates Order + writes Counter POS/WA alert to Outbox']
+          },
+          {
+            id: 'PAYMENT_FAILED', label: 'PAYMENT_FAILED', sub: 'Retry or Switch COD', x: 550, y: 175, w: 215, h: 66, type: 'payment', isFix: true,
+            fixes: ['P0-3: Explicit retry limit', 'Returning user can switch directly to COD (no checkout OTP)'],
+            actor: 'User / System',
+            guards: ['Retry only if attempts < max_retries', 'COD switch only if returning user'],
+            effects: ['Shows retry button + switch-to-COD (returning users)']
+          },
+          {
+            id: 'PAYMENT_EXPIRED', label: 'PAYMENT_EXPIRED', sub: 'Terminal (No Order)', x: 550, y: 335, w: 215, h: 66, type: 'danger', isFix: true,
+            fixes: ['P0-3: Closes abandoned PG sessions cleanly', 'Prevents zombie orders'],
+            actor: 'System Timer',
+            guards: ['Pending timeout elapsed OR retries >= max_retries'],
+            effects: ['Session closed; no order sent to kitchen']
+          },
+          {
+            id: 'LATE_REFUND', label: 'LATE_CAPTURE_REFUND_DUE', sub: 'Auto-flag refund ledger', x: 825, y: 335, w: 225, h: 66, type: 'warning', isFix: true,
+            fixes: ['P0-3: Traps late UPI capture safely', 'P0-7: Creates refunds row (unique provider_refund_id)'],
+            actor: 'System / Counter',
+            guards: ['Late payment.captured arrives after PAYMENT_EXPIRED'],
+            effects: ['Does NOT cook duplicate order; flags/triggers PG refund + counter alert']
+          }
+        ],
+        edges: [
+          { from: 'PG_INIT', to: 'PAYMENT_PENDING', label: 'session created', d: 'M 195 207 L 250 207' },
+          { from: 'PAYMENT_PENDING', to: 'ORDER_PLACED', label: 'verified webhook capture (atomic)', d: 'M 347 175 C 347 89, 440 89, 550 89', isFix: true },
+          { from: 'PAYMENT_PENDING', to: 'PAYMENT_FAILED', label: 'gateway failure', d: 'M 445 198 L 550 198' },
+          { from: 'PAYMENT_FAILED', to: 'PAYMENT_PENDING', label: 'retry (attempts < max)', d: 'M 550 225 L 445 225', dashed: true },
+          { from: 'PAYMENT_FAILED', to: 'ORDER_PLACED', label: 'switch COD (returning)', d: 'M 657 175 L 657 123', dashed: true, isFix: true },
+          { from: 'PAYMENT_PENDING', to: 'PAYMENT_EXPIRED', label: 'pending timeout (15m)', d: 'M 347 241 C 347 368, 430 368, 550 368', isFix: true },
+          { from: 'PAYMENT_FAILED', to: 'PAYMENT_EXPIRED', label: 'max retries / abandon', d: 'M 657 241 L 657 335', isFix: true },
+          { from: 'PAYMENT_EXPIRED', to: 'LATE_REFUND', label: 'late capture webhook', d: 'M 765 368 L 825 368', isFix: true }
+        ]
+      },
+
+      master: {
+        title: 'Master Order Fulfillment Flow (v0.6 Locked)',
+        subtitle: 'No WA on Counter Accept. KOT reject alerts Counter to verify & reject (never messages user directly). Only 1 normal WA: Out for Delivery w/ OTP.',
+        width: 1240,
+        height: 760,
+        nodes: [
+          {
+            id: 'ORDER_PLACED', label: 'ORDER_PLACED', sub: 'Counter Queue + SLA', x: 35, y: 115, w: 170, h: 66, type: 'active', isFix: true,
+            fixes: ['P0-4: Queue accept SLA timer', 'P0-9: Compare-and-set prevents double-accept (E2)'],
+            actor: 'Counter / Timer',
+            guards: ['version match on claim/accept/reject'],
+            effects: ['POS alert + WA fallback; prepaid orders ranked first']
+          },
+          {
+            id: 'COUNTER_REJECTED', label: 'COUNTER_REJECTED', sub: 'Terminal + WA + refund_due', x: 35, y: 310, w: 185, h: 68, type: 'danger', isFix: true,
+            fixes: ['v0.6: Sole pre-cook rejection terminal (also receives Counter-verified KOT rejects)', 'P0-7: refund_due flag if prepaid'],
+            actor: 'Counter / Timer',
+            guards: ['Counter verified & confirmed rejection (or queue SLA timeout)'],
+            effects: ['Sends WA rejection template to user; sets refund_due if prepaid']
+          },
+          {
+            id: 'KOT_SENT', label: 'KOT_SENT', sub: 'KOT Screen (No User WA)', x: 265, y: 115, w: 185, h: 66, type: 'active', isFix: true,
+            fixes: ['v0.6: NO WhatsApp message sent to user on Counter Accept'],
+            actor: 'Counter / KOT',
+            guards: ['Counter authenticated + version match'],
+            effects: ['Outbox: KOT screen alert only (no user WhatsApp)']
+          },
+          {
+            id: 'KOT_REJECT_REQUESTED', label: 'KOT_REJECT_REQUESTED', sub: 'Alert Counter to Verify', x: 265, y: 310, w: 205, h: 68, type: 'warning', isFix: true,
+            fixes: ['v0.6: KOT reject does NOT message user; alerts Counter to verify and reject (or re-send to KOT)'],
+            actor: 'KOT → Counter',
+            guards: ['Only allowed from KOT_SENT (before KOT accepts)'],
+            effects: ['Urgent Counter alert: "KOT requests reject — verify & confirm" (zero user message)']
+          },
+          {
+            id: 'KOT_ACCEPTED', label: 'KOT_ACCEPTED', sub: 'Accepted + Hard-Copy Print', x: 515, y: 115, w: 195, h: 66, type: 'active', isFix: true,
+            fixes: ['v0.5: Prints KOT hard copy at kitchen printer upon KOT accept', 'No KOT cancel button from here onward'],
+            actor: 'KOT',
+            guards: ['KOT taps Accept'],
+            effects: ['Outbox: Kitchen printer prints order details hard copy (non-blocking); counter updated']
+          },
+          {
+            id: 'KOT_PREPARING', label: 'KOT_PREPARING', sub: 'Cooking (No KOT Reject)', x: 760, y: 115, w: 175, h: 66, type: 'active', isFix: true,
+            fixes: ['No mid-prep KOT reject; edge cases communicated outside app to Counter', 'P0-4: Slow-cook alert timer'],
+            actor: 'KOT',
+            guards: ['KOT authenticated'],
+            effects: ['Updates counter screen; KOT calls Counter outside app if emergency cancel needed']
+          },
+          {
+            id: 'CANCELLED_BY_COUNTER', label: 'CANCELLED_BY_COUNTER', sub: 'Counter Override (incl. KOT Edge Case)', x: 605, y: 310, w: 255, h: 68, type: 'warning', isFix: true,
+            fixes: ['Sole post-accept cancel path (handles outside-system KOT emergency requests + E4)'],
+            actor: 'Counter',
+            guards: ['Counter authenticated + mandatory reason + audit log'],
+            effects: ['Cancels order; alerts KOT screen; notifies user via WA; sets refund_due if prepaid']
+          },
+          {
+            id: 'KOT_PACKED', label: 'KOT_PACKED', sub: 'Returned to Counter', x: 990, y: 115, w: 175, h: 66, type: 'active', isFix: true,
+            fixes: ['Returns to Counter for bill printing & delivery boy assignment', 'P0-4: Packed waiting timer'],
+            actor: 'KOT / Counter',
+            guards: ['KOT confirms packed'],
+            effects: ['Counter takes over; waiting-for-assignment timer starts']
+          },
+          {
+            id: 'OUT_FOR_DELIVERY', label: 'OUT_FOR_DELIVERY', sub: 'Bill Printed + Boy + WA OTP', x: 945, y: 445, w: 235, h: 72, type: 'active', isFix: true,
+            fixes: ['v0.6: ONLY normal-flow WA to user (Out for delivery + OTP + boy details)', 'P0-5: Reassign & OTP resend loops'],
+            actor: 'Counter / Boy',
+            guards: ['Unique active assignment_id; bill print non-blocking (E18)'],
+            effects: ['Outbox: Counter bill print + Hashed OTP + User WA + Boy PWA/WA']
+          },
+          {
+            id: 'COD_COLLECTION', label: 'COD_COLLECTION', sub: 'Cash (Fixed) or Dynamic QR', x: 565, y: 445, w: 215, h: 72, type: 'payment', isFix: true,
+            fixes: ['P0-6: Fixed order total (stops skimming)', 'P0-6: Refusal exit to DELIVERY_FAILED'],
+            actor: 'Delivery Boy',
+            guards: ['Order payment_mode == COD'],
+            effects: ['Boy confirms fixed cash OR displays dynamic per-order UPI QR']
+          },
+          {
+            id: 'UPI_AWAITING_CONFIRMATION', label: 'UPI_AWAITING_CONFIRMATION', sub: 'Webhook or Counter UTR', x: 565, y: 620, w: 235, h: 72, type: 'payment', isFix: true,
+            fixes: ['P0-6: Timeout/switch back to COD_COLLECTION', 'P0-6: Dynamic QR webhook or manual UTR'],
+            actor: 'PG Webhook / Counter',
+            guards: ['Webhook amount match OR Counter enters UTR + amount'],
+            effects: ['Eliminates doorstep deadlock; allows fallback to cash']
+          },
+          {
+            id: 'DELIVERED', label: 'DELIVERED', sub: 'Terminal (Rating = Attr)', x: 225, y: 530, w: 195, h: 72, type: 'success', isFix: true,
+            fixes: ['E17: Made DELIVERED terminal (dropped RATED/CLOSED)', 'Logs Proof-of-Delivery bundle'],
+            actor: 'Delivery Boy / Counter',
+            guards: ['Delivery OTP verified (or audited manual override)', 'COD settled if applicable'],
+            effects: ['Logs PoD bundle + cash_handover_status=PENDING if cash COD']
+          },
+          {
+            id: 'DELIVERY_FAILED', label: 'DELIVERY_FAILED', sub: 'Terminal (Counter Confirmed)', x: 945, y: 620, w: 225, h: 72, type: 'danger', isFix: true,
+            fixes: ['P0-5/A6: Mandatory reason + counter confirmation', 'P0-7: User WA notice + refund_due'],
+            actor: 'Boy + Counter / Timer',
+            guards: ['Reason code + counter callback confirmation (or delivery timeout)'],
+            effects: ['Prevents fake-failure theft; logs follow_up & refund_due']
+          }
+        ],
+        edges: [
+          { from: 'ORDER_PLACED', to: 'KOT_SENT', label: 'accept (CAS, no WA)', d: 'M 205 148 L 265 148', isFix: true },
+          { from: 'ORDER_PLACED', to: 'COUNTER_REJECTED', label: 'reject / SLA timeout', d: 'M 120 181 L 120 310', isFix: true },
+          { from: 'KOT_SENT', to: 'KOT_ACCEPTED', label: 'accept & print KOT', d: 'M 450 148 L 515 148', isFix: true },
+          { from: 'KOT_SENT', to: 'KOT_REJECT_REQUESTED', label: 'KOT requests reject / SLA', labelT: 0.45, d: 'M 357 181 L 357 310', isFix: true },
+          { from: 'KOT_REJECT_REQUESTED', to: 'COUNTER_REJECTED', label: 'counter verifies & rejects', labelT: 0.5, d: 'M 265 344 L 220 344', isFix: true },
+          { from: 'KOT_REJECT_REQUESTED', to: 'KOT_SENT', label: 'counter re-sends', labelT: 0.5, d: 'M 410 310 C 435 260, 435 225, 410 181', dashed: true, isFix: true },
+          { from: 'KOT_ACCEPTED', to: 'KOT_PREPARING', label: 'start cook', d: 'M 710 148 L 760 148' },
+          { from: 'KOT_PREPARING', to: 'KOT_PACKED', label: 'packed → counter', d: 'M 935 148 L 990 148', isFix: true },
+          { from: 'KOT_ACCEPTED', to: 'CANCELLED_BY_COUNTER', label: 'counter override (KOT asks outside)', labelT: 0.45, d: 'M 612 181 L 680 310', dashed: true, isFix: true },
+          { from: 'KOT_PREPARING', to: 'CANCELLED_BY_COUNTER', label: 'counter override', labelT: 0.52, d: 'M 847 181 L 790 310', dashed: true, isFix: true },
+          { from: 'KOT_PACKED', to: 'CANCELLED_BY_COUNTER', label: 'override', labelT: 0.5, d: 'M 1030 181 C 1005 255, 920 275, 860 325', dashed: true, isFix: true },
+          { from: 'KOT_PACKED', to: 'OUT_FOR_DELIVERY', label: 'print bill + assign boy + WA OTP', labelT: 0.48, d: 'M 1080 181 L 1080 445', isFix: true },
+          { from: 'OUT_FOR_DELIVERY', to: 'OUT_FOR_DELIVERY', label: 'reassign / resend OTP', d: 'M 1180 462 C 1226 448, 1226 514, 1180 500', isFix: true },
+          { from: 'OUT_FOR_DELIVERY', to: 'COD_COLLECTION', label: 'COD at door', d: 'M 945 481 L 780 481' },
+          { from: 'OUT_FOR_DELIVERY', to: 'DELIVERED', label: 'Prepaid OTP ok / manual override', d: 'M 945 455 C 765 395, 322 395, 322 530' },
+          { from: 'OUT_FOR_DELIVERY', to: 'DELIVERY_FAILED', label: 'issue + counter confirm / timeout', d: 'M 1060 517 L 1060 620', isFix: true },
+          { from: 'COD_COLLECTION', to: 'DELIVERED', label: 'cash + OTP ok', d: 'M 565 481 C 480 481, 480 550, 420 550' },
+          { from: 'COD_COLLECTION', to: 'UPI_AWAITING_CONFIRMATION', label: 'show dynamic QR', labelT: 0.35, d: 'M 615 517 L 615 620' },
+          { from: 'UPI_AWAITING_CONFIRMATION', to: 'COD_COLLECTION', label: 'timeout / switch cash', labelT: 0.32, d: 'M 735 620 L 735 517', dashed: true, isFix: true },
+          { from: 'COD_COLLECTION', to: 'DELIVERY_FAILED', label: 'refused pay', d: 'M 765 517 L 960 620', isFix: true },
+          { from: 'UPI_AWAITING_CONFIRMATION', to: 'DELIVERED', label: 'webhook / UTR + OTP ok', d: 'M 565 656 C 470 656, 470 582, 420 582', isFix: true },
+          { from: 'UPI_AWAITING_CONFIRMATION', to: 'DELIVERY_FAILED', label: 'UPI fail / refused', d: 'M 800 656 L 945 656', isFix: true }
+        ]
+      },
+
+      user: {
+        title: 'User Role Flow (Webpage + 1 Normal WhatsApp)',
+        subtitle: 'No checkout OTP for COD. First order = Prepaid only; Returning = Prepaid or COD. No WA on Counter Accept; only 1 normal WA on Out for Delivery (with OTP).',
+        width: 1180,
+        height: 580,
+        nodes: [
+          {
+            id: 'U_SCAN', label: 'QR_SCANNED', sub: 'Menu Webpage', x: 30, y: 110, w: 145, h: 62, type: 'start', isFix: false,
+            fixes: ['No app install or login needed'],
+            actor: 'User',
+            guards: ['Store OPEN'],
+            effects: ['Opens menu']
+          },
+          {
+            id: 'U_CART', label: 'MENU_&_CART', sub: 'Select / Edit Items', x: 225, y: 110, w: 160, h: 62, type: 'session', isFix: false,
+            fixes: ['Free navigation between Menu and Cart'],
+            actor: 'User',
+            guards: ['Cart non-empty'],
+            effects: ['Proceeds to details']
+          },
+          {
+            id: 'U_DETAILS', label: 'DETAILS_&_ADDR', sub: 'Pin + Boundary Check', x: 440, y: 110, w: 175, h: 62, type: 'session', isFix: true,
+            fixes: ['v0.6: No phone OTP after DETAILS'],
+            actor: 'User / System',
+            guards: ['Address valid + DPDP/WA consent'],
+            effects: ['Proceeds to payment choice']
+          },
+          {
+            id: 'U_PAY_CHOICE', label: 'PAYMENT_METHOD', sub: '1st Order: Prepaid Only', x: 675, y: 110, w: 195, h: 64, type: 'payment', isFix: true,
+            fixes: ['v0.6: First-time users cannot see/select COD', 'v0.6: Returning users can select COD with NO checkout OTP'],
+            actor: 'User / System',
+            guards: ['First-time (0 prior delivered orders) → Prepaid only', 'Returning → Prepaid or COD'],
+            effects: ['Routes to PG or directly to ORDER_PLACED']
+          },
+          {
+            id: 'U_PREPAID', label: 'PG_PAYMENT', sub: 'Online Pay (All Users)', x: 930, y: 65, w: 195, h: 62, type: 'payment', isFix: false,
+            fixes: ['Retry cap + timeout to expired'],
+            actor: 'User / PG',
+            guards: ['Server-computed total'],
+            effects: ['Captures payment → ORDER_PLACED']
+          },
+          {
+            id: 'U_PLACED', label: 'ORDER_PLACED', sub: 'On-Page Confirm (No WA)', x: 915, y: 265, w: 210, h: 66, type: 'active', isFix: true,
+            fixes: ['E16: Immediate on-page confirmation', 'v0.6: COD lands here directly without checkout OTP'],
+            actor: 'System',
+            guards: ['Order in counter acceptance queue'],
+            effects: ['User waits; NO WhatsApp sent at placement or counter accept']
+          },
+          {
+            id: 'U_IN_PROGRESS', label: 'PREPARING_IN_KITCHEN', sub: 'Silent (No WA Sent)', x: 635, y: 265, w: 215, h: 66, type: 'active', isFix: true,
+            fixes: ['v0.6: Counter Accept does NOT send a WhatsApp message to user'],
+            actor: 'Counter / KOT',
+            guards: ['Counter accepted & sent to KOT'],
+            effects: ['Kitchen accepts, prints KOT, cooks & packs silently']
+          },
+          {
+            id: 'U_OFD', label: 'OUT_FOR_DELIVERY', sub: 'WA #1: OTP + Boy Details', x: 350, y: 265, w: 220, h: 66, type: 'active', isFix: true,
+            fixes: ['v0.6: Only normal-flow WhatsApp message to user (sent when Counter prints bill & assigns boy)'],
+            actor: 'Counter',
+            guards: ['Boy assigned'],
+            effects: ['User receives delivery OTP + boy phone/name']
+          },
+          {
+            id: 'U_DOOR', label: 'AT_DOORSTEP', sub: 'Pay (if COD) + Share OTP', x: 65, y: 265, w: 215, h: 66, type: 'payment', isFix: true,
+            fixes: ['COD: Cash or UPI QR first, then share delivery OTP'],
+            actor: 'User / Boy',
+            guards: ['Prepaid: share OTP | COD: pay + share OTP'],
+            effects: ['Completes handover']
+          },
+          {
+            id: 'U_DELIVERED', label: 'DELIVERED', sub: 'Terminal (Unlocks COD)', x: 65, y: 440, w: 215, h: 66, type: 'success', isFix: true,
+            fixes: ['v0.6: First delivered order unlocks COD for future orders', 'Optional rating attribute'],
+            actor: 'System',
+            guards: ['Delivery confirmed'],
+            effects: ['Order complete; no WA message on delivered']
+          },
+          {
+            id: 'U_CANCELLED', label: 'CANCELLED / FAILED', sub: 'WA Notice + Refund Due', x: 635, y: 440, w: 225, h: 66, type: 'danger', isFix: true,
+            fixes: ['v0.6: Sent only after Counter verifies & rejects/cancels (never directly from KOT)'],
+            actor: 'Counter / System',
+            guards: ['Counter verified rejection/cancel, or delivery failed'],
+            effects: ['WA notice sent; prepaid refund tracked']
+          }
+        ],
+        edges: [
+          { from: 'U_SCAN', to: 'U_CART', label: 'browse', d: 'M 175 141 L 225 141' },
+          { from: 'U_CART', to: 'U_DETAILS', label: 'checkout', d: 'M 385 141 L 440 141' },
+          { from: 'U_DETAILS', to: 'U_PAY_CHOICE', label: 'valid addr', d: 'M 615 141 L 675 141' },
+          { from: 'U_PAY_CHOICE', to: 'U_PREPAID', label: 'Prepaid', d: 'M 870 125 L 930 96' },
+          { from: 'U_PAY_CHOICE', to: 'U_PLACED', label: 'COD (returning, no OTP)', labelT: 0.45, d: 'M 830 174 L 960 265', isFix: true },
+          { from: 'U_PREPAID', to: 'U_PLACED', label: 'paid', labelT: 0.55, d: 'M 1035 127 L 1035 265' },
+          { from: 'U_PLACED', to: 'U_IN_PROGRESS', label: 'counter accepts (no WA)', d: 'M 915 298 L 850 298', isFix: true },
+          { from: 'U_PLACED', to: 'U_CANCELLED', label: 'counter rejects', d: 'M 980 331 C 980 473, 920 473, 860 473' },
+          { from: 'U_IN_PROGRESS', to: 'U_OFD', label: 'boy assigned (WA + OTP)', d: 'M 635 298 L 570 298', isFix: true },
+          { from: 'U_IN_PROGRESS', to: 'U_CANCELLED', label: 'counter-verified reject/cancel', d: 'M 745 331 L 745 440', isFix: true },
+          { from: 'U_OFD', to: 'U_DOOR', label: 'boy arrives', d: 'M 350 298 L 280 298' },
+          { from: 'U_OFD', to: 'U_CANCELLED', label: 'delivery failed', d: 'M 460 331 C 460 473, 545 473, 635 473', isFix: true },
+          { from: 'U_DOOR', to: 'U_DELIVERED', label: 'OTP + pay done', d: 'M 172 331 L 172 440' }
+        ]
+      },
+
+      counter: {
+        title: 'Counter Role Flow (POS Primary + PWA + WA Fallback)',
+        subtitle: 'Accepts without user WA. Verifies & rejects KOT reject alerts. Can edit menu. Prints bill & assigns boy after KOT_PACKED.',
+        width: 1200,
+        height: 650,
+        nodes: [
+          {
+            id: 'C_QUEUE', label: 'ACCEPTANCE_QUEUE', sub: 'POS Alert / WA Fallback', x: 30, y: 115, w: 185, h: 66, type: 'active', isFix: true,
+            fixes: ['Prepaid ranked first; queue SLA timer', 'Compare-and-set claim prevents split-brain'],
+            actor: 'Counter',
+            guards: ['One counter device claims order at a time'],
+            effects: ['Oldest-first queue with live age timer']
+          },
+          {
+            id: 'C_MENU_EDIT', label: 'EDIT_MENU', sub: 'Prices, Items, On/Off', x: 30, y: 280, w: 185, h: 64, type: 'warning', isFix: true,
+            fixes: ['v0.6: Counter also has Edit Menu capability (alongside Admin)'],
+            actor: 'Counter',
+            guards: ['Counter authenticated; audited config write'],
+            effects: ['Updates live menu & prices for new checkouts (snapshots protected)']
+          },
+          {
+            id: 'C_REVIEW', label: 'REVIEW_ORDER', sub: 'Verify Items & Address', x: 270, y: 115, w: 185, h: 66, type: 'active', isFix: false,
+            fixes: ['Can approve flagged out-of-range addresses manually'],
+            actor: 'Counter',
+            guards: ['Counter authenticated'],
+            effects: ['Accept or Reject']
+          },
+          {
+            id: 'C_REJECT', label: 'COUNTER_REJECTED', sub: 'WA Reject + Refund Due', x: 270, y: 280, w: 185, h: 66, type: 'danger', isFix: true,
+            fixes: ['v0.6: Handles both direct queue rejects AND Counter-verified KOT reject alerts', 'Logs refund_due if prepaid'],
+            actor: 'Counter',
+            guards: ['Reason code required'],
+            effects: ['Sends WA rejection template to user; refund tracked']
+          },
+          {
+            id: 'C_WAIT_KOT', label: 'WAITING_KOT', sub: 'KOT Screen (No User WA)', x: 520, y: 115, w: 195, h: 66, type: 'active', isFix: true,
+            fixes: ['v0.6: No WA sent to user on Counter Accept', 'KOT prints hard copy on KOT_ACCEPTED'],
+            actor: 'Counter / KOT',
+            guards: ['Version match'],
+            effects: ['Shows live KOT_SENT / ACCEPTED / PREPARING status']
+          },
+          {
+            id: 'C_VERIFY_KOT', label: 'VERIFY_KOT_REJECT', sub: 'Alert: KOT Wants Reject', x: 520, y: 280, w: 205, h: 66, type: 'warning', isFix: true,
+            fixes: ['v0.6: KOT reject alerts Counter first; Counter verifies before rejecting (user never notified by KOT)'],
+            actor: 'Counter',
+            guards: ['KOT triggered KOT_REJECT_REQUESTED'],
+            effects: ['Counter verifies & rejects → COUNTER_REJECTED (or re-sends to KOT)']
+          },
+          {
+            id: 'C_OVERRIDE', label: 'CANCELLED_BY_COUNTER', sub: 'Override / KOT Emergency', x: 520, y: 425, w: 205, h: 66, type: 'warning', isFix: true,
+            fixes: ['Handles KOT outside-system post-accept cancellation requests + E4'],
+            actor: 'Counter',
+            guards: ['Mandatory reason + audit log'],
+            effects: ['Cancels order; notifies KOT & User; flags refund_due']
+          },
+          {
+            id: 'C_PACKED', label: 'KOT_PACKED', sub: 'Counter Takes Over', x: 790, y: 115, w: 185, h: 66, type: 'active', isFix: true,
+            fixes: ['Kitchen confirms packed → returns to Counter'],
+            actor: 'Counter',
+            guards: ['Order packed by KOT'],
+            effects: ['Ready for bill print & delivery assignment']
+          },
+          {
+            id: 'C_ASSIGN', label: 'PRINT_BILL_&_ASSIGN', sub: 'Bill + Boy + WA OTP', x: 790, y: 280, w: 205, h: 70, type: 'warning', isFix: true,
+            fixes: ['v0.6: Prints order bill, assigns boy, sends ONLY normal WA ("Out for delivery" + OTP)', 'E18: Bill print non-blocking'],
+            actor: 'Counter',
+            guards: ['Available boy selected; idempotency key'],
+            effects: ['Outbox: Bill print + OTP + User WA + Boy PWA/WA']
+          },
+          {
+            id: 'C_MONITOR', label: 'MONITOR_DELIVERY', sub: 'Reassign / Resend OTP / UTR', x: 790, y: 465, w: 215, h: 70, type: 'active', isFix: true,
+            fixes: ['Can reassign boy (revokes old OTP), resend OTP, confirm manual UPI UTR, or manual override'],
+            actor: 'Counter',
+            guards: ['All overrides require reason + audit log'],
+            effects: ['Counter is sole escalation point for Delivery Boy']
+          },
+          {
+            id: 'C_DELIVERED', label: 'DELIVERED', sub: 'Cash Handover Ledger', x: 475, y: 545, w: 205, h: 68, type: 'success', isFix: true,
+            fixes: ['A5: Cash COD reconciled via acknowledged handover ledger'],
+            actor: 'Counter',
+            guards: ['Delivery completed'],
+            effects: ['Order closed; cash handover confirmed']
+          },
+          {
+            id: 'C_FAILED', label: 'DELIVERY_FAILED', sub: 'Confirm Boy Failure', x: 1030, y: 465, w: 145, h: 70, type: 'danger', isFix: true,
+            fixes: ['A6: Counter verifies with customer before confirming failure'],
+            actor: 'Counter',
+            guards: ['Reason + callback check'],
+            effects: ['Flags refund_due if prepaid; manual follow-up']
+          }
+        ],
+        edges: [
+          { from: 'C_QUEUE', to: 'C_MENU_EDIT', label: 'edit menu', d: 'M 122 181 L 122 280', dashed: true, isFix: true },
+          { from: 'C_QUEUE', to: 'C_REVIEW', label: 'claim next', d: 'M 215 148 L 270 148' },
+          { from: 'C_REVIEW', to: 'C_REJECT', label: 'reject', d: 'M 362 181 L 362 280' },
+          { from: 'C_REVIEW', to: 'C_WAIT_KOT', label: 'accept (no WA)', d: 'M 455 148 L 520 148', isFix: true },
+          { from: 'C_WAIT_KOT', to: 'C_VERIFY_KOT', label: 'KOT reject alert', d: 'M 605 181 L 605 280', isFix: true },
+          { from: 'C_VERIFY_KOT', to: 'C_REJECT', label: 'verify & reject', d: 'M 520 313 L 455 313', isFix: true },
+          { from: 'C_VERIFY_KOT', to: 'C_WAIT_KOT', label: 're-send', d: 'M 655 280 L 655 181', dashed: true, isFix: true },
+          { from: 'C_WAIT_KOT', to: 'C_OVERRIDE', label: 'outside cancel', labelT: 0.45, d: 'M 715 165 C 755 215, 755 385, 725 425', dashed: true, isFix: true },
+          { from: 'C_WAIT_KOT', to: 'C_PACKED', label: 'KOT confirms packed', d: 'M 715 148 L 790 148' },
+          { from: 'C_PACKED', to: 'C_ASSIGN', label: 'print bill & assign', d: 'M 882 181 L 882 280', isFix: true },
+          { from: 'C_PACKED', to: 'C_OVERRIDE', label: 'override', labelT: 0.52, d: 'M 815 181 C 765 245, 765 370, 725 435', dashed: true, isFix: true },
+          { from: 'C_ASSIGN', to: 'C_MONITOR', label: 'dispatched (WA #1)', d: 'M 892 350 L 892 465', isFix: true },
+          { from: 'C_MONITOR', to: 'C_MONITOR', label: 'reassign / resend OTP / UTR', d: 'M 835 535 C 835 588, 960 588, 960 535', isFix: true },
+          { from: 'C_MONITOR', to: 'C_DELIVERED', label: 'delivered', d: 'M 790 515 L 680 572' },
+          { from: 'C_MONITOR', to: 'C_FAILED', label: 'confirm fail', d: 'M 1005 500 L 1030 500', isFix: true }
+        ]
+      },
+
+      kot: {
+        title: 'KOT Role Flow (Kitchen Screen + Printer + Menu On/Off)',
+        subtitle: 'Accepting prints hard copy. Pre-accept reject alerts Counter to verify & reject (never messages user). KOT can toggle menu items/categories On/Off.',
+        width: 1120,
+        height: 530,
+        nodes: [
+          {
+            id: 'K_NEW', label: 'KOT_SENT', sub: 'New Order on Screen', x: 40, y: 145, w: 185, h: 68, type: 'active', isFix: false,
+            fixes: ['Kitchen SLA alert timer if unaccepted'],
+            actor: 'KOT',
+            guards: ['Counter accepted order'],
+            effects: ['Audible/visual alert on kitchen screen']
+          },
+          {
+            id: 'K_MENU_TOGGLE', label: 'MENU_ON_OFF', sub: 'Item & Category Toggles', x: 40, y: 35, w: 185, h: 60, type: 'warning', isFix: true,
+            fixes: ['v0.6: KOT can turn items/categories On/Off (no price editing)'],
+            actor: 'KOT',
+            guards: ['KOT authenticated'],
+            effects: ['Hides/shows items & categories (veg/non-veg/egg/chicken) for new checkouts']
+          },
+          {
+            id: 'K_REQ_REJECT', label: 'KOT_REJECT_REQUESTED', sub: 'Alerts Counter to Verify', x: 40, y: 325, w: 205, h: 68, type: 'warning', isFix: true,
+            fixes: ['v0.6: KOT reject goes to Counter for verification & rejection — does NOT message user'],
+            actor: 'KOT → Counter',
+            guards: ['Only before KOT accepts; reason required'],
+            effects: ['Alerts Counter; Counter verifies and rejects (or re-sends)']
+          },
+          {
+            id: 'K_ACCEPT', label: 'KOT_ACCEPTED', sub: 'Prints Hard-Copy KOT', x: 325, y: 145, w: 205, h: 68, type: 'warning', isFix: true,
+            fixes: ['Prints order details hard copy at kitchen printer', 'Reject button disabled once accepted'],
+            actor: 'KOT',
+            guards: ['KOT taps Accept'],
+            effects: ['Outbox: Prints KOT hard copy (non-blocking); updates Counter']
+          },
+          {
+            id: 'K_PREP', label: 'KOT_PREPARING', sub: 'Cooking (No Reject Btn)', x: 615, y: 145, w: 195, h: 68, type: 'active', isFix: true,
+            fixes: ['No in-app mid-prep rejection; call Counter outside system for emergencies'],
+            actor: 'KOT',
+            guards: ['Cooking started'],
+            effects: ['Slow-cook timer monitors SLA']
+          },
+          {
+            id: 'K_PACKED', label: 'KOT_PACKED', sub: 'Handed Back to Counter', x: 885, y: 145, w: 180, h: 68, type: 'success', isFix: false,
+            fixes: ['KOT job ends here; Counter prints bill & assigns delivery boy'],
+            actor: 'KOT',
+            guards: ['Order packed & verified'],
+            effects: ['Confirms packed to Counter; order leaves KOT active board']
+          },
+          {
+            id: 'K_EXT_CANCEL', label: 'CANCELLED_BY_COUNTER', sub: 'Outside-System Escalation', x: 485, y: 325, w: 235, h: 68, type: 'warning', isFix: true,
+            fixes: ['If emergency happens after Accept, KOT asks Counter outside app; Counter cancels'],
+            actor: 'Counter (Triggered Outside)',
+            guards: ['Counter executes CANCELLED_BY_COUNTER'],
+            effects: ['Flashes CANCELLED banner on KOT screen so kitchen stops cooking']
+          }
+        ],
+        edges: [
+          { from: 'K_NEW', to: 'K_MENU_TOGGLE', label: 'on / off menu', d: 'M 132 145 L 132 95', dashed: true, isFix: true },
+          { from: 'K_NEW', to: 'K_REQ_REJECT', label: 'request reject → counter', d: 'M 132 213 L 132 325', isFix: true },
+          { from: 'K_REQ_REJECT', to: 'K_NEW', label: 'counter re-sends', d: 'M 190 325 C 235 280, 235 245, 195 213', dashed: true, isFix: true },
+          { from: 'K_NEW', to: 'K_ACCEPT', label: 'accept + print hard copy', d: 'M 225 179 L 325 179', isFix: true },
+          { from: 'K_ACCEPT', to: 'K_PREP', label: 'start cooking', d: 'M 530 179 L 615 179' },
+          { from: 'K_PREP', to: 'K_PACKED', label: 'packed → counter', d: 'M 810 179 L 885 179' },
+          { from: 'K_ACCEPT', to: 'K_EXT_CANCEL', label: 'ask counter outside app', labelT: 0.48, d: 'M 427 213 L 540 325', dashed: true, isFix: true },
+          { from: 'K_PREP', to: 'K_EXT_CANCEL', label: 'ask counter outside app', labelT: 0.48, d: 'M 712 213 L 640 325', dashed: true, isFix: true }
+        ]
+      },
+
+      boy: {
+        title: 'Delivery Boy Role Flow (PWA Primary + WA Alert)',
+        subtitle: 'No accept/reject step. Escalates to Counter only. Handles REVOKED on reassign, Pay → OTP on COD, and OTP lockout loop.',
+        width: 1120,
+        height: 620,
+        nodes: [
+          {
+            id: 'BOY_OFD', label: 'OUT_FOR_DELIVERY', sub: 'PWA Truth + WA Alert', x: 35, y: 230, w: 185, h: 68, type: 'active', isFix: false,
+            fixes: ['PWA is source of truth; WA is backup notification'],
+            actor: 'Delivery Boy',
+            guards: ['assigned_boy_id == current_boy'],
+            effects: ['Shows customer landmark, masked/scoped phone, payment mode & amount']
+          },
+          {
+            id: 'BOY_REVOKED', label: 'REVOKED', sub: 'Reassigned to Boy B', x: 35, y: 65, w: 185, h: 62, type: 'warning', isFix: true,
+            fixes: ['D4 / E5: Revokes Boy A access & invalidates old OTP immediately'],
+            actor: 'Counter',
+            guards: ['Counter reassigns order'],
+            effects: ['Order removed from Boy A PWA; API returns 403']
+          },
+          {
+            id: 'BOY_COD', label: 'COD_COLLECTION', sub: 'Cash (Fixed) or UPI QR', x: 300, y: 360, w: 205, h: 68, type: 'payment', isFix: true,
+            fixes: ['Pay-before-OTP prevents post-OTP refusal', 'Fixed total prevents cash skimming'],
+            actor: 'Delivery Boy',
+            guards: ['payment_mode == COD'],
+            effects: ['Boy confirms exact cash OR displays dynamic per-order UPI QR']
+          },
+          {
+            id: 'BOY_UPI', label: 'UPI_AWAITING_CONFIRM', sub: 'Webhook / Counter UTR', x: 300, y: 510, w: 205, h: 68, type: 'payment', isFix: true,
+            fixes: ['P0-6: Timeout or switch back to cash eliminates doorstep deadlock'],
+            actor: 'PG / Counter',
+            guards: ['Webhook paid OR counter enters UTR'],
+            effects: ['Auto-advances to OTP_ENTRY when paid']
+          },
+          {
+            id: 'BOY_OTP', label: 'OTP_ENTRY', sub: 'Delivery OTP (3–5 tries)', x: 600, y: 230, w: 205, h: 68, type: 'active', isFix: true,
+            fixes: ['C3: Attempt cap stops brute force', 'Bound to assignment_id'],
+            actor: 'Delivery Boy',
+            guards: ['attempts < max_attempts', 'OTP not expired'],
+            effects: ['Final handover proof for both Prepaid and paid COD']
+          },
+          {
+            id: 'BOY_LOCKED', label: 'OTP_LOCKED', sub: 'Contact Counter (Non-Terminal)', x: 600, y: 65, w: 205, h: 66, type: 'warning', isFix: true,
+            fixes: ['E8: Fixes CONTACT_COUNTER → [*] orphan bug', 'Loops back to OTP_ENTRY on resend'],
+            actor: 'Boy / Counter',
+            guards: ['Max OTP attempts reached OR customer unreachable'],
+            effects: ['Alerts Counter only (never Admin); waits for resend or override']
+          },
+          {
+            id: 'BOY_DELIVERED', label: 'DELIVERED', sub: 'Terminal (PoD Logged)', x: 895, y: 230, w: 185, h: 68, type: 'success', isFix: false,
+            fixes: ['Cash COD creates pending counter-handover ledger item'],
+            actor: 'Boy / Counter',
+            guards: ['OTP verified OR counter audited manual override'],
+            effects: ['Order completed; boy hands COD cash to counter']
+          },
+          {
+            id: 'BOY_FAILED', label: 'DELIVERY_FAILED', sub: 'Counter-Confirmed Fail', x: 895, y: 455, w: 185, h: 68, type: 'danger', isFix: true,
+            fixes: ['A6: Requires reason + counter callback confirmation before terminal'],
+            actor: 'Boy + Counter',
+            guards: ['Reason code + counter approval'],
+            effects: ['Order returns to counter; user notified']
+          }
+        ],
+        edges: [
+          { from: 'BOY_OFD', to: 'BOY_REVOKED', label: 'reassigned', d: 'M 127 230 L 127 127', isFix: true },
+          { from: 'BOY_OFD', to: 'BOY_OTP', label: 'at door (Prepaid)', d: 'M 220 264 L 600 264' },
+          { from: 'BOY_OFD', to: 'BOY_COD', label: 'at door (COD)', d: 'M 160 298 C 160 394, 225 394, 300 394' },
+          { from: 'BOY_OFD', to: 'BOY_FAILED', label: 'report issue + counter ok', d: 'M 127 298 C 127 490, 210 595, 620 595 C 830 595, 940 580, 960 523', dashed: true, isFix: true },
+          { from: 'BOY_COD', to: 'BOY_OTP', label: 'cash confirmed', d: 'M 505 385 C 560 385, 560 282, 600 282', isFix: true },
+          { from: 'BOY_COD', to: 'BOY_UPI', label: 'show QR', labelT: 0.38, d: 'M 365 428 L 365 510' },
+          { from: 'BOY_UPI', to: 'BOY_COD', label: 'timeout / cash', labelT: 0.35, d: 'M 445 510 L 445 428', dashed: true, isFix: true },
+          { from: 'BOY_UPI', to: 'BOY_OTP', label: 'UPI paid (webhook/UTR)', d: 'M 505 538 C 635 538, 680 390, 680 298', isFix: true },
+          { from: 'BOY_COD', to: 'BOY_FAILED', label: 'refused pay', d: 'M 505 408 C 670 408, 760 475, 895 475', isFix: true },
+          { from: 'BOY_UPI', to: 'BOY_FAILED', label: 'UPI failed', d: 'M 505 555 C 710 555, 790 500, 895 500', isFix: true },
+          { from: 'BOY_OTP', to: 'BOY_DELIVERED', label: 'OTP valid', d: 'M 805 264 L 895 264' },
+          { from: 'BOY_OTP', to: 'BOY_LOCKED', label: 'max tries / issue', labelT: 0.45, d: 'M 665 230 L 665 131', isFix: true },
+          { from: 'BOY_LOCKED', to: 'BOY_OTP', label: 'counter resends OTP', labelT: 0.45, d: 'M 745 131 L 745 230', dashed: true, isFix: true },
+          { from: 'BOY_LOCKED', to: 'BOY_DELIVERED', label: 'manual override (audit)', d: 'M 805 98 C 960 98, 987 150, 987 230', isFix: true },
+          { from: 'BOY_LOCKED', to: 'BOY_FAILED', label: 'counter fails', d: 'M 805 112 C 865 112, 855 460, 895 460', dashed: true, isFix: true }
+        ]
+      },
+
+      admin: {
+        title: 'Admin Role Flow (Read-Only Orders + Config & Audit)',
+        subtitle: 'Never alerted or contacted by Counter, KOT, or Delivery Boy. Read-only for orders; full control over menu, boundary, alerts, and roles.',
+        width: 1080,
+        height: 520,
+        nodes: [
+          {
+            id: 'A_LOGIN', label: 'ADMIN_LOGIN', sub: 'MFA + Device Bound', x: 35, y: 215, w: 165, h: 66, type: 'start', isFix: true,
+            fixes: ['E3: MFA / confirmation + device binding & session revocation'],
+            actor: 'Admin',
+            guards: ['Admin role authenticated'],
+            effects: ['Opens mobile PWA or desktop dashboard']
+          },
+          {
+            id: 'A_DASH', label: 'DASHBOARD', sub: 'Passive Control Hub', x: 265, y: 215, w: 185, h: 68, type: 'active', isFix: false,
+            fixes: ['Read-only on orders; never receives operational escalations'],
+            actor: 'Admin',
+            guards: ['Authenticated session'],
+            effects: ['Links to read-only views and audited config panels']
+          },
+          {
+            id: 'A_LIVE', label: 'LIVE_ORDERS', sub: 'Read-Only + Timestamps', x: 560, y: 40, w: 215, h: 62, type: 'session', isFix: false,
+            fixes: ['Shows queue, kitchen, delivery, and override audit trails'],
+            actor: 'Admin',
+            guards: ['Strict read-only (no accept/reject/cancel)'],
+            effects: ['Displays live canonical order states']
+          },
+          {
+            id: 'A_SALES', label: 'SALES_&_LEDGERS', sub: 'Sales, COD Cash & Refunds', x: 560, y: 125, w: 215, h: 62, type: 'session', isFix: true,
+            fixes: ['P0-7/A5: Adds COD handover ledger, refund_due & override audit visibility'],
+            actor: 'Admin',
+            guards: ['Read-only'],
+            effects: ['Reconciles PG captures, UPI UTRs, COD cash, and refunds']
+          },
+          {
+            id: 'A_MENU', label: 'MENU_&_PRICES', sub: 'Add / Edit / Toggle Items', x: 560, y: 215, w: 215, h: 62, type: 'warning', isFix: true,
+            fixes: ['E13: Price edits bump menu_version; in-flight orders keep snapshot'],
+            actor: 'Admin',
+            guards: ['Audited config write'],
+            effects: ['Updates menu for new checkouts only']
+          },
+          {
+            id: 'A_BOUNDARY', label: 'DELIVERY_BOUNDARY', sub: 'Edit Nalgonda Polygon', x: 560, y: 300, w: 215, h: 62, type: 'warning', isFix: true,
+            fixes: ['E3: Audited config change with confirmation prompt'],
+            actor: 'Admin',
+            guards: ['Audited config write'],
+            effects: ['Updates ADDRESS_CHECK geofence for new orders']
+          },
+          {
+            id: 'A_ALERTS', label: 'ALERT_&_SLA_CONFIG', sub: 'Timers, Sound, WA Fallback', x: 560, y: 385, w: 215, h: 62, type: 'warning', isFix: true,
+            fixes: ['P0-4: Configures queue, kitchen, packed, UPI, and delivery SLA timers'],
+            actor: 'Admin',
+            guards: ['Audited config write'],
+            effects: ['Tunes Counter & KOT alerts']
+          },
+          {
+            id: 'A_ROLES', label: 'ROLE_ASSIGNMENT', sub: 'Staff Roles & Revocation', x: 840, y: 215, w: 205, h: 66, type: 'warning', isFix: true,
+            fixes: ['E3: Instant session revocation for departed staff'],
+            actor: 'Admin',
+            guards: ['Audited write + confirmation'],
+            effects: ['Assigns Counter / KOT / Delivery / Admin access']
+          }
+        ],
+        edges: [
+          { from: 'A_LOGIN', to: 'A_DASH', label: 'authenticated', d: 'M 200 248 L 265 248' },
+          { from: 'A_DASH', to: 'A_LIVE', label: 'view live', labelT: 0.65, d: 'M 390 215 C 430 71, 470 71, 560 71' },
+          { from: 'A_DASH', to: 'A_SALES', label: 'view reports', labelT: 0.65, d: 'M 420 215 C 460 156, 490 156, 560 156' },
+          { from: 'A_DASH', to: 'A_MENU', label: 'edit menu', d: 'M 450 246 L 560 246' },
+          { from: 'A_DASH', to: 'A_BOUNDARY', label: 'edit polygon', labelT: 0.65, d: 'M 420 283 C 460 331, 490 331, 560 331' },
+          { from: 'A_DASH', to: 'A_ALERTS', label: 'edit SLAs', labelT: 0.65, d: 'M 390 283 C 430 416, 470 416, 560 416' },
+          { from: 'A_MENU', to: 'A_ROLES', label: 'staff & roles', d: 'M 775 246 L 840 246', dashed: true }
+        ]
+      }
+    };
+
+    // ---------- VERIFICATION MATRIX DATA ----------
+    const VERIFICATION_ROWS = [
+      { id: 'v0.6-1', sev: 'V06', flaw: 'Counter Accept sent an extra WhatsApp confirmation message.', fix: 'Removed WhatsApp on Counter Accept. Normal flow now sends only 1 WhatsApp: Out for Delivery (with OTP + boy details) when Counter prints bill & assigns boy.', tab: 'master' },
+      { id: 'v0.6-2', sev: 'V06', flaw: 'Checkout required OTP for COD ordering.', fix: 'Removed checkout OTP for COD. Returning users go directly from PAYMENT_METHOD → ORDER_PLACED. First-time users see Prepaid only (COD unavailable).', tab: 'checkout' },
+      { id: 'v0.6-3', sev: 'V06', flaw: 'KOT rejection went straight to terminal/user without Counter verification.', fix: 'Added KOT_REJECT_REQUESTED: KOT reject alerts Counter first; Counter verifies and triggers COUNTER_REJECTED (or re-sends). KOT never notifies user.', tab: 'master' },
+      { id: 'v0.6-4', sev: 'V06', flaw: 'Counter lacked menu editing and KOT lacked menu on/off visibility in role FSMs.', fix: 'Added EDIT_MENU to Counter Role Flow and MENU_ON_OFF (item + category toggles) to KOT Role Flow.', tab: 'counter' },
+      { id: 'v0.6-5', sev: 'V06', flaw: 'KOT mid-prep cancellation & hard-copy printing timing.', fix: 'KOT prints hard copy on KOT_ACCEPTED; no in-app reject after accepting (emergency escalations go outside app to Counter → CANCELLED_BY_COUNTER).', tab: 'kot' },
+      { id: 'P0-1', sev: 'P0', flaw: 'MENU missing from Master FSM; checkout session mixed into Order lifecycle; no back-edges.', fix: 'Split CheckoutSession from Order; added MENU + back-edges; Order row created only at COD placement or verified prepaid capture.', tab: 'checkout' },
+      { id: 'P0-2', sev: 'P0', flaw: 'Client-side price tampering & forged/mismatched payment webhooks.', fix: 'Server computes integer paise totals from immutable item snapshot; webhook validates HMAC signature + amount + order ID.', tab: 'payment' },
+      { id: 'P0-3', sev: 'P0', flaw: 'PAYMENT_PENDING/FAILED traps; PAYMENT_SUCCESS crash window; late capture zombie orders.', fix: 'Removed PAYMENT_SUCCESS; added PAYMENT_EXPIRED, retry limit, COD switch (returning users), and LATE_CAPTURE_REFUND_DUE.', tab: 'payment' },
+      { id: 'P0-4', sev: 'P0', flaw: 'Human-gated states (queue, kitchen, packed, delivery) stall silently forever.', fix: 'Added durable SLA timers & alerts on ORDER_PLACED, KOT_SENT/ACCEPTED/PREPARING, KOT_PACKED, and OUT_FOR_DELIVERY.', tab: 'master' },
+      { id: 'P0-5', sev: 'P0', flaw: 'No counter cancel override, reassign, OTP resend, or force-fail transitions.', fix: 'Added CANCELLED_BY_COUNTER from post-accept states, OUT_FOR_DELIVERY reassign/resend loops, and counter-confirmed DELIVERY_FAILED.', tab: 'counter' },
+      { id: 'P0-6', sev: 'P0', flaw: 'UPI_AWAITING_CONFIRMATION deadlock; COD_COLLECTION missing refusal exit.', fix: 'Added UPI → COD_COLLECTION fallback, COD/UPI → DELIVERY_FAILED exits, dynamic QR webhook / UTR, and Pay → OTP sequence.', tab: 'boy' },
+      { id: 'P0-7', sev: 'P0', flaw: 'Invisible outside-app refunds (chargeback risk) & silent customer abandonment.', fix: 'Added refunds ledger (refund_due, unique provider ID) and user WA notices on Counter-verified cancel or delivery fail.', tab: 'master' },
+      { id: 'P0-9', sev: 'P0', flaw: 'Double-accept, double-assign, stale OTP on reassign, printer blocking transitions.', fix: 'Compare-and-set (status, version), transactional outbox (non-blocking print/WA), unique active assignment + OTP binding.', tab: 'master' },
+      { id: 'P0-10', sev: 'P0', flaw: 'Predictable location+food Order IDs allow IDOR & PII scraping.', fix: 'UUID primary keys for APIs/links; location+food used only as display_code; role + assigned_boy_id auth enforced.', tab: 'admin' },
+      { id: 'P1-1', sev: 'P1', flaw: 'COD cash skimming via free-text amount entry & unverified cash handover.', fix: 'Cash amount fixed to order total; cash handover to counter logged as acknowledged daily ledger entry.', tab: 'boy' },
+      { id: 'P1-2', sev: 'P1', flaw: 'Fake delivery failure (boy takes cash, marks DELIVERY_FAILED with no check).', fix: 'Mandatory reason code + counter callback confirmation before DELIVERY_FAILED is accepted.', tab: 'boy' },
+      { id: 'SPEC-1', sev: 'SPEC', flaw: 'Sec 12 row 8 put Delivery Boy notification inside KOT column; CONTACT_COUNTER orphaned Master.', fix: 'Fixed notification matrix; replaced CONTACT_COUNTER → [*] with non-terminal OTP_LOCKED ↔ OTP_ENTRY loop + REVOKED.', tab: 'boy' }
+    ];
+
+    const MAPPING_ROWS = [
+      ['ORDER_PLACED', 'Order placed (on-page, no WA)', 'Acceptance Queue / Review', '—', '—'],
+      ['KOT_SENT', 'Preparing (no WA sent)', 'Waiting for kitchen', 'New KOT (Accept / Req Reject)', '—'],
+      ['KOT_REJECT_REQUESTED', 'Preparing (no WA sent)', 'ALERT: Verify & Reject Order', 'Reject Requested (Pending Counter)', '—'],
+      ['KOT_ACCEPTED', 'Preparing (no WA sent)', 'Kitchen accepted', 'Accepted + Hard Copy Printed', '—'],
+      ['KOT_PREPARING', 'Preparing (no WA sent)', 'Preparing', 'Preparing (No Reject Btn)', '—'],
+      ['KOT_PACKED', 'Preparing (no WA sent)', 'Ready: Print Bill & Assign', 'Packed (Done)', '—'],
+      ['OUT_FOR_DELIVERY', 'Out for delivery (WA + OTP)', 'Monitor delivery', '—', 'Active delivery'],
+      ['COD_COLLECTION', 'At doorstep (COD)', 'Monitor delivery (COD)', '—', 'Collect cash / show QR'],
+      ['UPI_AWAITING_CONFIRMATION', 'Paying at door (UPI)', 'Confirm UPI (UTR fallback)', '—', 'Awaiting UPI confirm'],
+      ['DELIVERED', 'Delivered (unlocks COD)', 'Delivered (cash ledger)', '—', 'Delivered'],
+      ['COUNTER_REJECTED / CANCELLED_BY_COUNTER', 'Order cancelled (WA notice)', 'Cancelled (refund_due)', 'Cancelled', '—'],
+      ['DELIVERY_FAILED', 'Delivery failed (WA notice)', 'Failed (counter confirmed)', '—', 'Failed (counter confirmed)']
+    ];
+
+    // ---------- APP STATE ----------
+    let currentTab = 'master';
+    let selectedNodeId = null;
+    let highlightFixes = true;
+    let zoom = 1;
+    let matrixFilter = 'ALL';
+    let matrixQuery = '';
+
+    // ---------- DOM REFS ----------
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const diagramView = document.getElementById('diagramView');
+    const inspectorPanel = document.getElementById('inspectorPanel');
+    const matrixView = document.getElementById('matrixView');
+    const svgViewport = document.getElementById('svgViewport');
+    const svgContainer = document.getElementById('svgContainer');
+    const diagramSubtitle = document.getElementById('diagramSubtitle');
+    const inspectorBody = document.getElementById('inspectorBody');
+    const clearSelectionBtn = document.getElementById('clearSelectionBtn');
+    const toggleFixBtn = document.getElementById('toggleFixBtn');
+    const fixDot = document.getElementById('fixDot');
+    const zoomControls = document.getElementById('zoomControls');
+    const zoomLabel = document.getElementById('zoomLabel');
+
+    // ---------- RENDER SVG DIAGRAM ----------
+    function renderDiagram(tabKey) {
+      const cfg = DIAGRAMS[tabKey];
+      diagramSubtitle.textContent = cfg.subtitle;
+
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('width', cfg.width);
+      svg.setAttribute('height', cfg.height);
+      svg.setAttribute('viewBox', `0 0 ${cfg.width} ${cfg.height}`);
+      svg.classList.add('bg-white', 'rounded-2xl', 'border', 'border-slate-200', 'shadow-sm');
+
+      const defs = document.createElementNS(ns, 'defs');
+      defs.innerHTML = `
+        <marker id="arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+        </marker>
+        <marker id="arrow-fix" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed" />
+        </marker>
+      `;
+      svg.appendChild(defs);
+
+      const edgesG = document.createElementNS(ns, 'g');
+      cfg.edges.forEach((edge, idx) => {
+        const isConnected = !selectedNodeId || edge.from === selectedNodeId || edge.to === selectedNodeId;
+        const g = document.createElementNS(ns, 'g');
+        if (!isConnected) g.classList.add('dimmed');
+
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', edge.d);
+        path.setAttribute('class', 'edge-path');
+        const useFixColor = highlightFixes && edge.isFix;
+        path.setAttribute('stroke', useFixColor ? '#7c3aed' : '#64748b');
+        path.setAttribute('stroke-width', useFixColor ? '2.3' : '1.7');
+        if (edge.dashed) path.setAttribute('stroke-dasharray', '5,4');
+        path.setAttribute('marker-end', useFixColor ? 'url(#arrow-fix)' : 'url(#arrow-default)');
+        g.appendChild(path);
+
+        edgesG.appendChild(g);
+        g.dataset.edgeIdx = idx;
+      });
+      svg.appendChild(edgesG);
+
+      const nodesG = document.createElementNS(ns, 'g');
+      cfg.nodes.forEach((node) => {
+        const style = NODE_STYLES[node.type] || NODE_STYLES.active;
+        const g = document.createElementNS(ns, 'g');
+        g.setAttribute('class', 'svg-node');
+        if (selectedNodeId === node.id) g.classList.add('selected');
+        if (highlightFixes && node.isFix) g.classList.add('fix-highlight');
+
+        if (selectedNodeId && selectedNodeId !== node.id) {
+          const connected = cfg.edges.some(e =>
+            (e.from === selectedNodeId && e.to === node.id) ||
+            (e.to === selectedNodeId && e.from === node.id)
+          );
+          if (!connected) g.classList.add('dimmed');
+        }
+
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', node.x);
+        rect.setAttribute('y', node.y);
+        rect.setAttribute('width', node.w);
+        rect.setAttribute('height', node.h);
+        rect.setAttribute('rx', '12');
+        rect.setAttribute('fill', style.fill);
+        rect.setAttribute('stroke', style.stroke);
+        rect.setAttribute('stroke-width', '1.8');
+        rect.setAttribute('class', 'node-box');
+        g.appendChild(rect);
+
+        const title = document.createElementNS(ns, 'text');
+        title.setAttribute('x', node.x + node.w / 2);
+        title.setAttribute('y', node.y + (node.h / 2) - 4);
+        title.setAttribute('text-anchor', 'middle');
+        title.setAttribute('fill', style.title);
+        title.setAttribute('font-size', node.label.length > 20 ? '10.3' : '11.8');
+        title.setAttribute('font-weight', '700');
+        title.setAttribute('class', 'mono');
+        title.textContent = node.label;
+        g.appendChild(title);
+
+        const sub = document.createElementNS(ns, 'text');
+        sub.setAttribute('x', node.x + node.w / 2);
+        sub.setAttribute('y', node.y + (node.h / 2) + 14);
+        sub.setAttribute('text-anchor', 'middle');
+        sub.setAttribute('fill', style.sub);
+        sub.setAttribute('font-size', '10.1');
+        sub.setAttribute('font-weight', '500');
+        sub.textContent = node.sub;
+        g.appendChild(sub);
+
+        if (node.isFix) {
+          const badgeRect = document.createElementNS(ns, 'rect');
+          badgeRect.setAttribute('x', node.x + node.w - 38);
+          badgeRect.setAttribute('y', node.y - 9);
+          badgeRect.setAttribute('width', 34);
+          badgeRect.setAttribute('height', 16);
+          badgeRect.setAttribute('rx', '8');
+          badgeRect.setAttribute('fill', '#7c3aed');
+          g.appendChild(badgeRect);
+
+          const badgeText = document.createElementNS(ns, 'text');
+          badgeText.setAttribute('x', node.x + node.w - 21);
+          badgeText.setAttribute('y', node.y + 2.5);
+          badgeText.setAttribute('text-anchor', 'middle');
+          badgeText.setAttribute('fill', '#ffffff');
+          badgeText.setAttribute('font-size', '9');
+          badgeText.setAttribute('font-weight', '700');
+          badgeText.textContent = 'v0.6';
+          g.appendChild(badgeText);
+        }
+
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedNodeId = (selectedNodeId === node.id) ? null : node.id;
+          renderAll();
+        });
+
+        nodesG.appendChild(g);
+      });
+      svg.appendChild(nodesG);
+
+      svg.addEventListener('click', () => {
+        if (selectedNodeId) {
+          selectedNodeId = null;
+          renderAll();
+        }
+      });
+
+      svgContainer.innerHTML = '';
+      svgContainer.appendChild(svg);
+
+      const edgeGroups = edgesG.querySelectorAll('g');
+      edgeGroups.forEach((g) => {
+        const edge = cfg.edges[Number(g.dataset.edgeIdx)];
+        const path = g.querySelector('path');
+        if (!path || !edge.label) return;
+        const len = path.getTotalLength();
+        const pt = path.getPointAtLength(len * (edge.labelT || 0.5));
+
+        const labelText = edge.label;
+        const padX = 6;
+        const estW = labelText.length * 5.5 + padX * 2;
+        const bg = document.createElementNS(ns, 'rect');
+        bg.setAttribute('x', pt.x - estW / 2);
+        bg.setAttribute('y', pt.y - 10);
+        bg.setAttribute('width', estW);
+        bg.setAttribute('height', 18);
+        bg.setAttribute('rx', '5');
+        bg.setAttribute('fill', (highlightFixes && edge.isFix) ? '#f5f3ff' : '#ffffff');
+        bg.setAttribute('stroke', (highlightFixes && edge.isFix) ? '#c4b5fd' : '#e2e8f0');
+        bg.setAttribute('stroke-width', '1');
+        g.appendChild(bg);
+
+        const txt = document.createElementNS(ns, 'text');
+        txt.setAttribute('x', pt.x);
+        txt.setAttribute('y', pt.y + 2.5);
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('fill', (highlightFixes && edge.isFix) ? '#5b21b6' : '#334155');
+        txt.setAttribute('font-size', '9.6');
+        txt.setAttribute('font-weight', '600');
+        txt.textContent = labelText;
+        g.appendChild(txt);
+      });
+
+      applyZoom();
+    }
+
+    // ---------- RENDER INSPECTOR ----------
+    function renderInspector() {
+      const cfg = DIAGRAMS[currentTab];
+      if (!cfg) return;
+
+      if (!selectedNodeId) {
+        clearSelectionBtn.classList.add('hidden');
+        const fixNodes = cfg.nodes.filter(n => n.isFix);
+        inspectorBody.innerHTML = `
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+            <div class="text-xs font-bold text-slate-800">${cfg.title}</div>
+            <p class="text-xs text-slate-600 leading-relaxed">${cfg.subtitle}</p>
+            <div class="pt-1 flex items-center gap-3 text-xs text-slate-500">
+              <span><strong class="text-slate-800">${cfg.nodes.length}</strong> states</span>
+              <span>•</span>
+              <span><strong class="text-slate-800">${cfg.edges.length}</strong> transitions</span>
+              <span>•</span>
+              <span><strong class="text-violet-700">${fixNodes.length}</strong> v0.6 locked</span>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Quick-Jump to v0.6 States</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${fixNodes.map(n => `
+                <button data-jump="${n.id}" class="jump-btn px-2.5 py-1 text-xs font-semibold mono rounded-lg bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100 transition">
+                  ${n.label}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 pt-2">Tip: Click any state box on the canvas to isolate its incoming/outgoing paths and verify guards.</p>
+        `;
+        inspectorBody.querySelectorAll('.jump-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            selectedNodeId = btn.dataset.jump;
+            renderAll();
+          });
+        });
+        return;
+      }
+
+      const node = cfg.nodes.find(n => n.id === selectedNodeId);
+      if (!node) return;
+      clearSelectionBtn.classList.remove('hidden');
+
+      const incoming = cfg.edges.filter(e => e.to === node.id);
+      const outgoing = cfg.edges.filter(e => e.from === node.id);
+
+      inspectorBody.innerHTML = `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="mono text-base font-bold text-slate-900 break-all">${node.label}</span>
+            ${node.isFix ? '<span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-violet-100 text-violet-800">v0.6 Fix</span>' : ''}
+          </div>
+          <p class="text-xs text-slate-500">${node.sub} · Actor: <strong class="text-slate-700">${node.actor}</strong></p>
+        </div>
+
+        ${node.fixes && node.fixes.length ? `
+          <div class="rounded-xl bg-violet-50 border border-violet-200 p-3 space-y-1.5">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-violet-800">Rules &amp; Audit Fixes Verified</div>
+            <ul class="space-y-1 text-xs text-violet-900 list-disc pl-4">
+              ${node.fixes.map(f => `<li>${f}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Guards &amp; Invariants</div>
+          <ul class="space-y-1 text-xs text-slate-700 list-disc pl-4">
+            ${node.guards.map(g => `<li>${g}</li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Side Effects / Outbox</div>
+          <ul class="space-y-1 text-xs text-slate-700 list-disc pl-4">
+            ${node.effects.map(ef => `<li>${ef}</li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 pt-1">
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <div class="text-[11px] font-bold uppercase text-slate-400 mb-1.5">Incoming (${incoming.length})</div>
+            ${incoming.length ? incoming.map(e => `
+              <div class="text-xs py-1 flex items-center justify-between gap-2 border-t border-slate-100 first:border-t-0">
+                <button data-jump="${e.from}" class="jump-btn mono font-semibold text-indigo-700 hover:underline text-left">${e.from}</button>
+                <span class="text-slate-500 text-right">${e.label}</span>
+              </div>
+            `).join('') : '<div class="text-xs text-slate-400">Entry point</div>'}
+          </div>
+
+          <div class="rounded-lg border border-slate-200 p-2.5">
+            <div class="text-[11px] font-bold uppercase text-slate-400 mb-1.5">Outgoing (${outgoing.length})</div>
+            ${outgoing.length ? outgoing.map(e => `
+              <div class="text-xs py-1 flex items-center justify-between gap-2 border-t border-slate-100 first:border-t-0">
+                <button data-jump="${e.to}" class="jump-btn mono font-semibold text-indigo-700 hover:underline text-left">${e.to}</button>
+                <span class="text-slate-500 text-right">${e.label}</span>
+              </div>
+            `).join('') : '<div class="text-xs text-emerald-700 font-medium">Terminal state</div>'}
+          </div>
+        </div>
+      `;
+
+      inspectorBody.querySelectorAll('.jump-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedNodeId = btn.dataset.jump;
+          renderAll();
+        });
+      });
+    }
+
+    // ---------- RENDER VERIFICATION MATRIX ----------
+    function renderMatrix() {
+      const tbody = document.getElementById('verificationTbody');
+      const q = matrixQuery.trim().toLowerCase();
+      const filtered = VERIFICATION_ROWS.filter(r => {
+        const sevOk = matrixFilter === 'ALL' || r.sev === matrixFilter;
+        const qOk = !q || r.id.toLowerCase().includes(q) || r.flaw.toLowerCase().includes(q) || r.fix.toLowerCase().includes(q);
+        return sevOk && qOk;
+      });
+
+      const badgeStyle = {
+        V06:  'bg-violet-100 text-violet-800 border-violet-200',
+        P0:   'bg-rose-100 text-rose-800 border-rose-200',
+        P1:   'bg-amber-100 text-amber-800 border-amber-200',
+        SPEC: 'bg-indigo-100 text-indigo-800 border-indigo-200'
+      };
+      const tabNames = {
+        checkout: 'Checkout',
+        payment: 'Payment',
+        master: 'Master Flow',
+        user: 'User',
+        counter: 'Counter',
+        kot: 'KOT',
+        boy: 'Delivery Boy',
+        admin: 'Admin'
+      };
+
+      tbody.innerHTML = filtered.map(r => `
+        <tr class="hover:bg-slate-50 transition">
+          <td class="py-2.5 px-3 whitespace-nowrap">
+            <span class="px-2 py-0.5 text-[11px] font-bold rounded-full border ${badgeStyle[r.sev]} mono">${r.id}</span>
+          </td>
+          <td class="py-2.5 px-3 text-slate-700">${r.flaw}</td>
+          <td class="py-2.5 px-3 text-slate-900 font-medium">${r.fix}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap">
+            <button data-goto="${r.tab}" class="goto-btn px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition">
+              View ${tabNames[r.tab]} →
+            </button>
+          </td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('.goto-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          currentTab = btn.dataset.goto;
+          selectedNodeId = null;
+          zoom = computeFitZoom(currentTab);
+          renderAll();
+        });
+      });
+
+      const mappingTbody = document.getElementById('mappingTbody');
+      mappingTbody.innerHTML = MAPPING_ROWS.map(row => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2 px-3 mono font-semibold text-slate-900">${row[0]}</td>
+          <td class="py-2 px-3 text-slate-700">${row[1]}</td>
+          <td class="py-2 px-3 text-slate-700">${row[2]}</td>
+          <td class="py-2 px-3 text-slate-700">${row[3]}</td>
+          <td class="py-2 px-3 text-slate-700">${row[4]}</td>
+        </tr>
+      `).join('');
+    }
+
+    // ---------- ZOOM & RENDER ORCHESTRATION ----------
+    function computeFitZoom(tabKey) {
+      const cfg = DIAGRAMS[tabKey];
+      if (!cfg || !svgViewport) return 1;
+      const availW = Math.max(320, svgViewport.clientWidth - 40);
+      return Math.min(1, Math.max(0.45, +(availW / cfg.width).toFixed(2)));
+    }
+    function applyZoom() {
+      svgContainer.style.transform = `scale(${zoom})`;
+      const cfg = DIAGRAMS[currentTab];
+      if (cfg) {
+        svgContainer.style.width = `${Math.round(cfg.width * zoom)}px`;
+        svgContainer.style.height = `${Math.round(cfg.height * zoom)}px`;
+      }
+      zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    }
+
+    function renderAll() {
+      tabBtns.forEach(btn => {
+        const active = btn.dataset.tab === currentTab;
+        btn.className = active
+          ? 'tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition bg-indigo-600 text-white shadow-sm'
+          : 'tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition text-slate-600 hover:bg-slate-100 hover:text-slate-900';
+      });
+
+      if (currentTab === 'matrix') {
+        diagramView.classList.add('hidden');
+        inspectorPanel.classList.add('hidden');
+        zoomControls.classList.add('hidden');
+        toggleFixBtn.classList.add('hidden');
+        matrixView.classList.remove('hidden');
+        renderMatrix();
+      } else {
+        matrixView.classList.add('hidden');
+        diagramView.classList.remove('hidden');
+        inspectorPanel.classList.remove('hidden');
+        zoomControls.classList.remove('hidden');
+        toggleFixBtn.classList.remove('hidden');
+        renderDiagram(currentTab);
+        renderInspector();
+      }
+    }
+
+    // ---------- EVENT LISTENERS ----------
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentTab = btn.dataset.tab;
+        selectedNodeId = null;
+        zoom = computeFitZoom(currentTab);
+        renderAll();
+      });
+    });
+
+    clearSelectionBtn.addEventListener('click', () => {
+      selectedNodeId = null;
+      renderAll();
+    });
+
+    toggleFixBtn.addEventListener('click', () => {
+      highlightFixes = !highlightFixes;
+      toggleFixBtn.classList.toggle('bg-violet-50', highlightFixes);
+      toggleFixBtn.classList.toggle('border-violet-300', highlightFixes);
+      toggleFixBtn.classList.toggle('text-violet-800', highlightFixes);
+      toggleFixBtn.classList.toggle('bg-white', !highlightFixes);
+      toggleFixBtn.classList.toggle('border-slate-300', !highlightFixes);
+      toggleFixBtn.classList.toggle('text-slate-600', !highlightFixes);
+      fixDot.classList.toggle('bg-violet-600', highlightFixes);
+      fixDot.classList.toggle('bg-slate-300', !highlightFixes);
+      renderAll();
+    });
+
+    document.getElementById('zoomInBtn').addEventListener('click', () => {
+      zoom = Math.min(1.6, +(zoom + 0.15).toFixed(2));
+      applyZoom();
+    });
+    document.getElementById('zoomOutBtn').addEventListener('click', () => {
+      zoom = Math.max(0.45, +(zoom - 0.15).toFixed(2));
+      applyZoom();
+    });
+    document.getElementById('zoomResetBtn').addEventListener('click', () => {
+      zoom = computeFitZoom(currentTab);
+      applyZoom();
+    });
+
+    document.querySelectorAll('.sev-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        matrixFilter = btn.dataset.filter;
+        document.querySelectorAll('.sev-btn').forEach(b => {
+          const active = b.dataset.filter === matrixFilter;
+          b.className = active
+            ? 'sev-btn px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm'
+            : 'sev-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900';
+        });
+        renderMatrix();
+      });
+    });
+
+    document.getElementById('matrixSearch').addEventListener('input', (e) => {
+      matrixQuery = e.target.value;
+      renderMatrix();
+    });
+
+    // Initial render with auto-fit
+    zoom = computeFitZoom(currentTab);
+    renderAll();
+    window.addEventListener('resize', () => {
+      if (currentTab !== 'matrix') {
+        zoom = computeFitZoom(currentTab);
+        applyZoom();
+      }
+    });
+  </script>
+</body>
+</html>
