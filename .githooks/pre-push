@@ -1,0 +1,3 @@
+#!/bin/sh
+# BVR pre-push: full Slice 1 gate incl. live PG16 suites (start the DB first: pnpm db:up).
+exec pnpm verify:slice1

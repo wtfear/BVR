@@ -143,3 +143,14 @@ person's saved addresses and order history to anyone who types their number and 
 | Object ownership | **PASS** | Every Delivery Boy row checks `rider_id == jwt.sub` (FORBIDDEN_ROLE); a revoked rider gets `ASSIGNMENT_REVOKED` on any action. |
 | Forbidden transitions | **PASS** | Exhaustive sweep: every (state, event) pair without a row is refused (INVALID_STATE_TRANSITION or the machine code); terminal states have zero exits; KDS-only events refused on PRINTER_KOT orders (mutant caught). |
 | Money paths | **PASS** | Refunds are fault-gated (Invariant 9); Prepaid never auto-rejects (D-10); late captures always create a refund; BD-02 cash never silently voided (mutants caught). 24 guard mutants, 24 caught. |
+
+### 2026-12-10 — Slice 1.10a gateway core (SQL, idempotency, event log) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| SQL injection | **PASS** | Every value is a bind parameter (Kysely `sql` tag). `sql.raw` only ever receives table/key names from the closed `VersionedTable` map in `cas.ts`; no caller string reaches it. |
+| Idempotency (replay / tamper) | **PASS** | Same key with another body **or another actor** → `IDEMPOTENCY_HASH_MISMATCH` (BD-R12; mutant dropping the actor check caught). A stale Class B lease is reclaimed only by the identical request (mutant caught). Concurrent duplicates run the mutation once. |
+| Payment double-call | **PASS** | Live lease → `IDEMPOTENCY_IN_PROGRESS`, Cashfree called once; Txn 1 refusal → 0 calls; expired / swept / sweeping session → `SESSION_EXPIRED`, 0 calls (BD-26(a), 4 race cases incl. lock wait). |
+| Event log integrity | **PASS** | Runs as `app_runtime` (no UPDATE/DELETE on `order_state_events`). AT-01b: event_seq follows commit order (mutant removing the advisory lock caught). Metadata allow-list refuses phone numbers, e-mail and unknown keys (CLAUDE.md §5). |
+| Leak on rollback | **PASS** | Post-commit effects (SSE, print push, cache, jobs) never run for a rolled-back transaction. |
+| Deadlock discipline | **PASS** | Lock-rank tracker throws on descending rank / key and on any lock after event_seq (BD-07b, BD-07a; mutants caught). |
