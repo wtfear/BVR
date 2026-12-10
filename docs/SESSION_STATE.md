@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS): dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
+- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS), **1.3 done** (A1 deps installed; runner, pools, tx helper, live pg16 harness — BD-37): dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
-- **Last verified commit:** Slice 1.2 — `pnpm verify:slice0` exit 0 (55 tests, 6 files; verify-eol 115 files) + `pnpm db:migrations:checksum` OK + throwaway-DB apply.
+- **Last verified commit:** Slice 1.3 — `pnpm verify:slice0` exit 0 (69 tests, 7 files; lint:dag 20 modules clean) + `pnpm test:pg16` 12/12 + `pnpm db:migrations:checksum` OK + `db:migrate` CLI on a throwaway DB (4 applied, rerun 0, runtime role refused).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
@@ -69,9 +69,7 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Slice 1.3 — migration runner, pools, tx helper, pg16 harness** (plan row 1.3; BD-R06, C2:L148–157, BD-29, BD-31).
-1. Install approved A1 deps (BD-29) into the owning packages; `pnpm install`; confirm no install scripts ran; `pnpm lint:dag`.
-2. Tests first: runner ordering, changed-hash refusal (uses CHECKSUMS), one txn per file + ledger row in `bvr_meta.schema_migrations`, `lock_timeout`/`statement_timeout` set, BIGINT parser (> 2^53 stays string).
-3. Implement `packages/db/src/{migrate,pools,tx}.ts`, `vitest.pg16.config.mjs`, real `test:pg16` + `db:migrate` scripts; per-file throwaway DB harness running `infra/dev/init-db.sql`.
-4. Then 1.4 census → 1.5 0005 → 1.6 0006 → **Pause P1**.
-Dev DB: `pnpm db:up` (root `.env` has `BVR_PG_PORT=5433`, git-ignored).
+**Slice 1.4 — schema census on live PG16 (0001–0004)** (plan row 1.4; BD-27, DB_ANALYSIS §4).
+1. Tests first: `packages/db/test/census.pg16.test.ts` on a fresh harness DB after `migrate()`: BD-27 (PUBLIC no CONNECT / no USAGE on public, live login by a no-grant role refused, runtime no TEMP); FK map edge by edge (child → parent, delete rule) from DB_ANALYSIS §4; `server_version_num` in [160000,169999]; 30 tables / 30 explicit indexes / 35 FKs / 67 CHECKs; runtime no UPDATE/DELETE on `order_state_events`; `pgboss` owner `app_runtime`; migrate twice = no-op.
+2. Then 1.5 (0005) → 1.6 (0006) → **Pause P1** (owner reviews census + 0005/0006 DDL before `pnpm db:migrate` touches `nagaraju_bvr`).
+Run live suites: `pnpm db:up` then `pnpm test:pg16` (root `.env` BVR_PG_PORT=5433; `packages/db/.env` uses 5433; both git-ignored).

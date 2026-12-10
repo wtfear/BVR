@@ -9,5 +9,14 @@
       "import": "./dist/index.js"
     }
   },
-  "dependencies": { "@bvr/contracts": "workspace:*" }
+  "dependencies": {
+    "@bvr/contracts": "workspace:*",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "kysely-codegen": "^0.20.0",
+    "libpg-query": "16.8.3"
+  }
 }

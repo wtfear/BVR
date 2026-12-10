@@ -9,5 +9,12 @@
       "import": "./dist/index.js"
     }
   },
-  "dependencies": { "@bvr/contracts": "workspace:*", "@bvr/db": "workspace:*" }
+  "dependencies": {
+    "@bvr/contracts": "workspace:*",
+    "@bvr/db": "workspace:*",
+    "uuidv7": "^1.2.1"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0"
+  }
 }

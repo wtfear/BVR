@@ -66,3 +66,13 @@ tests pass; each closure gets its own dated entry.
 **Design decision with security weight (BD-28).** `ngr_cust_sess` is never issued for an unverified
 phone. The proposal to issue it after a first Prepaid order was **rejected**: it would hand another
 person's saved addresses and order history to anyone who types their number and pays.
+
+### 2026-12-10 — Slice 1.3 migration runner, pools, pg16 harness — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S4 SQL | **PASS** | Runner executes only checksum-verified repo files; no user input reaches SQL. Ledger and tx-helper values use bind parameters. The harness interpolates only its own generated `bvr_t_<uuid>` name. `search_path` pinned to `public` per migration txn (mutant caught by `migrate.pg16.test.ts`). |
+| S4 Privilege | **PASS** | Runner refuses non-`app_migrator` roles (live test + mutant; CLI as `app_runtime` → exit 1). `bvr_meta`: PUBLIC revoked, backup read-only, runtime none (asserted). |
+| S6 Race | **PASS** | Two parallel runners on an empty DB apply each file exactly once (advisory xact lock; removing it fails the test). A failed file leaves no partial objects and no ledger row. A held table lock fails the migration on `lock_timeout` instead of hanging. |
+| S7 Secrets | **PASS** | Pool error handler omits the connection string. `packages/db/.env` is git-ignored. The harness refuses non-loopback admin hosts, so it can never create or drop databases on a shared server. |
+| S9 Supply chain | **PASS** | BD-29 packages resolved to exactly the approved versions; `pnpm-lock.yaml` has 0 `requiresBuild`/`hasInstallScript`; `pnpm install --frozen-lockfile` OK; `pnpm peers check`: no issues. |
