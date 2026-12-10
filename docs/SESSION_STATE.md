@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** 0 — **COMPLETE, exit gate green; P0 reviewed by owner.** Slice 1 is in **planning**: `docs/plans/SLICE_1_PLAN.md` (DRAFT, A1–A5) + **database design review** `docs/plans/DB_ANALYSIS.md` (decisions D-A…D-F, BD-23 OPEN). Both await owner approval; no real database has been created.
-- **Branch:** `chore/slice-0-workspace`, local only. Nothing pushed (BD-10).
-- **Last verified commit:** `8c81500` (exit gate run 2026-12-10 ~17:55 IST, clean-room `node_modules`).
+- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`): dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied.
+- **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
+- **Last verified commit:** `30503e0` — `pnpm verify:slice0` exit 0 (42 tests, 5 files; verify-eol 108 files; lint:dag clean) + live role/privilege probes.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
@@ -49,7 +49,7 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 
 ## Scheduled work by slice (owner-approved 2026-12-10)
 **Slice 1 (in plan):**
-- [ ] BD-27 `init-db.sql` least privilege (1.1) + census assertions (1.5)
+- [x] BD-27 `init-db.sql` least privilege (1.1, `30503e0`; verified live) · [ ] census assertions (1.4)
 - [ ] BD-26(b) SM1 `SESSION_EXPIRED` guard counts INITIATED + PENDING (1.9)
 - [ ] BD-26(a) Class B Txn 1 conditional expiry-extend UPDATE + `checkout-classb-expiry-race.pg16.test.ts` (1.10)
 - [ ] BD-24 outbox writer encrypts secret params via `OTP_ENC_KEY` port + `outbox-secrets.test.ts` (1.10)
@@ -68,9 +68,9 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 **Slice 4 checklist:**
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
-## Next sub-task (after owner approves `docs/plans/DB_ANALYSIS.md` D-A…D-F and `docs/plans/SLICE_1_PLAN.md` A1–A5)
-**Slice 1.1 — Dev database.** Create branch `feat/slice-1-domain` from `chore/slice-0-workspace`.
-1. Precheck: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict`.
-2. Open only: `docs/plans/SLICE_1_PLAN.md`; `docs/05_DEVEX_LOCAL_SETUP.md` §4.2–4.3 (L67–132) and §5.1 (L166–195); `docs/06_DEPLOYMENT_SECOPS_QA.md` Phase 2 (L33–79); `README.md` §4 errata (L44–54); `docs/DECISIONS.md` BD-18/BD-20.
-3. Create: `docker-compose.dev.yml` (`postgres:16-alpine`, `127.0.0.1:${BVR_PG_PORT:-5432}`), `infra/dev/init-roles.sql` (cluster: app_migrator / app_runtime / app_backup) + `infra/dev/init-db.sql` (per-database: OPS grants, `pgboss` schema owned by app_runtime, `ALTER DEFAULT PRIVILEGES … SEQUENCES TO app_backup`, `ALTER DATABASE … OWNER TO app_migrator`) per plan A3, `packages/db/.env.example`, `apps/api/.env.example`, `apps/web/.env.example`; real `db:up` / `db:down` / `db:reset` scripts.
-4. Then 1.2 (verbatim migration extraction) → 1.5 census tests → **Pause P1**.
+## Next sub-task
+**Slice 1.2 — extract migrations 0001–0004 verbatim (BD-32).** Branch `feat/slice-1-domain`.
+1. Tests first: `packages/db/test/migrations-frozen.test.ts` — each file equals the fence content of C1:L606–957, C2:L314–392, PRD:L401–511, C2:L399–456; first/last lines asserted; `CHECKSUMS` match.
+2. Implement `tools/extract-migrations.mjs` → `packages/db/migrations/0001…0004_*.sql` + `CHECKSUMS`.
+3. Then 1.3 (install A1 deps, runner, pools, tx, pg16 harness) → 1.4 census → 1.5 0005 → 1.6 0006 → **Pause P1**.
+Dev DB: `pnpm db:up` (root `.env` has `BVR_PG_PORT=5433`, git-ignored); `pnpm db:reset` wipes it.
