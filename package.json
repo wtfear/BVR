@@ -23,6 +23,8 @@
     "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
     "db:down": "docker compose -f docker-compose.dev.yml down",
     "db:reset": "docker compose -f docker-compose.dev.yml down -v && docker compose -f docker-compose.dev.yml up -d --wait",
+    "db:migrations:extract": "node tools/extract-migrations.mjs",
+    "db:migrations:checksum": "node tools/extract-migrations.mjs --check",
     "db:migrate": "node tools/not-yet.mjs db:migrate \"Slice 1.4\"",
     "db:seed": "node tools/not-yet.mjs db:seed \"Slice 1.12\"",
     "dev": "node tools/not-yet.mjs dev \"Slice 3.9\""
