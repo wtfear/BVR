@@ -5,7 +5,7 @@
 This directory contains the **complete, compiler-verified, pre-code canonical specification suite** (`9` documents total) for the Nagaraju Restaurant Direct-Delivery System in Nalgonda, Telangana (`Asia/Kolkata`, IST).
 
 **Strict Conflict Precedence Rule:**
-1. **`docs/canonical/*_v2_0_2.md`** (Frozen Supreme Authority) — governs all 8 orthogonal sub-machines, 12 Frozen Invariants, 11 Founder Decisions (`D-01`–`D-11`), 7 ADRs (`ADR-01`–`ADR-07`), 19 Red-Team controls (`RT-01`–`RT-19`), `AT-01`–`AT-13`, and the 28-table base schema (`0001_init_v2.sql` + `0002_stage4b_deltas.sql`).
+1. **`docs/canonical/*_v2_0_2.md`** (Frozen Supreme Authority) — governs all 8 Vorthogonal sub-machines, 12 Frozen Invariants, 11 Founder Decisions (`D-01`–`D-11`), 7 ADRs (`ADR-01`–`ADR-07`), 19 Red-Team controls (`RT-01`–`RT-19`), `AT-01`–`AT-13`, and the 28-table base schema (`0001_init_v2.sql` + `0002_stage4b_deltas.sql`).
 2. **`docs/01_PRD.md` through `docs/07_LAUNCH_OPS_LEGAL_SOPS.md`** (Strictly Additive Pre-Code Specs) — lock all remaining Domain 1–7 requirements, `0003_prd_deltas.sql` (+2 tables = 30 tables total), Founder Decisions `Q1`–`Q7`, UI/UX, ~74 REST/SSE/WSS endpoints, DevEx, SecOps, Legal Copy, and Staff SOPs.
 3. **`archive/`** — Historical/superseded specs (`v0.5`, `v0.6`, `v1.0`, stale pre-Red-Team `v2.0`). Never read `archive/` as an implementation source.
 
