@@ -54,6 +54,8 @@ RM = README.md, PRD/NFR/UX/API/DX/OPS/LAUNCH = docs 01–07, ST = docs 08.
 | **BD-21** | APPLIED | **Operating model.** Root `CLAUDE.md` carries Operating Rules 1–9. The living docs are `docs/SESSION_STATE.md` (resume point), `docs/SECURITY_AUDIT_LOG.md` (red-team gate evidence), this file, `docs/RT_REGISTER.md` and `docs/ROUTE_MANIFEST.md`. `verify:docs` fails if any of them is missing. | owner directive 2026-12-10 | `CLAUDE.md`, `docs/*` |
 | **BD-22** | APPLIED | Doc paths normalized with `git mv` only (pure renames, 0 content lines changed); README stays at the root. The two companion docs were archived per DX §3 after a non-normative extract (`docs/ops/COMPANION_EXTRACT_NONNORMATIVE.md`). | DX:L26–49; RM errata #3 | `tools/normalize-docs.ps1` |
 
+| **BD-23** | **OPEN** | **Database design review (pre-Slice 1).** The frozen 0001–0004 apply cleanly on PG16.16 (30 tables / 30 indexes / 35 FKs). 9 integrity gaps were proven by probe and closed by a tested **draft 0006**. 3 security/privacy issues (plaintext PIN/OTP in the outbox, incomplete DPDP erasure, PUBLIC database CONNECT) and 1 race (session expiry vs Class B Txn 1) are recorded. Owner decisions **D-A…D-F** are pending; each becomes its own BD entry once approved. | `docs/plans/DB_ANALYSIS.md`; `docs/plans/db-review/*.sql` | Slice 1.3b, 1.5, 1.9, 1.10 |
+
 ## C. Precedence resolutions `BD-R01…R43` (approved with the blueprint; applied in the slice shown)
 
 | ID | Resolution (winner) | Slice |

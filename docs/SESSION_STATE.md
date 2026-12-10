@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** 0 — **COMPLETE, exit gate green; P0 reviewed by owner.** Slice 1 is in **planning**: `docs/plans/SLICE_1_PLAN.md` (DRAFT, awaiting approval of A1–A5).
+- **Active slice:** 0 — **COMPLETE, exit gate green; P0 reviewed by owner.** Slice 1 is in **planning**: `docs/plans/SLICE_1_PLAN.md` (DRAFT, A1–A5) + **database design review** `docs/plans/DB_ANALYSIS.md` (decisions D-A…D-F, BD-23 OPEN). Both await owner approval; no real database has been created.
 - **Branch:** `chore/slice-0-workspace`, local only. Nothing pushed (BD-10).
 - **Last verified commit:** `8c81500` (exit gate run 2026-12-10 ~17:55 IST, clean-room `node_modules`).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
@@ -40,13 +40,14 @@ N-28: empty React 19 customer entry = 66.01 KiB gzip / 56.91 KiB brotli (101.6% 
 Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 
 ## Active blockers / deferred
+- **BD-23 (OPEN, owner):** DB review decisions D-A…D-F. Evidence reproducible from `docs/plans/db-review/` (scratch container removed after the run; `postgres:16-alpine` image kept).
 - **BD-19 (OPEN, owner):** React 19 alone exceeds the 65 KB gz customer budget. Decision needed before Slice 3 (not blocking Slice 1).
 - ~~Go not installed~~: resolved 2026-12-10, go1.27.5; `preflight.ps1 -Slice 3 -Strict` exit 0 (BD-09).
 - **Native Windows PostgreSQL on :5432:** Slice 1.1 uses `BVR_PG_PORT=5433` (BD-20).
 - Docker daemon is reachable (29.4.3), so the Slice 1 precondition is met.
 - Deferred to Slice 1.1 per the approved blueprint (BD-18): `docker-compose.dev.yml`, `infra/dev/init-roles.sql` (+ README errata #1), `.env.example` files.
 
-## Next sub-task (after owner approves `docs/plans/SLICE_1_PLAN.md`, incl. A1–A5)
+## Next sub-task (after owner approves `docs/plans/DB_ANALYSIS.md` D-A…D-F and `docs/plans/SLICE_1_PLAN.md` A1–A5)
 **Slice 1.1 — Dev database.** Create branch `feat/slice-1-domain` from `chore/slice-0-workspace`.
 1. Precheck: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict`.
 2. Open only: `docs/plans/SLICE_1_PLAN.md`; `docs/05_DEVEX_LOCAL_SETUP.md` §4.2–4.3 (L67–132) and §5.1 (L166–195); `docs/06_DEPLOYMENT_SECOPS_QA.md` Phase 2 (L33–79); `README.md` §4 errata (L44–54); `docs/DECISIONS.md` BD-18/BD-20.

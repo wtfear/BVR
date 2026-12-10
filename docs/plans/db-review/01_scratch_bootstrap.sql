@@ -1,0 +1,14 @@
+-- OPS:L57-76 (dev passwords, scratch only) + README errata #1 + ALTER DATABASE OWNER (blueprint 1.1)
+CREATE ROLE app_migrator LOGIN PASSWORD 'scratch_m';
+CREATE ROLE app_runtime  LOGIN PASSWORD 'scratch_r';
+CREATE ROLE app_backup   LOGIN PASSWORD 'scratch_b';
+ALTER DATABASE nagaraju_bvr OWNER TO app_migrator;
+\c nagaraju_bvr
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA public TO app_migrator;
+GRANT USAGE ON SCHEMA public TO app_runtime, app_backup;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT SELECT ON TABLES TO app_backup;
+CREATE SCHEMA IF NOT EXISTS pgboss AUTHORIZATION app_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_backup;
