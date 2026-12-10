@@ -218,6 +218,8 @@ from BD-06's `0005` (import keys + settings seeds) so each can be reviewed and a
 | D-E | **DB-16:** revoke database CONNECT/TEMP from PUBLIC (dev bootstrap now, prod bootstrap via BD) | **Yes** |
 | D-F | **DB-18:** store `status_token` hashed | **Yes** (no DDL) |
 
+**Decision status (2026-12-10):** D-B → **BD-24**, D-C → **BD-25**, D-D → **BD-26** (refined: conditional UPDATE + 27 min), D-E → **BD-27** (refined: no TEMP for runtime) are **approved**. **D-A and D-F are still open.**
+
 ## 10. How the build proceeds after approval (your requested order)
 
 1. **Freeze the design.** You approve §9. Each decision becomes a `BD-xx` entry; 0005 and 0006 are

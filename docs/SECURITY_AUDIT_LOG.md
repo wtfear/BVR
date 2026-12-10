@@ -45,3 +45,24 @@ HTTP routes, no DB, no cookies, no printers.
 | S10 Loopback | N/A | Print agent not started (Slice 3). |
 
 **Follow-ups opened.** None blocking. `pnpm audit` and `govulncheck` join CI in Slice 4 (N-16).
+
+### 2026-12-10 — Pre-Slice 1 database design review (no runtime code yet) — branch `chore/slice-0-workspace`
+
+**Scope.** Frozen migrations 0001–0004 applied to a throwaway PG16.16, plus a flow review of C1/C2.
+Evidence: `docs/plans/DB_ANALYSIS.md`, `docs/plans/db-review/*.sql`. The four findings below were
+**confirmed as real defects by the owner** on 2026-12-10. Status stays **OPEN** until the named
+tests pass; each closure gets its own dated entry.
+
+| # | Finding | Result | Proof now | Fix / closing test |
+|---|---|---|---|---|
+| S7 Secrets | **DB-04** plaintext delivery PIN + COD OTP in `notification_outbox.template_vars_json` (WA #3 `{{4}}`, `returning_cod_otp`), so also in backups | **FAIL → OPEN** | C1:L575 (template carries the code); outbox column is plain JSONB (0001 L311) | BD-24 · `outbox-secrets.test.ts` (1.10), `wa-dispatch.test.ts` (2) |
+| S2 PII | **DB-08** erasure leaves phone/address in `checkout_sessions`, `notification_outbox`, `print_jobs.payload_escpos`; no retention for them | **FAIL → OPEN** | NFR §5.1 scrubs only `customers` + `orders` | BD-25 · `anonymize.pg16.test.ts`, `retention.pg16.test.ts` (2) |
+| S6 Race | **DB-11** session can be ABANDONED during Class B Txn 1 / HTTP window, so a paid order turns into an auto-refund | **FAIL → OPEN** | C1 SM1 guard counts only PENDING; C2:L301–308 Txn 1 takes no session lock | BD-26 · `checkout-classb-expiry-race.pg16.test.ts` (1.10), sweep (2) |
+| S1/S7 Access | **DB-16** PUBLIC may CONNECT/TEMP on `nagaraju_bvr` | **FAIL → OPEN** | live catalog: `public CONNECT=true TEMP=true` | BD-27 · `census.pg16.test.ts` (1.5) |
+| S1 Least privilege | **DB-05** runtime may DELETE from 29 tables incl. money ledgers | **FAIL → OPEN** (fix drafted) | probe P9 | draft 0006 H8, pending owner decision D-A |
+| S6 Integrity | DB-01/02/03/06/07/09/10/13: 8 constraint gaps | **FAIL → OPEN** (fix drafted) | probes P1–P8 | draft 0006 H1–H6, pending D-A |
+| — Holds | Invariant 3, single active assignment, append-only events, no DDL by runtime, read-only backup role | **PASS** | probes P10–P13 + catalog | kept as permanent census/negative tests |
+
+**Design decision with security weight (BD-28).** `ngr_cust_sess` is never issued for an unverified
+phone. The proposal to issue it after a first Prepaid order was **rejected**: it would hand another
+person's saved addresses and order history to anyone who types their number and pays.

@@ -40,12 +40,33 @@ N-28: empty React 19 customer entry = 66.01 KiB gzip / 56.91 KiB brotli (101.6% 
 Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 
 ## Active blockers / deferred
-- **BD-23 (OPEN, owner):** DB review decisions D-A…D-F. Evidence reproducible from `docs/plans/db-review/` (scratch container removed after the run; `postgres:16-alpine` image kept).
+- **BD-23 (partly open, owner):** D-B…D-E approved as BD-24…27; **D-A (0006 hardening) and D-F (hashed status_token) still need a decision**. Evidence reproducible from `docs/plans/db-review/` (scratch container removed after the run; `postgres:16-alpine` image kept).
 - **BD-19 (OPEN, owner):** React 19 alone exceeds the 65 KB gz customer budget. Decision needed before Slice 3 (not blocking Slice 1).
 - ~~Go not installed~~: resolved 2026-12-10, go1.27.5; `preflight.ps1 -Slice 3 -Strict` exit 0 (BD-09).
 - **Native Windows PostgreSQL on :5432:** Slice 1.1 uses `BVR_PG_PORT=5433` (BD-20).
 - Docker daemon is reachable (29.4.3), so the Slice 1 precondition is met.
 - Deferred to Slice 1.1 per the approved blueprint (BD-18): `docker-compose.dev.yml`, `infra/dev/init-roles.sql` (+ README errata #1), `.env.example` files.
+
+## Scheduled work by slice (owner-approved 2026-12-10)
+**Slice 1 (in plan):**
+- [ ] BD-27 `init-db.sql` least privilege (1.1) + census assertions (1.5)
+- [ ] BD-26(b) SM1 `SESSION_EXPIRED` guard counts INITIATED + PENDING (1.9)
+- [ ] BD-26(a) Class B Txn 1 conditional expiry-extend UPDATE + `checkout-classb-expiry-race.pg16.test.ts` (1.10)
+- [ ] BD-24 outbox writer encrypts secret params via `OTP_ENC_KEY` port + `outbox-secrets.test.ts` (1.10)
+- [ ] BD-08.1–3 DTOs + route rows in `contracts/rest.ts` (1.7)
+
+**Slice 2 checklist:**
+- [ ] #1 BD-24 `waDispatch`: in-memory decrypt right before Meta/SMS; `[REDACTED]` scrub in the same UPDATE → `SENT_ACCEPTED` / `FAILED_TERMINAL`; `FAILED_RETRYABLE` keeps ciphertext; never logged (`wa-dispatch.test.ts`)
+- [ ] #2 BD-25 anonymize also scrubs `checkout_sessions`, `notification_outbox`, `print_jobs` payloads; 30-day PII purges (`anonymize.pg16.test.ts`, `retention.pg16.test.ts`)
+- [ ] #3 BD-26 sla-timers session-expiry sweep: `FOR UPDATE SKIP LOCKED LIMIT 25` + `NOT EXISTS (… status IN ('INITIATED','PENDING'))`
+- [ ] BD-28 / BD-08.1–3 `/api/customer/me`, `/orders`, `/logout` (IDOR + revocation tests); `ngr_cust_sess` only after phone proof
+- [ ] BD-27 check: confirm pg-boss needs no TEMP (grant via a new BD only if a test proves a need)
+
+**Slice 3 checklist:**
+- [ ] BD-28 web storage model: cart + language in `localStorage`; details form in `sessionStorage` → `localStorage` only after consented `SUBMIT_DETAILS`; "Not {name}? Clear details"; no secrets in web storage (tests)
+
+**Slice 4 checklist:**
+- [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task (after owner approves `docs/plans/DB_ANALYSIS.md` D-A…D-F and `docs/plans/SLICE_1_PLAN.md` A1–A5)
 **Slice 1.1 — Dev database.** Create branch `feat/slice-1-domain` from `chore/slice-0-workspace`.

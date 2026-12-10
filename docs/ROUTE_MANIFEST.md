@@ -129,6 +129,9 @@ its DTO **before** any code; it is listed here only once defined.
 | A-6 | GET | `/api/admin/zones` (with GeoJSON, `is_active`) | ADMIN | PENDING |
 | A-7 | GET | `/api/refunds` (list, for Counter refund ids) | COUNTER, ADMIN | PENDING |
 | A-8 | GET / POST | `/api/admin/customers` lookup · block/unblock | ADMIN | PENDING |
+| A-10 | GET | `/api/customer/me` | `ngr_cust_sess` | **DEFINED: BD-08.1** |
+| A-11 | GET | `/api/customer/orders` | `ngr_cust_sess` (own orders only) | **DEFINED: BD-08.2** |
+| A-12 | POST | `/api/customer/logout` | `ngr_cust_sess` (optional; idempotent) | **DEFINED: BD-08.3** |
 | A-9 | * | `/api/dev/*` (mock WA ring buffer, `simulate-131042`, …) — **only when `NODE_ENV !== 'production'`** | dev | PENDING |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.
