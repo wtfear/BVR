@@ -1,0 +1,48 @@
+# Slice 0.11 - CI skeleton. Runs only once a branch is pushed (pushes need owner approval, BD-10).
+# Action tags verified against each repo's latest release on 2026-12-10; SHA pinning is N-16 (Slice 4).
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify:slice0
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # version read from package.json "packageManager"
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify:slice0
+      - name: Customer bundle baseline (informational until Slice 3.3; BD-19)
+        run: |
+          pnpm build:web
+          pnpm measure:web
+
+  # pg16: enabled in Slice 1 (postgres:16-alpine service; migrations 0001-0005; pnpm test:pg16).
+
+  gitleaks:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
