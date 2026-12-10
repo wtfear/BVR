@@ -10,3 +10,7 @@ export { poolConfig, createPool, createKysely, BVR_TYPES } from './pools.js';
 export type { PoolKind } from './pools.js';
 export { inTx } from './tx.js';
 export type { TxOptions } from './tx.js';
+// Slice 1.10 (BD-44a): fsm reaches Kysely only through @bvr/db, so its declared deps stay contracts + db.
+export type { DB } from './schema.js';
+export { sql } from 'kysely';
+export type { Kysely, Transaction, Selectable, Insertable } from 'kysely';

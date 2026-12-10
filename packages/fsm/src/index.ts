@@ -6,3 +6,4 @@ export const PACKAGE = '@bvr/fsm' as const;
 export const DEPENDS_ON = [CONTRACTS, DB] as const;
 export * from './pure/index.js';
 export * from './machines/index.js';
+export * from './gateway/index.js';
