@@ -63,7 +63,10 @@ export function readMigrationFiles(dirIn: URL | string = MIGRATIONS_DIR): Migrat
 }
 
 /** Pure: which files still need applying. Throws on any inconsistency between code and database. */
-export function planMigrations(files: readonly MigrationFile[], ledger: readonly LedgerRow[]): MigrationFile[] {
+export function planMigrations(files: readonly MigrationFile[], ledger: readonly LedgerRow[], target?: string): MigrationFile[] {
+  if (target !== undefined && !files.some((f) => f.version === target)) {
+    throw new Error(`target ${target} is unknown to this code`);
+  }
   const byVersion = new Map(files.map((f) => [f.version, f]));
   for (const row of ledger) {
     const f = byVersion.get(row.version);
@@ -72,7 +75,7 @@ export function planMigrations(files: readonly MigrationFile[], ledger: readonly
   }
   const applied = new Set(ledger.map((r) => r.version));
   const maxApplied = [...applied].sort().at(-1);
-  const pending = files.filter((f) => !applied.has(f.version));
+  const pending = files.filter((f) => !applied.has(f.version) && (target === undefined || f.version <= target));
   const early = maxApplied === undefined ? undefined : pending.find((f) => f.version < maxApplied);
   if (early) throw new Error(`migration ${early.version} is out of order: ${maxApplied} is already applied`);
   return pending;
@@ -82,6 +85,8 @@ export interface MigrateOptions {
   readonly connectionString: string;
   readonly dir?: URL | string;
   readonly log?: (line: string) => void;
+  /** Apply up to and including this version (tests pin baselines with it). Default: all. */
+  readonly target?: string;
 }
 
 async function lockedTx<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
@@ -124,7 +129,7 @@ export async function migrate(opts: MigrateOptions): Promise<{ applied: string[]
     for (;;) {
       const done = await lockedTx(c, async () => {
         const ledger = (await c.query<LedgerRow>('SELECT version, sha256 FROM bvr_meta.schema_migrations ORDER BY version')).rows;
-        const next = planMigrations(files, ledger)[0];
+        const next = planMigrations(files, ledger, opts.target)[0];
         if (!next) return true;
         try {
           await c.query(next.sql);

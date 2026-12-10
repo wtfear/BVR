@@ -1,4 +1,5 @@
-// Slice 1.4 — schema census on live PostgreSQL 16 after migrations 0001-0004.
+// Slice 1.4 — schema census on live PostgreSQL 16 after migrations 0001-0004 (baseline, pinned with
+// migrate({ target }) so later migrations cannot shift it; their deltas are asserted in their own files).
 // Expected values are written out from the migration DDL text (packages/db/migrations, BD-32) and the
 // DB review baseline (DB_ANALYSIS §2/§4), never read back from the database, so drift is caught.
 // Sources: BD-27 (least privilege), OPS:L63-75 (grants), C2:L386 (0002 event REVOKE), README errata #1, RM:L9/L49.
@@ -11,9 +12,10 @@ import { migrate } from '../src/migrate.js';
 import { createTestDb, adminQuery, type TestDb } from './support/pg16.js';
 
 let db: TestDb;
+const BASELINE = '0004_dual_printer_kot_mode';
 beforeAll(async () => {
   db = await createTestDb();
-  await migrate({ connectionString: db.url('app_migrator') });
+  await migrate({ connectionString: db.url('app_migrator'), target: BASELINE });
   const mutation = process.env['BVR_CENSUS_MUTATION'];
   if (mutation) await adminQuery(db, mutation);
 });
@@ -260,7 +262,7 @@ describe('schemas and seeds', () => {
   });
 
   it('migrating again is a no-op and the ledger holds exactly 0001-0004', async () => {
-    expect((await migrate({ connectionString: db.url('app_migrator') })).applied).toEqual([]);
+    expect((await migrate({ connectionString: db.url('app_migrator'), target: BASELINE })).applied).toEqual([]);
     const rows = await q<{ v: string }>('SELECT version AS v FROM bvr_meta.schema_migrations ORDER BY 1');
     expect(rows.map((r) => r.v)).toEqual(['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode']);
   });

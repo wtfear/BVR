@@ -12,10 +12,11 @@ const tmp = (): string => mkdtempSync(path.join(tmpdir(), 'bvr-mig-'));
 const sha = (c: string): string => c.repeat(64);
 
 describe('readMigrationFiles', () => {
-  it('reads the real 0001-0004 in order, verified against CHECKSUMS (BD-32)', () => {
+  it('reads the real migrations in order; frozen 0001-0004 verified against CHECKSUMS (BD-32)', () => {
     const files = readMigrationFiles(MIGRATIONS_DIR);
     expect(files.map((f) => f.version)).toEqual([
       '0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode',
+      '0005_bvr_import_keys_and_settings',
     ]);
     for (const f of files) expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -74,6 +75,13 @@ describe('planMigrations (pure)', () => {
   });
   it('refuses when the database has a version the code does not know (DB ahead of code)', () => {
     expect(() => planMigrations(files, [row('0001_a', sha('a')), row('0009_z', sha('d'))])).toThrow(/0009_z.*unknown/);
+  });
+  it('stops at an explicit target version, inclusive (census baselines)', () => {
+    expect(planMigrations(files, [], '0002_b').map((f) => f.version)).toEqual(['0001_a', '0002_b']);
+    expect(planMigrations(files, [row('0001_a', sha('a')), row('0002_b', sha('b'))], '0002_b')).toEqual([]);
+  });
+  it('refuses an unknown target version', () => {
+    expect(() => planMigrations(files, [], '0009_z')).toThrow(/target 0009_z.*unknown/);
   });
   it('refuses a pending file that sorts before an applied one (gap / out of order)', () => {
     expect(() => planMigrations(files, [row('0001_a', sha('a')), row('0003_c', sha('c'))])).toThrow(/0002_b.*out of order/);

@@ -84,3 +84,12 @@ person's saved addresses and order history to anyone who types their number and 
 | S4 Privilege / BD-27 | **PASS** | `census.pg16.test.ts` (19 tests): PUBLIC has no CONNECT/TEMP on the database, no USAGE/CREATE on `public`, no table privileges; a live login by a no-grant role fails with `42501`; `app_runtime` cannot create TEMP or tables, TRUNCATE, or UPDATE `order_state_events` (live); no app role is superuser/createrole/createdb/bypassrls/replication. |
 | S4 Integrity | **PASS** | All 35 FKs asserted edge by edge (columns, target, delete rule, nullability) from the DDL text; only `customer_sessions` and `staff_refresh_tokens` cascade; no order-side FK to menu tables. |
 | Test strength | **PASS** | 7 deliberate breakages via the test-only `BVR_CENSUS_MUTATION` hook (runtime TEMP, PUBLIC CONNECT, cascading/nullable `orders.customer_id`, runtime UPDATE on events, PUBLIC SELECT on orders, wrong `pgboss` owner) each fail the matching test. The hook runs only inside a throwaway loopback test DB. |
+
+### 2026-12-10 — Slice 1.5 migration 0005 (draft) + PG16 parse gate — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S4 SQL / inputs | **PASS** | `chk_menu_items_image_key_safe` blocks path traversal, absolute paths, scheme/protocol-relative URLs, backslashes and whitespace in `image_key` before it is ever joined to `MEDIA_PUBLIC_BASE_URL` (6 live negative cases). Import keys reject ':' (UUIDv5 key collision), whitespace, control chars, empty and over-long values. |
+| S4 Integrity | **PASS** | Exact 0004→0005 catalog delta asserted (4 nullable columns, 3 partial unique indexes, 4 CHECKs, 3 seeds; nothing removed). Seeds equal the PRD JSON parsed independently; an admin-set value survives the migration. |
+| Toolchain | **PASS** | N-27 parse gate: every migration parses with the PG16 grammar (libpg-query 16.8.3); PG17-only `MERGE … RETURNING` and `JSON_TABLE … COLUMNS` are rejected. |
+| Test strength | **PASS** | 5 deliberate weakenings of 0005 (':' allowed, '..' allowed, DO UPDATE seeds, GST 18 %, narrower slug uniqueness) each fail a test. |

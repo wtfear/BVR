@@ -11,6 +11,7 @@ import { inTx } from '../src/tx.js';
 import { createTestDb, adminQuery, type TestDb } from './support/pg16.js';
 
 let db: TestDb;
+const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings'];
 beforeEach(async () => {
   db = await createTestDb();
 });
@@ -29,9 +30,9 @@ const tableCount = async (): Promise<number> =>
   Number((await adminQuery<{ n: string }>(db, "SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'")).rows[0]?.n);
 
 describe('migrate() on PG16', () => {
-  it('applies 0001-0004 in order as app_migrator; ledger rows carry the file sha256', async () => {
+  it('applies every migration in order as app_migrator; ledger rows carry the file sha256', async () => {
     const r = await migrate({ connectionString: db.url('app_migrator') });
-    expect(r.applied).toEqual(['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode']);
+    expect(r.applied).toEqual(ALL_VERSIONS);
     expect(await ledger()).toEqual(r.applied);
     expect(await tableCount()).toBe(30);
     const own = await adminQuery<{ o: string }>(db, "SELECT DISTINCT tableowner AS o FROM pg_tables WHERE schemaname IN ('public','bvr_meta')");
@@ -44,7 +45,7 @@ describe('migrate() on PG16', () => {
     await migrate({ connectionString: db.url('app_migrator') });
     const r = await migrate({ connectionString: db.url('app_migrator') });
     expect(r.applied).toEqual([]);
-    expect(await ledger()).toHaveLength(4);
+    expect(await ledger()).toEqual(ALL_VERSIONS);
   });
 
   it('refuses to run as any role other than app_migrator (default privileges would be wrong)', async () => {
@@ -75,8 +76,8 @@ describe('migrate() on PG16', () => {
   it('two runners racing on an empty database apply each file exactly once', async () => {
     const opts = { connectionString: db.url('app_migrator') };
     const [x, y] = await Promise.all([migrate(opts), migrate(opts)]);
-    expect([...x.applied, ...y.applied].sort()).toEqual(['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode']);
-    expect(await ledger()).toHaveLength(4);
+    expect([...x.applied, ...y.applied].sort()).toEqual(ALL_VERSIONS);
+    expect(await ledger()).toEqual(ALL_VERSIONS);
   });
 
   it('each file runs with its own lock_timeout, statement_timeout and a fixed search_path', async () => {
