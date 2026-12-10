@@ -137,6 +137,19 @@ describe('pools and BIGINT (C2 §3.2, BD-07a event_seq)', () => {
   });
 });
 
+describe('IST business dates (CLAUDE.md §6)', () => {
+  it('DATE columns come back as YYYY-MM-DD strings, never shifted by the host timezone', async () => {
+    const k = createKysely('api', db.url('app_runtime'));
+    try {
+      const r = await sql<{ d: unknown; ts: unknown }>`SELECT DATE '2026-12-10' AS d, TIMESTAMPTZ '2026-12-10 00:30:00+05:30' AS ts`.execute(k);
+      expect(r.rows[0]?.d).toBe('2026-12-10');
+      expect(r.rows[0]?.ts).toEqual(new Date('2026-12-09T19:00:00.000Z'));
+    } finally {
+      await k.destroy();
+    }
+  });
+});
+
 describe('inTx (tx helper)', () => {
   it('commits on success, rolls back on throw, and applies SET LOCAL lock_timeout only inside', async () => {
     await migrate({ connectionString: db.url('app_migrator'), dir: dirWith({ '0001_a.sql': 'CREATE TABLE a (x int);\n' }) });

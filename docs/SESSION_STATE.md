@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED.
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
-- **Last verified commit:** P1 apply — `pnpm db:migrate` 6 applied, re-run 0; dev `pg_dump --schema-only` identical to fresh reference; ledger hashes match; `pnpm test:pg16` 92/92 and `verify:slice0` 80/80 at `8f1ba54`.
+- **Last verified commit:** Slice 1.6b — `pnpm verify:slice0` + `pnpm test:pg16` + `pnpm db:codegen:check` `verify:slice0` exit 0 (81 tests, 8 files) + `test:pg16` 97/97 (5 files) + codegen and migration checksums OK.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
@@ -69,8 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Slice 1.6b — generated Kysely schema + drift check** (plan row 1.6b).
-1. Tests first: `db:codegen:check` regenerates the schema types from a fresh throwaway DB at the latest migration and fails on `git diff`.
-2. Generate `packages/db/src/schema.ts` with kysely-codegen (verify its CLI flags in `node_modules/kysely-codegen` first, Rule 8); BIGINT → string, timestamptz → Date per pg defaults.
-3. Then 1.7 contracts → 1.8 pure core → 1.9 machines → **Pause P2**.
-Dev DB now has the schema: never edit 0001–0006; any change is a new 0007+ migration (Rule 9).
+**Slice 1.7 — contracts: enums, errors, REST manifest, SSE/WSS frames** (plan row 1.7; API §3–6, BD-07d, BD-08 + BD-08.1–3, BD-R17/R18, BD-33).
+1. Read only the router files for "API routes / DTOs / errors" and "SSE / Print-WSS" (CLAUDE.md §3) plus BD-08.1–3 and BD-33.
+2. Tests first: enum ↔ DB CHECK parity via `pg_get_constraintdef` (pg16); 44 + 1 error codes; route manifest conformance against `docs/ROUTE_MANIFEST.md` (86 + BD-08 addendum + A-10..A-12); G4 role map; SSE 11 / WSS 6 frames.
+3. Implement `packages/contracts/src/{enums,errors,rest,sse,wss}.ts` + zod-free `@bvr/contracts/types` entry with an ESLint guard for `apps/web` (BD-33).
+Never edit 0001–0006; schema changes need a new 0007+ migration (Rule 9), then `pnpm db:codegen`.

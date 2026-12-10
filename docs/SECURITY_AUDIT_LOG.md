@@ -109,3 +109,10 @@ person's saved addresses and order history to anyone who types their number and 
 | Apply | **PASS** | `pnpm db:migrate` as `app_migrator` on 127.0.0.1:5433: 6 applied; re-run 0 applied. Ledger sha256 equals every file's sha256. |
 | Equivalence | **PASS** | `pg_dump --schema-only` of the dev DB is identical (1,413 lines, incl. grants and default privileges) to a fresh throwaway DB bootstrapped and migrated the same way, which is the configuration the 92 live tests verified. |
 | Privilege | **PASS** | Dev: 30 tables, 36 FKs, 86 CHECKs; runtime DELETE only on the 6 retention tables; PUBLIC no CONNECT; runtime no TEMP. Re-running the guarded `init-db.sql` leaves future-table defaults at runtime `arw` (no DELETE), backup `r`. |
+
+### 2026-12-10 — Slice 1.6b generated schema + DATE parsing — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Correctness (time) | **PASS** | Live test: `DATE '2026-12-10'` returns `'2026-12-10'` through the api pool and Kysely (was a host-TZ-shifted Date before the fix: test was red on this IST box); `timestamptz` still a correct `Date`. |
+| Drift | **PASS** | `db:codegen:check` regenerates from a fresh loopback-only throwaway DB; a hand-edited `schema.ts` and an un-regenerated new migration both fail with exit 1. No test DBs left; dev ledger unchanged (0001–0006). |

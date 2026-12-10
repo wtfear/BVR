@@ -25,6 +25,8 @@
     "db:reset": "docker compose -f docker-compose.dev.yml down -v && docker compose -f docker-compose.dev.yml up -d --wait",
     "db:migrations:extract": "node tools/extract-migrations.mjs",
     "db:migrations:checksum": "node tools/extract-migrations.mjs --check",
+    "db:codegen": "tsc -b packages/db && node packages/db/scripts/codegen.mjs",
+    "db:codegen:check": "tsc -b packages/db && node packages/db/scripts/codegen.mjs --check",
     "db:migrate": "tsc -b packages/db && node --env-file-if-exists=packages/db/.env packages/db/dist/cli/migrate.js",
     "db:seed": "node tools/not-yet.mjs db:seed \"Slice 1.12\"",
     "dev": "node tools/not-yet.mjs dev \"Slice 3.9\""

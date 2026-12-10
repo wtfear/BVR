@@ -106,6 +106,14 @@ describe('poolConfig (C2 §3.2 L151-156, C2:L234)', () => {
     expect(c).toMatchObject({ max: 2, connectionTimeoutMillis: 5_000, application_name: 'bvr-migrator' });
     expect(c.statement_timeout).toBeUndefined();
   });
+  it('every pool returns DATE (oid 1082) as the raw YYYY-MM-DD string; other types keep pg defaults', () => {
+    for (const kind of ['api', 'boss', 'migrator'] as const) {
+      const parse = poolConfig(kind, url).types?.getTypeParser(1082, 'text') as (v: string) => unknown;
+      expect(parse('2026-12-10')).toBe('2026-12-10');
+      const ts = poolConfig(kind, url).types?.getTypeParser(1184, 'text') as (v: string) => unknown;
+      expect(ts('2026-12-10 00:30:00+05:30')).toBeInstanceOf(Date);
+    }
+  });
   it('rejects a missing connection string', () => {
     expect(() => poolConfig('api', '')).toThrow(/connection string/);
   });
