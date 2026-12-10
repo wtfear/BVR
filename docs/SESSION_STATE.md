@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **Now at Pause P2** (owner review of guard encodings).
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **P2 approved 2026-12-10** (BD-43 a–l and the BD-02/03/04/07c encodings LOCKED). **Next: 1.10 plan, awaiting owner approval.**
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
 - **Last verified commit:** `aa235ee` (Slice 1.9) — `pnpm verify:slice0` exit 0 (343 tests, 21 files; lint:dag 79 modules) + `pnpm test:pg16` 98/98 (6 files) + `pnpm db:codegen:check` OK; 0 leftover test DBs. 24/24 guard mutants caught.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
@@ -69,7 +69,6 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Pause P2 — owner review of the Slice 1.9 guard encodings** (BD-43 a–l, plus BD-02/03/04/07c as encoded). Nothing to build until the owner answers.
-Questions for the owner: BD-43(c) the cash-returned ledger handling; (d) the BD-04 clock restarting if the store reopens; (b) reprints never stale-skipped; (a) the error codes chosen.
-After P2: **Slice 1.10 — gateway `runTransition`** (C2 §5.2–5.4 L237–309; BD-07a/b, BD-24, BD-26(a), BD-36): version CAS, lock-rank helper, event_seq advisory lock last, cascades executed in rank order without re-entering the row being transitioned (BD-43j). Files: `packages/fsm/src/gateway.ts` + pg16 tests.
+P2 approved 2026-12-10.
+**Slice 1.10 — gateway `runTransition`** (C2 §5.2–5.4 L237–309; BD-07a/b, BD-24, BD-26(a), BD-36): version CAS, lock-rank helper, event_seq advisory lock last, cascades executed in rank order without re-entering the row being transitioned (BD-43j). Files: `packages/fsm/src/gateway.ts` + pg16 tests.
 Never edit 0001–0006; schema changes need a new 0007+ migration (Rule 9), then `pnpm db:codegen`.
