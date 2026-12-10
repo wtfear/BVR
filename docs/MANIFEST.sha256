@@ -1,0 +1,14 @@
+# BVR frozen-doc manifest: SHA-256 of LF-normalized bytes (BD-01, approved 2026-12-10).
+# Supersedes the prefix table in README.md for the two canonical files (README rows are stale).
+# Regenerate ONLY with explicit owner approval: node tools/verify-docs.mjs --write
+25429d8cd58e285967ee204da0de5a1669934282f6fe229f3a922e71ca66e6ed  docs/canonical/nagaraju_delivery_state_machines_v2_1_0.md
+fc14ce559c8e3690ee43dd96cdd2063764dbd82b9f532ac3a9cc84ce0a57400b  docs/canonical/nagaraju_system_architecture_v2_1_0.md
+b273d9670f092b8e0ddec62e37cccd4923b13a650cbfdc74a3af1504b6d0d77d  README.md
+3b0441cecf7eee39b7cace69d331d52599484d626258589ea808f09cc7a8b7fe  docs/01_PRD.md
+7d247ec8c1bea272ac06f3d953cb66382d57244b1f17b34111a483a1b2d9f34a  docs/02_NFR_COMPLIANCE.md
+4f904be1911028f6fb2e0ae5b68095d0e5435cfbaa53a9ea9eedf1b72c32ae79  docs/03_UI_UX_DESIGN_SYSTEM.md
+9ce67f6ef0e5801e348de1b4867d11bfc73984ea4d853b0b2f7a014608775567  docs/04_API_CONTRACTS.md
+db1162914c18b75b832b4d2249885140f5b4537a5c1c9aef38dc497b938384f3  docs/05_DEVEX_LOCAL_SETUP.md
+ab5982c5f528651bb0f7d5fb95d84884c93d6307df55ace79924eb40c11a86f6  docs/06_DEPLOYMENT_SECOPS_QA.md
+6fcb7016952d94c917e6aa7acabfc15fc7c61aa8e08d60d5c55bda8f3dab3cd7  docs/07_LAUNCH_OPS_LEGAL_SOPS.md
+81ce235c0b927a2823c4ddf09d181d5260cb0db9e7e68cddf4986f072bc4baa4  docs/08_STITCH_UI_PROMPTS.md
