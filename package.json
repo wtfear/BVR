@@ -20,9 +20,9 @@
     "measure:web": "node tools/measure-bundle.mjs apps/web/dist",
     "test:pg16": "node tools/not-yet.mjs test:pg16 \"Slice 1.5\"",
     "check:bundle-budget": "node tools/not-yet.mjs check:bundle-budget \"Slice 3.3\"",
-    "db:up": "node tools/not-yet.mjs db:up \"Slice 1.1\"",
-    "db:down": "node tools/not-yet.mjs db:down \"Slice 1.1\"",
-    "db:reset": "node tools/not-yet.mjs db:reset \"Slice 1.1\"",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f docker-compose.dev.yml down",
+    "db:reset": "docker compose -f docker-compose.dev.yml down -v && docker compose -f docker-compose.dev.yml up -d --wait",
     "db:migrate": "node tools/not-yet.mjs db:migrate \"Slice 1.4\"",
     "db:seed": "node tools/not-yet.mjs db:seed \"Slice 1.12\"",
     "dev": "node tools/not-yet.mjs dev \"Slice 3.9\""

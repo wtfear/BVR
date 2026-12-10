@@ -1,0 +1,26 @@
+# Local PostgreSQL 16 for development (DX:L170-192, verbatim except for the two marked changes).
+# Change 1 (BD-20): the host port is overridable via BVR_PG_PORT (this box has native Postgres on 5432).
+# Change 2 (BD-31): role bootstrap is split into a cluster-wide and a per-database file.
+# Credentials below are local-only dev values from DX:L77, L122 and L179; never reuse them anywhere else.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bvr_pg16_dev
+    ports:
+      - "127.0.0.1:${BVR_PG_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: nagaraju_bvr
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dev_super_pw
+    volumes:
+      - bvr_pg16_data:/var/lib/postgresql/data
+      - ./infra/dev/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+      - ./infra/dev/init-db.sql:/docker-entrypoint-initdb.d/02-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nagaraju_bvr"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  bvr_pg16_data:
