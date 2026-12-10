@@ -1,0 +1,40 @@
+{
+  "name": "bvr",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24.11 <25"
+  },
+  "scripts": {
+    "verify:docs": "node tools/verify-docs.mjs",
+    "verify:eol": "node tools/verify-eol.mjs",
+    "typecheck": "tsc -b tsconfig.build.json && tsc -p apps/web/tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "lint:dag": "depcruise packages apps tools/mock-printer --config .dependency-cruiser.cjs",
+    "lint:dag:selftest": "node tools/dag-selftest.mjs",
+    "test:unit": "vitest run",
+    "verify:fast": "pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm test:unit",
+    "verify:slice0": "pnpm verify:docs && pnpm verify:eol && pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm lint:dag:selftest && pnpm test:unit",
+    "build:web": "pnpm --filter @bvr/web build",
+    "measure:web": "node tools/measure-bundle.mjs apps/web/dist",
+    "test:pg16": "node tools/not-yet.mjs test:pg16 \"Slice 1.5\"",
+    "check:bundle-budget": "node tools/not-yet.mjs check:bundle-budget \"Slice 3.3\"",
+    "db:up": "node tools/not-yet.mjs db:up \"Slice 1.1\"",
+    "db:down": "node tools/not-yet.mjs db:down \"Slice 1.1\"",
+    "db:reset": "node tools/not-yet.mjs db:reset \"Slice 1.1\"",
+    "db:migrate": "node tools/not-yet.mjs db:migrate \"Slice 1.4\"",
+    "db:seed": "node tools/not-yet.mjs db:seed \"Slice 1.12\"",
+    "dev": "node tools/not-yet.mjs dev \"Slice 3.9\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}
