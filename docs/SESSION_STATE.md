@@ -3,7 +3,7 @@
 ## Now
 - **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
-- **Last verified commit:** Slice 1.6b — `pnpm verify:slice0` + `pnpm test:pg16` + `pnpm db:codegen:check` `verify:slice0` exit 0 (81 tests, 8 files) + `test:pg16` 97/97 (5 files) + codegen and migration checksums OK.
+- **Last verified commit:** `23477f9` (Slice 1.6b) — `pnpm verify:slice0` exit 0 (81 tests, 8 files) + `pnpm test:pg16` 97/97 (5 files) + `pnpm db:codegen:check` and `pnpm db:migrations:checksum` OK.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
