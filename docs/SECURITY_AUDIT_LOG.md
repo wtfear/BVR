@@ -76,3 +76,11 @@ person's saved addresses and order history to anyone who types their number and 
 | S6 Race | **PASS** | Two parallel runners on an empty DB apply each file exactly once (advisory xact lock; removing it fails the test). A failed file leaves no partial objects and no ledger row. A held table lock fails the migration on `lock_timeout` instead of hanging. |
 | S7 Secrets | **PASS** | Pool error handler omits the connection string. `packages/db/.env` is git-ignored. The harness refuses non-loopback admin hosts, so it can never create or drop databases on a shared server. |
 | S9 Supply chain | **PASS** | BD-29 packages resolved to exactly the approved versions; `pnpm-lock.yaml` has 0 `requiresBuild`/`hasInstallScript`; `pnpm install --frozen-lockfile` OK; `pnpm peers check`: no issues. |
+
+### 2026-12-10 — Slice 1.4 schema census (0001–0004) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S4 Privilege / BD-27 | **PASS** | `census.pg16.test.ts` (19 tests): PUBLIC has no CONNECT/TEMP on the database, no USAGE/CREATE on `public`, no table privileges; a live login by a no-grant role fails with `42501`; `app_runtime` cannot create TEMP or tables, TRUNCATE, or UPDATE `order_state_events` (live); no app role is superuser/createrole/createdb/bypassrls/replication. |
+| S4 Integrity | **PASS** | All 35 FKs asserted edge by edge (columns, target, delete rule, nullability) from the DDL text; only `customer_sessions` and `staff_refresh_tokens` cascade; no order-side FK to menu tables. |
+| Test strength | **PASS** | 7 deliberate breakages via the test-only `BVR_CENSUS_MUTATION` hook (runtime TEMP, PUBLIC CONNECT, cascading/nullable `orders.customer_id`, runtime UPDATE on events, PUBLIC SELECT on orders, wrong `pgboss` owner) each fail the matching test. The hook runs only inside a throwaway loopback test DB. |

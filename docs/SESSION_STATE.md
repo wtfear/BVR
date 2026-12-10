@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS), **1.3 done** (A1 deps installed; runner, pools, tx helper, live pg16 harness — BD-37): dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
+- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS), **1.3 done** (A1 deps installed; runner, pools, tx helper, live pg16 harness — BD-37), **1.4 done** (schema census: 19 live checks, 7 mutants caught): dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
-- **Last verified commit:** Slice 1.3 — `pnpm verify:slice0` exit 0 (69 tests, 7 files; lint:dag 20 modules clean) + `pnpm test:pg16` 12/12 + `pnpm db:migrations:checksum` OK + `db:migrate` CLI on a throwaway DB (4 applied, rerun 0, runtime role refused).
+- **Last verified commit:** Slice 1.4 — `pnpm verify:slice0` exit 0 (69 tests, 7 files; lint:dag 21 modules clean) + `pnpm test:pg16` 31/31 (2 files).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
@@ -49,7 +49,7 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 
 ## Scheduled work by slice (owner-approved 2026-12-10)
 **Slice 1 (in plan):**
-- [x] BD-27 `init-db.sql` least privilege (1.1, `30503e0`; verified live) · [ ] census assertions (1.4)
+- [x] BD-27 `init-db.sql` least privilege (1.1, `30503e0`; verified live) · [x] census assertions (1.4)
 - [ ] BD-26(b) SM1 `SESSION_EXPIRED` guard counts INITIATED + PENDING (1.9)
 - [ ] BD-26(a) Class B Txn 1 conditional expiry-extend UPDATE + `checkout-classb-expiry-race.pg16.test.ts` (1.10)
 - [ ] BD-24 outbox writer encrypts secret params via `OTP_ENC_KEY` port + `outbox-secrets.test.ts` (1.10)
@@ -69,7 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Slice 1.4 — schema census on live PG16 (0001–0004)** (plan row 1.4; BD-27, DB_ANALYSIS §4).
-1. Tests first: `packages/db/test/census.pg16.test.ts` on a fresh harness DB after `migrate()`: BD-27 (PUBLIC no CONNECT / no USAGE on public, live login by a no-grant role refused, runtime no TEMP); FK map edge by edge (child → parent, delete rule) from DB_ANALYSIS §4; `server_version_num` in [160000,169999]; 30 tables / 30 explicit indexes / 35 FKs / 67 CHECKs; runtime no UPDATE/DELETE on `order_state_events`; `pgboss` owner `app_runtime`; migrate twice = no-op.
-2. Then 1.5 (0005) → 1.6 (0006) → **Pause P1** (owner reviews census + 0005/0006 DDL before `pnpm db:migrate` touches `nagaraju_bvr`).
-Run live suites: `pnpm db:up` then `pnpm test:pg16` (root `.env` BVR_PG_PORT=5433; `packages/db/.env` uses 5433; both git-ignored).
+**Slice 1.5 — additive migration 0005 import keys and settings seeds** (plan row 1.5; BD-06, PRD:L33–65, L177–260, N-22).
+1. Read BD-06 + PRD ranges; draft `packages/db/migrations/0005_bvr_import_keys_and_settings.sql` (slug/sku/sku_suffix/image_key + partial unique indexes; `store_settings` seeds tax_config, pricing_defaults, merchant_legal with ON CONFLICT DO NOTHING).
+2. Tests first: libpg-query pg16 static parse of every migration; census asserts the exact 0005 deltas; seeds idempotent.
+3. Then 1.6 (0006, BD-35) → **Pause P1** (owner reviews the 0005/0006 DDL + census before `pnpm db:migrate` touches `nagaraju_bvr`).
+Live suites: `pnpm db:up` then `pnpm test:pg16`.
