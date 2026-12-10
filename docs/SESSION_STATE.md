@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS), **1.3 done** (A1 deps installed; runner, pools, tx helper, live pg16 harness — BD-37), **1.4 done** (schema census: 19 live checks, 7 mutants caught), **1.5 drafted** (0005 + PG16 parse gate, BD-38), **1.6 drafted** (0006 hardening + bootstrap guard, BD-39). **NOW AT PAUSE P1** — 0005/0006 applied only in throwaway DBs.: dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED.
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
-- **Last verified commit:** Slice 1.6 — `pnpm verify:slice0` exit 0 (80 tests, 8 files) + `pnpm test:pg16` 92/92 (4 files) + `pnpm db:migrations:checksum` OK; 0 leftover test DBs; `nagaraju_bvr` has 0 tables.
+- **Last verified commit:** P1 apply — `pnpm db:migrate` 6 applied, re-run 0; dev `pg_dump --schema-only` identical to fresh reference; ledger hashes match; `pnpm test:pg16` 92/92 and `verify:slice0` 80/80 at `8f1ba54`.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
@@ -69,8 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**PAUSE P1 — owner review.** Show the owner `packages/db/migrations/0005_bvr_import_keys_and_settings.sql` (BD-38) and `0006_bvr_integrity_hardening.sql` (BD-39) plus the census/test output. On approval:
-1. `pnpm db:migrate` against the dev DB `nagaraju_bvr` (5433) — first real tables; then re-run (must apply 0).
-2. Run the census against the dev DB read-only to confirm it matches the throwaway results.
-3. Mark BD-38/BD-39 LOCKED; continue with 1.6b (Kysely codegen + drift check).
-If the owner requests changes: edit 0005/0006 (not yet applied anywhere real), re-run `pnpm test:pg16`.
+**Slice 1.6b — generated Kysely schema + drift check** (plan row 1.6b).
+1. Tests first: `db:codegen:check` regenerates the schema types from a fresh throwaway DB at the latest migration and fails on `git diff`.
+2. Generate `packages/db/src/schema.ts` with kysely-codegen (verify its CLI flags in `node_modules/kysely-codegen` first, Rule 8); BIGINT → string, timestamptz → Date per pg defaults.
+3. Then 1.7 contracts → 1.8 pure core → 1.9 machines → **Pause P2**.
+Dev DB now has the schema: never edit 0001–0006; any change is a new 0007+ migration (Rule 9).
