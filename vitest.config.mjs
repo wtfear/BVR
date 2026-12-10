@@ -2,6 +2,10 @@
 // via `pnpm test:pg16` from Slice 1.5 onwards.
 import { defineConfig } from 'vitest/config';
 
+// Unit tests run in a non-IST zone so any accidental host-TZ dependency fails on the IST dev box too
+// (CLAUDE.md §6; Slice 1.8 mutant M12). Workers inherit this env.
+process.env.TZ = 'America/New_York';
+
 export default defineConfig({
   test: {
     include: [

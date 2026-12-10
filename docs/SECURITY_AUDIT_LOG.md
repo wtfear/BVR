@@ -125,3 +125,12 @@ person's saved addresses and order history to anyone who types their number and 
 | Privacy (SSE/WSS) | **PASS** | Strict schemas: an extra `customer_name` on ORDER_EVENT and a snake_case WSS key are rejected (mutants caught); `KOT_PRINT_ALERT`/`RIDER_DEACTIVATED_WITH_BAGS` never on `kot`/`delivery` (mutant caught). BD-08.1 phone must be masked; BD-08.2 items reject `delivery_pin`. |
 | Inputs / enums | **PASS** | `enum-parity.pg16.test.ts`: all 26 enum-style CHECKs equal the contracts enums (mutant dropping `LATE_CAPTURED` caught). Error catalog equals API §3.1 (44) + BD-07d. |
 | Bundle (BD-33/BD-19) | **PASS** | `@bvr/contracts/types` re-exports values only from zod-free modules (mutant caught); ESLint `@typescript-eslint/no-restricted-imports` on `apps/web/src` rejects value imports of `@bvr/contracts` and `zod` (mutant caught). |
+
+### 2026-12-10 — Slice 1.8 pure core (inputs: phone, free text, money) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Printer injection | **PASS** | `sanitizeFreeText` removes every C0/DEL/C1 control (ESC 0x1B, GS 0x1D, DLE 0x10, CSI U+009B); `toThermalAscii` emits printable ASCII only. fast-check over 2,000 binary strings; mutant keeping C1 controls caught. |
+| Input bounds | **PASS** | Phone normaliser rejects inputs > 32 chars before scanning, landlines and bad prefixes; a 10-digit mobile starting with 91 is kept (mutant caught). Pricing/ETA/display code throw on non-integer, unsafe or out-of-range inputs. |
+| Money | **PASS** | All 9 PRD §2.3 examples (parsed from the PRD) + 2,000 random carts: reconciliation identity, odd paisa to SGST, |round_off| ≤ 50, integers only; `roundHalfUp` equals exact BigInt arithmetic. 9 pricing/rounding mutants caught (1 equivalent within the overflow guard). |
+| Time | **PASS** | IST derived via explicit `Asia/Kolkata`; unit tests run under `America/New_York`, so a host-TZ mutant is caught on the IST box. |

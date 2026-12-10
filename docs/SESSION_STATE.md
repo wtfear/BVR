@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41).
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
 - **Last verified commit:** `8f7ed59` (Slice 1.7) — `pnpm verify:slice0` exit 0 (115 tests, 13 files) + `pnpm test:pg16` 98/98 (6 files) + `pnpm db:codegen:check` and `pnpm db:migrations:checksum` OK; 0 leftover test DBs.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
@@ -69,8 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Slice 1.8 — fsm pure core** (plan row 1.8; PRD §2 L29–115, C1 SM8, BD-05, BD-R28/R29).
-1. Read only the router files for "Pricing / GST / fees" and C1 SM8 L461–529.
-2. Tests first: 9 PRD pricing examples + fast-check property cases; AT-12 availability (00:50 IST, expired override, midnight crossing); phone normalisation, sanitize (ESC/GS bytes), displayCode, publicStage (Decision 2B), eta.
-3. Implement `packages/fsm/src/pure/*.ts` (no `@bvr/db`, `pg`, `kysely`); `pnpm lint:dag`.
+**Slice 1.9 — fsm: 8 machines as transition tables** (plan row 1.9; C1 SM1–SM8, E-table L1000–1025; BD-02/03/04/07c, BD-26(b)).
+1. Read only the "FSM machine n" router files: C1 §2 L41–66 (Invariants), each machine section, E-table L1000–1025, and `docs/DECISIONS.md`.
+2. Tests first: one test per C1 transition row, per forbidden transition (incl. PRINTER_KOT KDS-only guards → `INVALID_STATE_TRANSITION`), per domain E-path; BD-26(b) SM1 `SESSION_EXPIRED` counts INITIATED + PENDING.
+3. Implement `packages/fsm/src/machines/*.ts` as data tables + pure guards (reuse `pure/`; `publicStage` and `evaluateStoreAvailability` already exist). Then **Pause P2** (owner review of guard encodings, BD-04).
 Never edit 0001–0006; schema changes need a new 0007+ migration (Rule 9), then `pnpm db:codegen`.
