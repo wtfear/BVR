@@ -93,3 +93,11 @@ person's saved addresses and order history to anyone who types their number and 
 | S4 Integrity | **PASS** | Exact 0004→0005 catalog delta asserted (4 nullable columns, 3 partial unique indexes, 4 CHECKs, 3 seeds; nothing removed). Seeds equal the PRD JSON parsed independently; an admin-set value survives the migration. |
 | Toolchain | **PASS** | N-27 parse gate: every migration parses with the PG16 grammar (libpg-query 16.8.3); PG17-only `MERGE … RETURNING` and `JSON_TABLE … COLUMNS` are rejected. |
 | Test strength | **PASS** | 5 deliberate weakenings of 0005 (':' allowed, '..' allowed, DO UPDATE seeds, GST 18 %, narrower slug uniqueness) each fail a test. |
+
+### 2026-12-10 — Slice 1.6 migration 0006 integrity hardening (draft) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S4 Integrity | **PASS** | All 10 DB-review gap probes (P1–P9b) are **accepted at 0005** (each really hits a gap) and **rejected at 0006** by the named constraint or `42501`; N1–N7 rejected; P10–P13 rejected before and after; C1 flows F1–F6 still commit as `app_runtime`. Exact catalog delta asserted. Closes DB-01…DB-09 class findings (DB_ANALYSIS §7) pending P1. |
+| S4 Privilege | **PASS** | `app_runtime` DELETE only on the 6 retention tables; no UPDATE on events, `rider_shift_settlements`, `webhook_events`; a future migrator table grants no DELETE, **even after re-running `init-db.sql`** (new guard, BD-39; removing it fails the test). |
+| Test hygiene | **PASS** | Fixed a test-database leak (setup failing after CREATE DATABASE); a forced failing run now leaves 0 `bvr_t_*` databases. |

@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS), **1.3 done** (A1 deps installed; runner, pools, tx helper, live pg16 harness — BD-37), **1.4 done** (schema census: 19 live checks, 7 mutants caught), **1.5 drafted** (0005 + PG16 parse gate, BD-38; applied only in throwaway DBs until P1): dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
+- **Active slice:** **1 — IN PROGRESS.** Plan validated (V1–V8) and approved 2026-12-10: A1–A5 → BD-29…34, D-A (0006) → BD-35, D-F (hashed status_token) → BD-36. **1.1 done** (`30503e0`), **1.2 done** (migrations 0001–0004 extracted verbatim + CHECKSUMS), **1.3 done** (A1 deps installed; runner, pools, tx helper, live pg16 harness — BD-37), **1.4 done** (schema census: 19 live checks, 7 mutants caught), **1.5 drafted** (0005 + PG16 parse gate, BD-38), **1.6 drafted** (0006 hardening + bootstrap guard, BD-39). **NOW AT PAUSE P1** — 0005/0006 applied only in throwaway DBs.: dev PG16 `bvr_pg16_dev` runs on 127.0.0.1:5433 with least-privilege roles (BD-27) verified live. Migrations not yet applied to `nagaraju_bvr` (proven only in a throwaway DB: 30 tables / 35 FKs / 67 CHECKs).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
-- **Last verified commit:** Slice 1.5 — `pnpm verify:slice0` exit 0 (79 tests, 8 files) + `pnpm test:pg16` 47/47 (3 files) + `pnpm db:migrations:checksum` OK.
+- **Last verified commit:** Slice 1.6 — `pnpm verify:slice0` exit 0 (80 tests, 8 files) + `pnpm test:pg16` 92/92 (4 files) + `pnpm db:migrations:checksum` OK; 0 leftover test DBs; `nagaraju_bvr` has 0 tables.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Completed milestones (Slice 0)
@@ -69,8 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Slice 1.6 — additive migration 0006 integrity hardening** (plan row 1.6; BD-35, DB_ANALYSIS §7–8).
-1. Tests first: turn `docs/plans/db-review/02_gap_probes.sql` (P1–P13) and `04_flow_tests.sql` (N1–N6 negative, F1–F6 positive) into `packages/db/test/migration-0006.pg16.test.ts`: red at target 0005, green at 0006; exact catalog delta; runtime DELETE only on the 6 retention tables; future-table default privilege has no DELETE.
-2. Build `packages/db/migrations/0006_bvr_integrity_hardening.sql` from `03_DRAFT_0006_integrity_hardening.sql`; it must parse under PG16 and keep 0005's partial uniques intact.
-3. Then **Pause P1**: show the owner the 0005 + 0006 SQL and the census output; only after approval run `pnpm db:migrate` against `nagaraju_bvr`.
-Live suites: `pnpm db:up` then `pnpm test:pg16`.
+**PAUSE P1 — owner review.** Show the owner `packages/db/migrations/0005_bvr_import_keys_and_settings.sql` (BD-38) and `0006_bvr_integrity_hardening.sql` (BD-39) plus the census/test output. On approval:
+1. `pnpm db:migrate` against the dev DB `nagaraju_bvr` (5433) — first real tables; then re-run (must apply 0).
+2. Run the census against the dev DB read-only to confirm it matches the throwaway results.
+3. Mark BD-38/BD-39 LOCKED; continue with 1.6b (Kysely codegen + drift check).
+If the owner requests changes: edit 0005/0006 (not yet applied anywhere real), re-run `pnpm test:pg16`.

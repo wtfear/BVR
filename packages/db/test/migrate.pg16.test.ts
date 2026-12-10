@@ -11,7 +11,7 @@ import { inTx } from '../src/tx.js';
 import { createTestDb, adminQuery, type TestDb } from './support/pg16.js';
 
 let db: TestDb;
-const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings'];
+const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings', '0006_bvr_integrity_hardening'];
 beforeEach(async () => {
   db = await createTestDb();
 });

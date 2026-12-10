@@ -17,6 +17,7 @@ describe('readMigrationFiles', () => {
     expect(files.map((f) => f.version)).toEqual([
       '0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode',
       '0005_bvr_import_keys_and_settings',
+      '0006_bvr_integrity_hardening',
     ]);
     for (const f of files) expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
   });

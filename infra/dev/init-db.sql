@@ -24,3 +24,15 @@ ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT SELECT ON 
 -- README errata #1: pg-boss owns its own schema; pg_dump can read BIGSERIAL sequences.
 CREATE SCHEMA IF NOT EXISTS pgboss AUTHORIZATION app_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_backup;
+
+-- BD-35 guard: once migration 0006 is applied, app_runtime must never regain DELETE on future tables. The OPS
+-- grant above re-adds it whenever this file is re-run, so re-apply 0006's revoke here. No-op on a fresh database.
+DO $$
+BEGIN
+  -- Nested IFs: PL/pgSQL plans a whole condition at once, so the ledger must exist before it is queried.
+  IF to_regclass('bvr_meta.schema_migrations') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM bvr_meta.schema_migrations WHERE version >= '0006') THEN
+      ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public REVOKE DELETE ON TABLES FROM app_runtime;
+    END IF;
+  END IF;
+END $$;
