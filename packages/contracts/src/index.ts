@@ -1,3 +1,11 @@
 // @bvr/contracts - Zod schemas + TS unions (Slice 1.7). Runtime dependency allowed: zod ONLY (C2:L212).
+// apps/web must use @bvr/contracts/types instead (BD-33).
 export const PACKAGE = '@bvr/contracts' as const;
 export const DEPENDS_ON = [] as const;
+
+export * from './enums.js';
+export * from './errors.js';
+export * from './rest.js';
+export * from './sse.js';
+export * from './wss.js';
+export * from './dto.js';

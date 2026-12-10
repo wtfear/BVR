@@ -1,0 +1,40 @@
+// API §3 (API:L63-128) + BD-07d: the error catalog is exactly the 44 documented codes + INVALID_STATE_TRANSITION.
+import { describe, it, expect } from 'vitest';
+import { ERROR_CATALOG, ERROR_CODES, ErrorEnvelopeSchema, errorEnvelope } from '../src/index.js';
+import { docLines, cells, unTick } from './support.js';
+
+function apiErrors(): { code: string; http: number; retryable: boolean; message: string }[] {
+  const lines = docLines('docs/04_API_CONTRACTS.md');
+  const start = lines.findIndex((l) => l.startsWith('### 3.1 Exhaustive Error Code Registry'));
+  const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
+  return lines.slice(start, end).filter((l) => /^\| `[A-Z_0-9]+` \|/.test(l)).map((l) => {
+    const c = cells(l);
+    return { code: unTick(c[0] ?? ''), http: Number(unTick(c[1] ?? '')), retryable: unTick(c[2] ?? '') === 'true',
+      message: unTick(c[4] ?? '').replace(/^"|"$/g, '') };
+  });
+}
+
+describe('error catalog (API §3.1, BD-07d)', () => {
+  it('the API table really has 44 codes (guards the parser)', () => {
+    expect(apiErrors()).toHaveLength(44);
+  });
+  it('matches every API row exactly: code, HTTP status, retryable, user-facing message', () => {
+    for (const e of apiErrors()) {
+      expect(ERROR_CATALOG[e.code as keyof typeof ERROR_CATALOG], e.code).toEqual({ http: e.http, retryable: e.retryable, message: e.message });
+    }
+  });
+  it('adds exactly one code, INVALID_STATE_TRANSITION (409, not retryable): 45 in total', () => {
+    const extra = ERROR_CODES.filter((c) => !apiErrors().some((e) => e.code === c));
+    expect(extra).toEqual(['INVALID_STATE_TRANSITION']);
+    expect(ERROR_CATALOG.INVALID_STATE_TRANSITION).toMatchObject({ http: 409, retryable: false });
+    expect(ERROR_CODES).toHaveLength(45);
+  });
+  it('builds the canonical envelope and rejects unknown codes or extra keys', () => {
+    const env = errorEnvelope('ITEM_OUT_OF_STOCK', '019b0000-0000-7000-8000-000000000001', { unavailable_variant_ids: ['x'] });
+    expect(env).toEqual({ error: { code: 'ITEM_OUT_OF_STOCK', message: 'Some items in your cart just sold out.', retryable: false,
+      details: { unavailable_variant_ids: ['x'] }, request_id: '019b0000-0000-7000-8000-000000000001' } });
+    expect(ErrorEnvelopeSchema.parse(env)).toEqual(env);
+    expect(() => ErrorEnvelopeSchema.parse({ error: { ...env.error, code: 'NOPE' } })).toThrow();
+    expect(() => ErrorEnvelopeSchema.parse({ error: { ...env.error, stack: 'x' } })).toThrow();
+  });
+});

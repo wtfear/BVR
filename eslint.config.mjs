@@ -32,4 +32,17 @@ export default defineConfig([
       'no-restricted-imports': ['error', { patterns: [{ group: deny, message: `Import-DAG violation: ${why}. See CLAUDE.md.` }] }],
     },
   })),
+  // BD-33: the customer bundle must never pull zod (BD-19, CLAUDE.md §8). apps/web value-imports only the
+  // zod-free @bvr/contracts/types entry; type-only imports of the root entry or zod are erased and allowed.
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', {
+        paths: [
+          { name: '@bvr/contracts', allowTypeImports: true, message: 'BD-33: value-import from @bvr/contracts/types (zod-free) instead.' },
+          { name: 'zod', allowTypeImports: true, message: 'BD-33: no runtime zod in apps/web.' },
+        ],
+      }],
+    },
+  },
 ]);

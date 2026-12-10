@@ -116,3 +116,12 @@ person's saved addresses and order history to anyone who types their number and 
 |---|---|---|
 | Correctness (time) | **PASS** | Live test: `DATE '2026-12-10'` returns `'2026-12-10'` through the api pool and Kysely (was a host-TZ-shifted Date before the fix: test was red on this IST box); `timestamptz` still a correct `Date`. |
 | Drift | **PASS** | `db:codegen:check` regenerates from a fresh loopback-only throwaway DB; a hand-edited `schema.ts` and an un-regenerated new migration both fail with exit 1. No test DBs left; dev ledger unchanged (0001–0006). |
+
+### 2026-12-10 — Slice 1.7 contracts (inputs, RBAC map, SSE/WSS frames) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| RBAC (G3/G4) | **PASS** | `rest.test.ts` re-parses ROUTE_MANIFEST: 86 rows cell-for-cell; roles never exceed the auth cell; #52/#53 admit COUNTER; #28 carries G4 + BD-07c guards; #33 BD-R24. Mutant "drop COUNTER from overrides" caught. |
+| Privacy (SSE/WSS) | **PASS** | Strict schemas: an extra `customer_name` on ORDER_EVENT and a snake_case WSS key are rejected (mutants caught); `KOT_PRINT_ALERT`/`RIDER_DEACTIVATED_WITH_BAGS` never on `kot`/`delivery` (mutant caught). BD-08.1 phone must be masked; BD-08.2 items reject `delivery_pin`. |
+| Inputs / enums | **PASS** | `enum-parity.pg16.test.ts`: all 26 enum-style CHECKs equal the contracts enums (mutant dropping `LATE_CAPTURED` caught). Error catalog equals API §3.1 (44) + BD-07d. |
+| Bundle (BD-33/BD-19) | **PASS** | `@bvr/contracts/types` re-exports values only from zod-free modules (mutant caught); ESLint `@typescript-eslint/no-restricted-imports` on `apps/web/src` rejects value imports of `@bvr/contracts` and `zod` (mutant caught). |

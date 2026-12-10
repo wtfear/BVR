@@ -18,7 +18,7 @@
     "verify:slice0": "pnpm verify:docs && pnpm verify:eol && pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm lint:dag:selftest && pnpm test:unit",
     "build:web": "pnpm --filter @bvr/web build",
     "measure:web": "node tools/measure-bundle.mjs apps/web/dist",
-    "test:pg16": "vitest run -c vitest.pg16.config.mjs",
+    "test:pg16": "tsc -b tsconfig.build.json && vitest run -c vitest.pg16.config.mjs",
     "check:bundle-budget": "node tools/not-yet.mjs check:bundle-budget \"Slice 3.3\"",
     "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
     "db:down": "docker compose -f docker-compose.dev.yml down",

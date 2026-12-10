@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40).
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41).
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
 - **Last verified commit:** `23477f9` (Slice 1.6b) — `pnpm verify:slice0` exit 0 (81 tests, 8 files) + `pnpm test:pg16` 97/97 (5 files) + `pnpm db:codegen:check` and `pnpm db:migrations:checksum` OK.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
@@ -53,7 +53,7 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-26(b) SM1 `SESSION_EXPIRED` guard counts INITIATED + PENDING (1.9)
 - [ ] BD-26(a) Class B Txn 1 conditional expiry-extend UPDATE + `checkout-classb-expiry-race.pg16.test.ts` (1.10)
 - [ ] BD-24 outbox writer encrypts secret params via `OTP_ENC_KEY` port + `outbox-secrets.test.ts` (1.10)
-- [ ] BD-08.1–3 DTOs + route rows in `contracts/rest.ts` (1.7)
+- [x] BD-08.1–3 DTOs + route rows in `contracts/rest.ts` (1.7) · owner may replace the interim `INVALID_STATE_TRANSITION` copy (BD-41c)
 
 **Slice 2 checklist:**
 - [ ] #1 BD-24 `waDispatch`: in-memory decrypt right before Meta/SMS; `[REDACTED]` scrub in the same UPDATE → `SENT_ACCEPTED` / `FAILED_TERMINAL`; `FAILED_RETRYABLE` keeps ciphertext; never logged (`wa-dispatch.test.ts`)
@@ -69,8 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Slice 1.7 — contracts: enums, errors, REST manifest, SSE/WSS frames** (plan row 1.7; API §3–6, BD-07d, BD-08 + BD-08.1–3, BD-R17/R18, BD-33).
-1. Read only the router files for "API routes / DTOs / errors" and "SSE / Print-WSS" (CLAUDE.md §3) plus BD-08.1–3 and BD-33.
-2. Tests first: enum ↔ DB CHECK parity via `pg_get_constraintdef` (pg16); 44 + 1 error codes; route manifest conformance against `docs/ROUTE_MANIFEST.md` (86 + BD-08 addendum + A-10..A-12); G4 role map; SSE 11 / WSS 6 frames.
-3. Implement `packages/contracts/src/{enums,errors,rest,sse,wss}.ts` + zod-free `@bvr/contracts/types` entry with an ESLint guard for `apps/web` (BD-33).
+**Slice 1.8 — fsm pure core** (plan row 1.8; PRD §2 L29–115, C1 SM8, BD-05, BD-R28/R29).
+1. Read only the router files for "Pricing / GST / fees" and C1 SM8 L461–529.
+2. Tests first: 9 PRD pricing examples + fast-check property cases; AT-12 availability (00:50 IST, expired override, midnight crossing); phone normalisation, sanitize (ESC/GS bytes), displayCode, publicStage (Decision 2B), eta.
+3. Implement `packages/fsm/src/pure/*.ts` (no `@bvr/db`, `pg`, `kysely`); `pnpm lint:dag`.
 Never edit 0001–0006; schema changes need a new 0007+ migration (Rule 9), then `pnpm db:codegen`.
