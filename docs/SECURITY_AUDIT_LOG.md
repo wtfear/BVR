@@ -134,3 +134,12 @@ person's saved addresses and order history to anyone who types their number and 
 | Input bounds | **PASS** | Phone normaliser rejects inputs > 32 chars before scanning, landlines and bad prefixes; a 10-digit mobile starting with 91 is kept (mutant caught). Pricing/ETA/display code throw on non-integer, unsafe or out-of-range inputs. |
 | Money | **PASS** | All 9 PRD §2.3 examples (parsed from the PRD) + 2,000 random carts: reconciliation identity, odd paisa to SGST, |round_off| ≤ 50, integers only; `roundHalfUp` equals exact BigInt arithmetic. 9 pricing/rounding mutants caught (1 equivalent within the overflow guard). |
 | Time | **PASS** | IST derived via explicit `Asia/Kolkata`; unit tests run under `America/New_York`, so a host-TZ mutant is caught on the IST box. |
+
+### 2026-12-10 — Slice 1.9 machine guards (RBAC, state-transition authority) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| RBAC (G4/BD-R24) | **PASS** | `ADMIN_DISCRETIONARY_REFUND` Admin-only; INSTANT refund refused for COUNTER and SYSTEM (body-level guard receives the actor; mutant caught). `ADMIN_DISPUTE_REASSIGN` Admin-only; the kitchen (KOT) has no cancel row (E15, Invariant 8). |
+| Object ownership | **PASS** | Every Delivery Boy row checks `rider_id == jwt.sub` (FORBIDDEN_ROLE); a revoked rider gets `ASSIGNMENT_REVOKED` on any action. |
+| Forbidden transitions | **PASS** | Exhaustive sweep: every (state, event) pair without a row is refused (INVALID_STATE_TRANSITION or the machine code); terminal states have zero exits; KDS-only events refused on PRINTER_KOT orders (mutant caught). |
+| Money paths | **PASS** | Refunds are fault-gated (Invariant 9); Prepaid never auto-rejects (D-10); late captures always create a refund; BD-02 cash never silently voided (mutants caught). 24 guard mutants, 24 caught. |
