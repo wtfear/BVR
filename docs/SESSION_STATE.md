@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **P2 approved 2026-12-10** (BD-43 a–l and the BD-02/03/04/07c encodings LOCKED). **1.10a done** (gateway core: lock ranks, CAS, event log, Class A/B idempotency, BD-26(a); BD-44). **Slice 1 verification gate** `pnpm verify:slice1` + git hooks + schema-hygiene suite (BD-45 OPEN, BD-46). **Next: 1.10b.**
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **P2 approved 2026-12-10** (BD-43 a–l and the BD-02/03/04/07c encodings LOCKED). **1.10a done** (gateway core: lock ranks, CAS, event log, Class A/B idempotency, BD-26(a); BD-44). **Slice 1 verification gate** `pnpm verify:slice1` + git hooks + schema-hygiene suite (BD-46). **Migration 0007** (BD-45, owner-approved 2026-12-11; applied to the dev DB) + `pnpm bench:db` (BD-47). **Next: 1.10b.**
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
 - **Last verified commit:** `b5d579b` (Slice 1.10a `eaa3369` + verification gate) — `pnpm verify:slice1` **ALL PASS** (verify:slice0 357 tests / 23 files; test:pg16 136/136 / 9 files; codegen OK; 0 leftover test DBs; dev ledger 6/6 hashes match). Negative run with a missing dev DB → exit 1 as intended. Gateway mutants: 22/24 caught, G8 equivalent after key dedupe, G9 code removed (rank check already covers it).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
@@ -69,8 +69,8 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [ ] BD-27 production bootstrap mirrors `init-db.sql` (amends OPS:L57–76)
 
 ## Next sub-task
-**Every session: run `pnpm verify:slice1` first (needs `pnpm db:up`); it must print ALL PASS.** Owner decision pending: BD-45 (0007 for 18 FK indexes + 5 paise CHECKs, or accept baseline).
+**Every session: run `pnpm verify:slice1` first (needs `pnpm db:up`); it must print ALL PASS.** Performance check (optional, machine-dependent): `pnpm bench:db` (add `--scale stress` for 10× volume).
 
 P2 approved 2026-12-10. 1.10a done.
 **Slice 1.10b — effect executor** (C2 §5.2–5.4; BD-24, BD-36, BD-43j, DB-22): cascades in rank order without re-entering the transitioned row; outbox writer encrypts secret params via a key port (`outbox-secrets.test.ts`); print/refund/cash-ledger inserts; status_token hashing; cross-table guards. Files: `packages/fsm/src/gateway/*` + pg16 tests.
-Never edit 0001–0006; schema changes need a new 0007+ migration (Rule 9), then `pnpm db:codegen`.
+Never edit 0001–0007; schema changes need a new 0008+ migration (Rule 9), then `pnpm db:codegen`. Slice 2 purge must delete refresh tokens by `created_at` (BD-45 note).

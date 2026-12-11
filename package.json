@@ -16,6 +16,7 @@
     "test:unit": "vitest run",
     "verify:fast": "pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm test:unit",
     "verify:slice1": "node tools/verify-slice1.mjs",
+    "bench:db": "tsc -b tsconfig.build.json && node tools/bench/db-bench.mjs",
     "db:test:clean": "node tools/clean-test-dbs.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "verify:slice0": "pnpm verify:docs && pnpm verify:eol && pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm lint:dag:selftest && pnpm test:unit",

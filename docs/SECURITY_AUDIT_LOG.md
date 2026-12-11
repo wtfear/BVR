@@ -154,3 +154,13 @@ person's saved addresses and order history to anyone who types their number and 
 | Event log integrity | **PASS** | Runs as `app_runtime` (no UPDATE/DELETE on `order_state_events`). AT-01b: event_seq follows commit order (mutant removing the advisory lock caught). Metadata allow-list refuses phone numbers, e-mail and unknown keys (CLAUDE.md §5). |
 | Leak on rollback | **PASS** | Post-commit effects (SSE, print push, cache, jobs) never run for a rolled-back transaction. |
 | Deadlock discipline | **PASS** | Lock-rank tracker throws on descending rank / key and on any lock after event_seq (BD-07b, BD-07a; mutants caught). |
+
+### 2026-12-11 — Migration 0007 (BD-45) + `pnpm bench:db` (BD-47) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Migration safety | **PASS** | Additive only (3 indexes, 1 CHECK); nothing removed; no grants changed. Applies in one transaction; with a negative total present it fails and leaves no object and no ledger row (`migration-0007.pg16.test.ts`). 0001–0006 untouched; frozen checksums green. |
+| DPDP erasure availability | **PASS** | Anonymize revoke / view-session delete use the new indexes (plan assertions as `app_runtime`), so erasure stays fast at scale (NFR:L106). |
+| Retention purge (availability) | **PASS** | Token purge is no longer quadratic: 28.8 s → 0.77 s at 40k tokens; without the fix it would exceed the 120 s statement timeout and leave expired refresh tokens in place. Mutant with a wrong partial predicate caught. |
+| Ledger integrity | **PASS** | `daily_order_stats` totals can never be negative (7 columns, each tested). |
+| Bench tool | **PASS** | Loopback-only; creates/drops only a generated `bvr_t_<hex>` DB; dev passwords from `infra/dev/init-roles.sql` only; never touches the dev DB. |

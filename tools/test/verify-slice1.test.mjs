@@ -32,6 +32,16 @@ describe('pnpm verify:slice1', () => {
     expect(read('.githooks/pre-push')).toMatch(/^#!\/bin\/sh[\s\S]*exec pnpm verify:slice1\s*$/);
   });
 
+  it('pnpm bench:db exists, uses a throwaway bvr_t_ DB on loopback, drops it, and fails on a broken budget', () => {
+    expect(pkg.scripts['bench:db']).toBe('tsc -b tsconfig.build.json && node tools/bench/db-bench.mjs');
+    const b = read('tools/bench/db-bench.mjs');
+    expect(b).toContain('refusing non-loopback database host');
+    expect(b).toMatch(/const name = `bvr_t_\$\{randomUUID\(\)\.replaceAll\('-', ''\)\}`/);
+    expect(b).toMatch(/finally \{[\s\S]*DROP DATABASE IF EXISTS \$\{name\} WITH \(FORCE\)/);
+    expect(b).toContain("process.exit(over.length ? 1 : 0)");
+    expect(gate).not.toContain('bench:db'); // timings are machine-dependent: never part of the pass/fail gate
+  });
+
   it('db:test:clean can only match harness names (bvr_t_ + 32 hex), never the dev DB', () => {
     const re = /^bvr_t_[0-9a-f]{32}$/;
     expect(read('tools/clean-test-dbs.mjs')).toContain(re.source);
