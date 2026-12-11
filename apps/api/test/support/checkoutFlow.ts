@@ -1,12 +1,12 @@
 // HTTP checkout helpers for the payment-side suites (Slice 2.7): #4 → #5 → #6 → #7 as a customer would call them.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 import { executeCommand, issueStatusToken, type Command, type ExecResult } from '@bvr/fsm';
 import type { AuthHarness, Res } from './authHarness.js';
 import { jsonHeaders } from './app.js';
 
 export const LUNCH = Date.UTC(2026, 11, 11, 7, 30); // 13:00 IST, seeded lunch shift
-const NEAR = { lat: 17.0665, lng: 79.2684 };
+export const NEAR = { lat: 17.0665, lng: 79.2684 };
 let phoneSeq = 0;
 let ipSeq = 0;
 export const newPhone = () => `+919${String(730_000_000 + ++phoneSeq * 7919).padStart(9, '0')}`;
@@ -64,4 +64,13 @@ export async function dispatch(h: AuthHarness, order: string, riderPhone: string
   const r = await runCmd(h, { machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: counter, data: { riderId: rider } });
   expect(r.status).toBe('DISPATCHED');
   return r.transitions.find((t) => t.machine === 'assignment' && t.from === null)!.id;
+}
+
+/** A live ngr_cust_sess for a phone that already has a customers row (the 2.6b minter's row shape). */
+export async function custSess(h: AuthHarness, phone: string, o: { revoked?: boolean } = {}): Promise<string> {
+  const token = randomBytes(32).toString('base64url');
+  await h.q(`INSERT INTO customer_sessions (id, customer_id, phone_e164, token_hash, expires_at, revoked_at)
+             SELECT $1, id, phone_e164, $2, now() + interval '90 days', ${o.revoked ? 'now()' : 'NULL'} FROM customers WHERE phone_e164 = $3`,
+  [randomUUID(), createHash('sha256').update(token).digest('hex'), phone]);
+  return token;
 }

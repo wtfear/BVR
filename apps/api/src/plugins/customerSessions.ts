@@ -62,6 +62,22 @@ export function custSessMinter(db: Kysely<DB>): SessionMinter {
   };
 }
 
+/** ngr_order_sess (24 h) for an order the customer re-proved by WhatsApp (#15, BD-71): bound to the order too. */
+export async function mintOrderSessForOrder(exec: Exec, checkoutSessionId: string, orderId: string): Promise<string> {
+  const value = newToken();
+  await sql`INSERT INTO order_view_sessions (id, token_hash, checkout_session_id, order_id, expires_at)
+            VALUES (${uuidv7()}::uuid, ${sha256Hex(value)}, ${checkoutSessionId}::uuid, ${orderId}::uuid, now() + interval '24 hours')`.execute(exec);
+  return value;
+}
+
+/** The live ngr_cust_sess (row id, customer, phone), or null (revoked, expired, unknown, anonymised customer). */
+export async function custSession(db: Exec, token: unknown): Promise<{ id: string; customerId: string; phone: string } | null> {
+  if (!usable(token)) return null;
+  return (await sql<{ id: string; customerId: string; phone: string }>`
+    SELECT s.id::text AS id, s.customer_id::text AS "customerId", s.phone_e164 AS phone FROM customer_sessions s JOIN customers c ON c.id = s.customer_id
+     WHERE s.token_hash = ${sha256Hex(token)} AND s.revoked_at IS NULL AND s.expires_at > now() AND c.anonymized_at IS NULL`.execute(db)).rows[0] ?? null;
+}
+
 /** The live ngr_cust_sess phone, or null. */
 export async function custSessPhone(db: Exec, token: unknown): Promise<string | null> {
   if (!usable(token)) return null;

@@ -18,6 +18,8 @@ import { registerCheckoutRoutes } from './routes/checkout.js';
 import { registerPaymentRoutes } from './routes/payments.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
 import { registerOrderRoutes } from './routes/orders.js';
+import { registerCustomerRoutes } from './routes/customer.js';
+import { createReauthStore } from './customer/reauthStore.js';
 import { createReconciler, type ReconResult } from './workers/cfRecon.js';
 import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
 import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
@@ -133,6 +135,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerCheckoutRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, now: deps.now ?? Date.now });
     registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
     registerOrderRoutes(app.bvrRoutes, { db: deps.db, keys: app.commandDeps.exec.keys });
+    registerCustomerRoutes(app.bvrRoutes, { db: deps.db, adapters: app.adapters, reauth: createReauthStore({ keys: app.commandDeps.exec.keys, now: deps.now ?? Date.now }) });
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, now: deps.now ?? Date.now });
   }
   return app;

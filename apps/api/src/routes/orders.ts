@@ -16,14 +16,14 @@ import { custSessPhone, orderSessCheckout } from '../plugins/customerSessions.js
 /** Assignment states that still carry a live PIN (0001 uq_active_assignment_per_order). */
 const LIVE_ASSIGNMENT = ['ASSIGNED', 'AWAITING_COD_SETTLEMENT', 'AWAITING_OTP', 'OTP_LOCKED', 'FAILURE_REQUESTED'];
 
-interface OrderRow {
+export interface OrderRow {
   id: string; display_code: string; status: OrderStatus; kitchen_mode_snapshot: KitchenMode; payment_mode: PaymentMode;
   status_token: string; checkout_session_id: string; customer_phone_e164: string;
 }
 
 /** The order the `?t=` token opens, or null: hash first, then a constant-time compare (BD-36). Unknown id, missing,
  *  wrong or another order's token all look the same to the caller. */
-async function tokenOrder(db: Kysely<DB>, id: string, t: string | undefined): Promise<OrderRow | null> {
+export async function tokenOrder(db: Kysely<DB>, id: string, t: string | undefined): Promise<OrderRow | null> {
   const o = await orderById(db, id);
   if (!o || !t) return null;
   const want = Buffer.from(o.status_token, 'hex');

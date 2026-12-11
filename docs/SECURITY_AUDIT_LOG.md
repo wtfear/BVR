@@ -377,3 +377,14 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Receipt shapes (BD-R22/R23) | **PASS** | Customer block only for COUNTER/ADMIN or `?t=` + this order's cookie (O9); KOT/rider sessions ignored; statutory BILL OF SUPPLY / GSTIN rules (O10, O11). |
 | Rating integrity | **PASS** | One guarded UPDATE: 5 concurrent → one 201; window 7 d from `delivered_at` (O13); note sanitised (O14); strict body (unknown keys, tags enum/max 4/unique, note ≤ 300, control chars) → 400 with nothing written; CSRF Origin required. |
 | Open | NOTE | #15 (WhatsApp re-login) and the customer account routes are 2.8b. |
+
+### 2026-12-11 — Slice 2.8b WhatsApp re-login #15 and customer account routes (BD-71) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Re-login proof (C1:L552) | **PASS** | Turnstile fail-closed first (C1), then `?t=` (C2), then the code (C5); only the order's phone is ever messaged (C3); a code sent to WhatsApp unsuccessfully is never kept (C4); the minted `ngr_order_sess` is bound to that order (C6) and opens #14. |
+| OTP brute force | **PASS** | 6 digits, HMAC only in memory, 5 min (R1), single use (R3), 5 wrong tries (R2), newer replaces older; the 3/h/ph tier counts every attempt; bounded map (R4). |
+| Phone / order oracles | **PASS** | Same 202 for any phone; same 404 for any bad token. |
+| Account IDOR | **PASS** | A-11 lists only `customer_id` of the session (C9) with a validated keyset cursor (C10, C11); #20 deletes only the owner's address (C19); A-10 masks the phone (C7), COD eligibility honours the block (C8). |
+| Logout | **PASS** | Revokes the customer session (C12), ends the order-cookie session (C13), clears both cookies; CSRF Origin required. |
+| Saved addresses | **PASS** | ≤ 3 newest first (C14, C15), row lock against lost updates (C16), zone required (C17), text sanitised (C18). |

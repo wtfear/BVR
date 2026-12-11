@@ -2,7 +2,8 @@
 // API:L152-L156; C1 §5 L532-L552 (Decision 2B, Patch #3); NFR §5.3, §6.3 (receipt fields); PRD §5 (rating).
 import { z } from 'zod';
 import { GST_MODES, KITCHEN_MODES, PAYMENT_MODES, PUBLIC_STAGES } from './enums.js';
-import { freeText } from './input.js';
+import { freeText, PhoneInSchema } from './input.js';
+import { AddressRecordSchema } from './dto.js';
 
 export const OrderIdParamsSchema = z.strictObject({ id: z.uuid() });
 /** `?t=<status_token>`: 256-bit base64url (C2:L578), so 43 chars; anything else simply never matches. */
@@ -69,3 +70,15 @@ export const RatingBodySchema = z.strictObject({
 export const RatingResponseSchema = z.strictObject({ id: z.string(), rating_score: z.number().int(), rated_at: z.string() });
 /** PRD:L296 rating window, from `delivered_at`. */
 export const RATING_WINDOW_DAYS = 7;
+
+// ---- Slice 2.8b (BD-71): #15 WhatsApp re-login, #18-#20 saved addresses.
+/** #15 (API:L154): without `otp` a code is sent; with it the code is checked and ngr_order_sess minted. */
+export const ReauthWaBodySchema = z.strictObject({
+  phone: PhoneInSchema,
+  turnstile_token: z.string().min(1).max(2048),
+  otp: z.string().regex(/^\d{6}$/).optional(),
+});
+export const AddressIdParamsSchema = z.strictObject({ addrId: z.uuid() });
+/** PRD:L286: at most 3, newest first. */
+export const MAX_SAVED_ADDRESSES = 3;
+export const AddressesResponseSchema = z.strictObject({ addresses: z.array(AddressRecordSchema).max(MAX_SAVED_ADDRESSES) });

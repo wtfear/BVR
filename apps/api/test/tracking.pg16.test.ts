@@ -1,11 +1,11 @@
 // Customer order tracking on live PG16 (Slice 2.8a, BD-70): #13 public status, #14 delivery PIN, #16 receipt,
 // #17 rating. API:L152-L156; G2; RT-19b/c; C1 §5 L532-L552 (Decision 2B, Patch #3); C2:L578; NFR §6.3; PRD §5.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { open, verifyCode } from '@bvr/fsm';
 import { PublicStatusResponseSchema, ReceiptSchema } from '@bvr/contracts';
 import { AuthHarness, ADMIN, COUNTER, KOT, RIDER, code } from './support/authHarness.js';
-import { LUNCH, dispatch, nextIp, placedOrder, post, runCmd, type Placed } from './support/checkoutFlow.js';
+import { LUNCH, custSess as custSessFor, dispatch, nextIp, placedOrder, post, runCmd, type Placed } from './support/checkoutFlow.js';
 
 const h = new AuthHarness();
 const keys = () => h.t.app.commandDeps.exec.keys;
@@ -21,14 +21,7 @@ const currentPin = async (aid: string) => {
   const r = (await h.q<{ c: string; exp: Date }>('SELECT otp_ciphertext AS c, otp_expires_at AS exp FROM delivery_assignments WHERE id = $1', [aid])).rows[0]!;
   return { pin: open(keys(), { enc: r.c }, 'bvr:assignment_pin'), exp: r.exp };
 };
-/** A live ngr_cust_sess for a phone (the 2.6b minter's row shape). */
-async function custSess(phone: string, o: { revoked?: boolean } = {}): Promise<string> {
-  const token = randomBytes(32).toString('base64url');
-  await h.q(`INSERT INTO customer_sessions (id, customer_id, phone_e164, token_hash, expires_at, revoked_at)
-             SELECT $1, id, phone_e164, $2, now() + interval '90 days', ${o.revoked ? 'now()' : 'NULL'} FROM customers WHERE phone_e164 = $3`,
-  [randomUUID(), createHash('sha256').update(token).digest('hex'), phone]);
-  return token;
-}
+const custSess = (phone: string, o: { revoked?: boolean } = {}) => custSessFor(h, phone, o);
 const PII = (p: Placed) => [p.phone, p.phone.slice(3), 'Lakshmi', 'Prakasham', 'SBI Main Branch', '4-2'];
 const noPii = (raw: string, p: Placed) => { for (const s of PII(p)) expect(raw, s).not.toContain(s); };
 
