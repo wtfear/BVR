@@ -8,7 +8,7 @@
 import { argon2Sync, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { sql, type Kysely, type Transaction } from 'kysely';
-import { MenuImportTemplateSchema, type MenuImportTemplate } from '@bvr/contracts';
+import { MenuImportTemplateSchema, RadiusZoneGeojsonSchema, type MenuImportTemplate } from '@bvr/contracts';
 
 export const SEED_NAMESPACE = 'b9a7f310-7c4d-5e1a-9a11-000000000001'; // DX:L220
 export const DEV_PIN = '123456'; // DX:L223
@@ -196,9 +196,9 @@ const RETURNING_ADDRESS = {
 export async function seedDev<DB>(db: Kysely<DB>, menu: unknown = readMenuTemplate()): Promise<void> {
   const t = parseMenuTemplate(menu);
   await db.transaction().execute(async (trx) => {
-    // Shivaji Statue 17.0575 N, 79.2684 E; GeoJSON order is [lng, lat]; RADIUS has no GeoJSON type, so the
-    // radius rides in properties (BD-51).
-    const geo = { type: 'Feature', geometry: { type: 'Point', coordinates: [79.2684, 17.0575] }, properties: { radius_m: 5000 } };
+    // Shivaji Statue 17.0575 N, 79.2684 E; RFC 7946 order is [lng, lat]. The shape is BD-51(b), checked by the
+    // shared contracts schema so the seed can never write a zone that Slice 2 would refuse.
+    const geo = RadiusZoneGeojsonSchema.parse({ type: 'Feature', geometry: { type: 'Point', coordinates: [79.2684, 17.0575] }, properties: { radius_m: 5000 } });
     await sql`
       INSERT INTO delivery_zones AS x (id, name, zone_type, geojson, delivery_fee_paise, min_order_value_paise, free_delivery_above_paise, est_delivery_min, is_active)
       VALUES (${ZONE_ID}::uuid, 'Nalgonda Town Core', 'RADIUS', ${JSON.stringify(geo)}::jsonb, 2500, 14900, 39900, 20, true)
