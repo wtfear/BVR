@@ -94,6 +94,18 @@ async function acceptAndDispatch(order: string, rider = RIDER): Promise<string> 
   return created(r, 'assignment');
 }
 
+describe('UPDATE_CART input (BD-67)', () => {
+  it('stores the cart, the special instructions and the menu version it was priced against; an edit-back cart can clear the note', async () => {
+    const sid = (await exec({ machine: 'checkout', id: null, event: 'QR_SCANNED', actor: 'CUSTOMER', data: { menuVersion: 1 } })).id;
+    await exec({ machine: 'checkout', id: sid, event: 'UPDATE_CART', actor: 'CUSTOMER', data: { cart: [{ item_id: 'biryani', qty: 2 }], specialInstructions: 'less spicy', menuVersion: 4 } });
+    expect(await one('SELECT cart_snapshot_json, special_instructions, menu_version FROM checkout_sessions WHERE id = $1', [sid]))
+      .toEqual({ cart_snapshot_json: [{ item_id: 'biryani', qty: 2 }], special_instructions: 'less spicy', menu_version: 4 });
+    await exec({ machine: 'checkout', id: sid, event: 'EDIT_BACK', actor: 'CUSTOMER' });
+    await exec({ machine: 'checkout', id: sid, event: 'UPDATE_CART', actor: 'CUSTOMER', data: { cart: [{ item_id: 'biryani', qty: 1 }], specialInstructions: null } });
+    expect(await one('SELECT special_instructions, menu_version FROM checkout_sessions WHERE id = $1', [sid])).toEqual({ special_instructions: null, menu_version: 4 });
+  });
+});
+
 describe('F1 prepaid happy path', () => {
   it('capture locks the session and creates the order with a hashed token, the name from SUBMIT_DETAILS and integer tax split', async () => {
     const sid = await toPaymentMethod(newPhone());

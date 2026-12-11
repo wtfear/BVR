@@ -61,6 +61,8 @@ export interface Facts {
 export interface CommandData {
   menuVersion?: number;
   cart?: readonly unknown[];
+  /** UPDATE_CART: the cart note (null clears it). Sanitized and length-checked by the api (PRD §3.5). */
+  specialInstructions?: string | null;
   pricing?: PricingBreakdown;
   customerName?: string;
   phone?: string;

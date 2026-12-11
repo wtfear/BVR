@@ -326,3 +326,16 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Recovery codes | **PASS** | Shown once after an OTP step-up of its own kind (M20 caught); a set replaces the old one (M19 caught); each code works once (M18 equivalent: the in-transaction `used_at` CAS refuses a reuse even without the lookup filter). An expired challenge cannot be revived by a resend (M26 caught). `pnpm admin:reset-2fa` signs the Admin out and issues a new set. |
 | Grants | **PASS** | `migration-0008.pg16`: app_runtime S/I/U/D on the two tables (DELETE for the 2.15 purge), app_backup SELECT, PUBLIC nothing; FKs NO ACTION. |
 | Open | NOTE | The 2.12 SSE hub must subscribe to `staffAuth.onSessionsRevoked` and re-check every 60 s (BD-64(1)); the 2.15 purge removes challenges consumed or expired over 1 d. The 503 message text is Cashfree's ("Payment gateway…"): the Slice 3 client must show copy from `details.reason`. |
+
+### 2026-12-11 — Slice 2.6a public checkout routes #1–#6 (BD-67) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Price tampering | **PASS** | Bodies are strict (a `unit_price_paise` or `zone_id` in a body is 400); line prices, packaging, fees, MOV and tax come only from rows and `store_settings` (`checkout.pg16` "prices the cart from the database"; `contracts/checkout.test`). |
+| COD-eligibility oracle (AT-07, RT-07) | **PASS** | 50 random phones (a third of them eligible returning customers) on `/details` get byte-identical bodies with no cookie; `cod_unlocked_via_cookie` needs a live, unrevoked `ngr_cust_sess` of the same, eligible phone (M1–M4 caught). |
+| Zone check | **PASS** | `radius_m` from the row, haversine; a row failing `RadiusZoneGeojsonSchema` never matches (M13 caught); a pin outside is never rescued by manual verification (M12 caught); no pin only with `allow_manual_verify` (owner decision). |
+| Inputs | **PASS** | Free text rejects C0/C1 controls at the schema and is sanitized again before storage (PRD §3.5; M15 equivalent: the executor also collapses whitespace); phones normalized (PRD §4.2); ids are UUIDs before SQL (bad id 400); all SQL bound. |
+| State integrity | **PASS** | Every change is an SM1 command; pricing, stock and blocked checks run before the first transition (state unchanged on refusal); expired/ABANDONED is 410 on the database clock; a session stuck in ADDRESS_CHECK is recovered (M7–M9 caught). |
+| Data exposure | **PASS** | #3 leaves out geometry and `allow_manual_verify`; #1–#3 carry no customer data; `CUSTOMER_BLOCKED` is the documented API:L140 answer. |
+| Rate limits | **PASS** | #4 30/m/IP and #6 30/m/IP answer 429 on the 31st request (manifest cells through the registry). |
+| Open | NOTE | 2.6b: session minters (`ngr_order_sess`, `ngr_cust_sess`), Turnstile on #9/#11, BD-26 before Cashfree, per-phone and global COD tiers, #12 ownership. Menu/zone caching waits for the 2.14 invalidation hooks. |

@@ -57,6 +57,7 @@ export async function testApp(deps: Partial<AppDeps> = {}): Promise<TestApp> {
     config: devConfig({ LOG_LEVEL: 'debug' }),
     db: unreachableDb(),
     logStream: { write: (line: string) => { logs.push(line); } },
+    businessRoutes: false, // stub-mounting tests; the live-route suites pass true
     ...deps,
   });
   return { app, logs, json: () => logs.map((l) => JSON.parse(l) as Record<string, unknown>) };

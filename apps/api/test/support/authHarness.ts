@@ -48,7 +48,7 @@ export class AuthHarness {
   async makeApp(over: Record<string, string> = {}, base?: ApiConfig): Promise<TestApp> {
     const config = base ?? devConfig({ LOG_LEVEL: 'debug', ...over });
     const a = await testApp({
-      db: this.db, now: () => this.clock, config, authDelay: async (ms) => { this.delays.push(ms); },
+      db: this.db, now: () => this.clock, config, businessRoutes: true, authDelay: async (ms) => { this.delays.push(ms); },
       adapters: { ...buildAdapters(config), whatsapp: this.wa },
     });
     a.app.bvrRoutes.register(26, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // COUNTER|KOT|ADMIN

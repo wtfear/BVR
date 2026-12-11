@@ -517,7 +517,14 @@ async function setField(run: Run, m: ExecMachine, id: string, field: string, val
     case 'checkout.cart_snapshot_json':
       if (value === 'input') {
         if (!Array.isArray(d.cart) || d.cart.length === 0 || d.cart.length > 50) throw new GatewayError('VALIDATION_ERROR', { detail: 'CART' });
-        await sql`UPDATE checkout_sessions SET cart_snapshot_json = ${JSON.stringify(d.cart)}::jsonb WHERE id = ${id}::uuid`.execute(t);
+        const mv = d.menuVersion;
+        if (mv !== undefined && (!Number.isSafeInteger(mv) || mv < 1)) throw new GatewayError('VALIDATION_ERROR', { detail: 'MENU_VERSION' });
+        const note = d.specialInstructions === undefined ? undefined : d.specialInstructions === null ? null : short(d.specialInstructions, 150);
+        // BD-67: the cart, its note and the menu version it was priced against are written together.
+        await sql`UPDATE checkout_sessions SET cart_snapshot_json = ${JSON.stringify(d.cart)}::jsonb,
+                    menu_version = COALESCE(${mv ?? null}::int, menu_version),
+                    special_instructions = CASE WHEN ${note === undefined} THEN special_instructions ELSE ${note ?? null} END
+                  WHERE id = ${id}::uuid`.execute(t);
       } else {
         const p = d.pricing;
         const ints = p && [p.subtotal_paise, p.packaging_fee_paise, p.delivery_fee_paise, p.taxable_value_paise, p.cgst_paise, p.sgst_paise, p.total_paise].every((n) => Number.isSafeInteger(n) && n >= 0);

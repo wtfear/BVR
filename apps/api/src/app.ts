@@ -13,6 +13,8 @@ import { clientIp } from './plugins/clientIp.js';
 import { createStaffAuth } from './plugins/auth.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDeviceRoutes } from './routes/devices.js';
+import { registerStoreRoutes } from './routes/store.js';
+import { registerCheckoutRoutes } from './routes/checkout.js';
 import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
 import { buildPorts } from './ports.js';
@@ -36,6 +38,11 @@ export interface AppDeps {
   rt?: RealtimePublisher;
   /** Cashfree / WhatsApp / Turnstile; default from config (mocks in dev, BD-65). */
   adapters?: Adapters;
+  /**
+   * Test seam, default true: false leaves the Group A–G business routes unregistered so registry, rate-limit and
+   * CSRF tests can mount stub handlers on those manifest numbers. Auth, device and health routes always register.
+   */
+  businessRoutes?: boolean;
   /** Tests capture log lines here; production writes to stdout. */
   logStream?: { write(line: string): void };
 }
@@ -111,5 +118,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     minters: {}, // ngr_order_sess / ngr_cust_sess minters arrive with their routes (2.6, 2.8)
   });
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
+  if (deps.businessRoutes !== false) {
+    registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });
+    registerCheckoutRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, now: deps.now ?? Date.now });
+  }
   return app;
 }

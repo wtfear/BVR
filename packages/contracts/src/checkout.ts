@@ -1,0 +1,91 @@
+// Group A store, menu, zones and checkout DTOs #1–#6 (API §4.1 L133–L140; Slice 2.6a, BD-67). API §4.1 names
+// MenuResponse, CheckoutSummary and AddressInput without defining them; the shapes here are the gap-fills recorded
+// in BD-67, built from PRD §3.1–§3.4 (variants, items_snapshot line objects, ETA) and PRD §4.1 (address).
+import { z } from 'zod';
+import { PricingBreakdownSchema } from './dto.js';
+import { freeText, PhoneInSchema } from './input.js';
+
+// ---- #1
+export const StoreAvailabilityResponseSchema = z.strictObject({
+  state: z.enum(['OPEN', 'CLOSING_SOON', 'CLOSED_SCHEDULED', 'CLOSED_HOLIDAY', 'FORCE_CLOSED', 'FORCE_OPEN']),
+  checkout_allowed: z.boolean(),
+  next_open_ist: z.string().optional(),
+  active_override: z.strictObject({ mode: z.enum(['FORCE_OPEN', 'FORCE_CLOSED']), expires_at: z.string() }).optional(),
+});
+export type StoreAvailabilityResponse = z.infer<typeof StoreAvailabilityResponseSchema>;
+
+// ---- #2 (PRD §3.1: only rows available and not archived at all three levels; variants carry the price)
+export const MenuVariantSchema = z.strictObject({
+  id: z.uuid(), label: z.string(), label_te: z.string().nullable(), price_paise: z.number().int().positive(), is_default: z.boolean(),
+});
+export const MenuItemSchema = z.strictObject({
+  id: z.uuid(), name: z.string(), name_te: z.string().nullable(), description: z.string().nullable(), description_te: z.string().nullable(),
+  diet_type: z.enum(['VEG', 'NON_VEG', 'EGG']), image_url: z.string().nullable(), prep_time_min: z.number().int(),
+  packaging_fee_paise: z.number().int().nonnegative(), variants: z.array(MenuVariantSchema).min(1),
+});
+export const MenuCategorySchema = z.strictObject({
+  id: z.uuid(), name: z.string(), name_te: z.string().nullable(), items: z.array(MenuItemSchema),
+});
+export const MenuResponseSchema = z.strictObject({
+  menu_version: z.number().int().positive(), eta_base_min: z.number().int().positive(), categories: z.array(MenuCategorySchema),
+});
+export type MenuResponse = z.infer<typeof MenuResponseSchema>;
+
+// ---- #3
+export const PublicZoneSchema = z.strictObject({
+  id: z.uuid(), name: z.string(), zone_type: z.string(), delivery_fee_paise: z.number().int(), min_order_value_paise: z.number().int(),
+  free_delivery_above_paise: z.number().int().nullable(), est_delivery_min: z.number().int(),
+});
+export const ZonesResponseSchema = z.strictObject({ zones: z.array(PublicZoneSchema) });
+
+// ---- #4
+export const CreateSessionResponseSchema = z.strictObject({
+  session_id: z.uuid(), status: z.literal('MENU'), menu_version: z.number().int().positive(), expires_at: z.string(),
+});
+
+// ---- #5
+export const MAX_CART_LINES = 30;
+export const MAX_LINE_QTY = 20;
+export const CartBodySchema = z.strictObject({
+  items: z.array(z.strictObject({ variant_id: z.uuid(), qty: z.number().int().min(1).max(MAX_LINE_QTY) })).min(1).max(MAX_CART_LINES)
+    .refine((xs) => new Set(xs.map((x) => x.variant_id.toLowerCase())).size === xs.length, { message: 'duplicate variant_id' }),
+  special_instructions: freeText(150).optional(),
+});
+/** PRD §3.2 items_snapshot line object. */
+export const CartLineSchema = z.strictObject({
+  item_id: z.uuid(), variant_id: z.uuid(), name: z.string(), name_te: z.string().nullable(), variant_label: z.string(),
+  variant_label_te: z.string().nullable(), diet_type: z.enum(['VEG', 'NON_VEG', 'EGG']), qty: z.number().int().positive(),
+  unit_price_paise: z.number().int().positive(), line_total_paise: z.number().int().positive(),
+});
+export type CartLine = z.infer<typeof CartLineSchema>;
+export const CheckoutSummarySchema = z.strictObject({
+  session_id: z.uuid(), status: z.string(), menu_version: z.number().int().positive(), lines: z.array(CartLineSchema),
+  special_instructions: z.string().nullable(), zone_id: z.uuid().nullable(), pricing: PricingBreakdownSchema,
+  eta_min: z.number().int().positive(), eta_label: z.string(), expires_at: z.string(),
+});
+export type CheckoutSummary = z.infer<typeof CheckoutSummarySchema>;
+
+// ---- #6 (PRD §4.1; lat/lng optional but together; the server fills id and zone_id)
+export const AddressInputSchema = z.strictObject({
+  label: z.enum(['Home', 'Work', 'Other']),
+  house_no: freeText(40).refine((s) => s.trim().length >= 1, { message: 'required' }),
+  colony_or_street: freeText(80).refine((s) => s.trim().length >= 3, { message: 'at least 3 characters' }),
+  landmark: freeText(80).refine((s) => s.trim().length >= 3, { message: 'at least 3 characters' }),
+  area_tag: freeText(40).refine((s) => s.trim().length >= 2, { message: 'at least 2 characters' }),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+}).refine((a) => (a.lat === undefined) === (a.lng === undefined), { message: 'lat and lng go together', path: ['lat'] });
+export type AddressInput = z.infer<typeof AddressInputSchema>;
+export const DetailsBodySchema = z.strictObject({
+  customer_name: freeText(60).refine((s) => s.trim().length >= 1, { message: 'required' }),
+  phone: PhoneInSchema,
+  address: AddressInputSchema,
+  /** false is answered 422 DPDP_CONSENT_REQUIRED by the machine guard, not 400. */
+  dpdp_consent: z.boolean(),
+  dpdp_consent_version: z.string().min(1).max(32).regex(/^[A-Za-z0-9._-]+$/),
+});
+export const DetailsResponseSchema = z.strictObject({
+  status: z.literal('PAYMENT_METHOD'), zone_id: z.uuid(), area_tag: z.string(), pricing: PricingBreakdownSchema, cod_unlocked_via_cookie: z.boolean(),
+});
+export type DetailsResponse = z.infer<typeof DetailsResponseSchema>;
+export const SessionIdParamsSchema = z.strictObject({ sid: z.uuid() });
