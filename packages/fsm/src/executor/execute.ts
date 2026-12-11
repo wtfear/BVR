@@ -732,7 +732,22 @@ async function createFromCommand(run: Run): Promise<string> {
 }
 
 /** Runs one command. Restarts (fresh transaction) when its rows changed between discovery and locking. */
+/**
+ * Every id a caller supplies must be a UUID before it reaches SQL (red-team 2026-12-11): a malformed id used to
+ * surface as a raw Postgres "invalid input syntax for type uuid" error (a 500 at the API) instead of a typed
+ * refusal. Bound parameters already made it harmless; this makes it a clean VALIDATION_ERROR.
+ */
+function assertIds(cmd: Command): void {
+  const d = cmd.data ?? {};
+  const ids: Array<[string, unknown]> = [['id', cmd.id], ['actor_id', cmd.actorId], ['rider_id', d.riderId], ['zone_id', d.zoneId], ['order_id', d.orderId], ['payment_attempt_id', d.paymentAttemptId]];
+  for (const [name, v] of ids) {
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'string' || !UUID_RE.test(v)) throw new GatewayError('VALIDATION_ERROR', { detail: name });
+  }
+}
+
 export async function executeCommand(db: Kysely<DB>, ports: GatewayPorts, deps: ExecutorDeps, cmd: Command): Promise<ExecResult> {
+  assertIds(cmd);
   for (let attempt = 1; ; attempt++) {
     try {
       return await once(db, ports, deps, cmd);

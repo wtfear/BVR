@@ -1,0 +1,207 @@
+// Red-team suite (2026-12-11): attacks on Slice 1 as the real app_runtime role. Each test is an attack that must
+// FAIL for the attacker. Rule 6 (SECURITY_AUDIT_LOG). Covers what the flow suites did not: handover-PIN lockout
+// (C1:L349–350, OTP_MAX_ATTEMPTS = 5) end to end and under parallel guessing, hostile ids / machine / event names,
+// injection strings, malformed money, actor forging, PII in the event log (CLAUDE.md §5) and DB privilege abuse.
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import { sql } from '@bvr/db';
+import { adminQuery } from '../../../db/test/support/pg16.js';
+import { executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
+import { secretKeys, open, isSealed, OUTBOX_SEAL_PURPOSE } from '../../src/effects/index.js';
+import { GatewayError } from '../../src/gateway/index.js';
+import { gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
+
+let env: GatewayEnv;
+const keys = secretKeys(`v1:${randomBytes(32).toString('hex')}`);
+const COUNTER = uuidv7();
+const ZONE = uuidv7();
+beforeAll(async () => {
+  env = await gatewayEnv();
+  await adminQuery(env.tdb, `INSERT INTO staff_users (id, name, phone_e164, role, pin_hash, is_active, is_on_duty) VALUES ($1, 'Counter', '+919000000001', 'COUNTER', 'x', true, false)`, [COUNTER]);
+  await adminQuery(env.tdb, `INSERT INTO delivery_zones (id, name, zone_type, geojson) VALUES ($1, 'Core', 'RADIUS', '{}')`, [ZONE]);
+});
+afterAll(async () => { await env?.close(); });
+
+const deps: ExecutorDeps = { keys, render: (t, v) => (t === 'ORDER_BILL' || t === 'REPRINT' ? `BILL ${v.displayCode} ${v.customerName}` : `KOT ${v.displayCode}`) };
+const exec = (cmd: Command) => executeCommand(env.db, fakePorts(), deps, cmd);
+const OPEN: Facts = { store: 'OPEN', stockValid: true, menuAndZoneCurrent: true, codAllowedByValue: true, openCodCap: 2, gstMode: 'INCLUSIVE' };
+const PRICING = { subtotal_paise: 40000, packaging_fee_paise: 1000, delivery_fee_paise: 2000, taxable_value_paise: 40952, cgst_paise: 1024, sgst_paise: 1024, round_off_paise: 0, total_paise: 43000, gst_mode: 'INCLUSIVE' as const };
+const NAME = "Robert'); DROP TABLE orders;-- <script>alert(1)</script>";
+const ADDRESS = { label: 'Home', house_no: "1'; DELETE FROM customers;--", colony_or_street: 'Prakasham Bazar', landmark: '$1 $$ \\x00', area_tag: 'Ramagiri', zone_id: ZONE };
+let seq = 0;
+const newPhone = () => `+9196${String(60_000_000 + ++seq).padStart(8, '0')}`;
+const one = async <T>(q: string, v: unknown[] = []) => (await adminQuery(env.tdb, q, v)).rows[0] as T;
+const created = (r: ExecResult, m: string) => r.transitions.find((t) => t.machine === m && t.from === null)?.id ?? '';
+
+/** What the attacker gets back: 'ok', a GatewayError code, or the class of any other (unexpected) error. */
+async function outcome(p: Promise<unknown>): Promise<string> {
+  try { await p; return 'ok'; } catch (e) {
+    if (e instanceof GatewayError) return e.code;
+    return `UNEXPECTED:${(e as Error).constructor.name}:${(e as Error).message.slice(0, 80)}`;
+  }
+}
+async function session(phone: string): Promise<string> {
+  const sid = (await exec({ machine: 'checkout', id: null, event: 'QR_SCANNED', actor: 'CUSTOMER', data: { menuVersion: 1 } })).id;
+  await exec({ machine: 'checkout', id: sid, event: 'UPDATE_CART', actor: 'CUSTOMER', data: { cart: [{ item_id: 'biryani', qty: 1 }] } });
+  await exec({ machine: 'checkout', id: sid, event: 'PROCEED_DETAILS', actor: 'CUSTOMER', facts: OPEN });
+  await exec({ machine: 'checkout', id: sid, event: 'SUBMIT_DETAILS', actor: 'CUSTOMER', facts: { dpdpConsent: true }, data: { customerName: NAME, phone, address: ADDRESS, dpdpConsentVersion: 'v1' } });
+  await exec({ machine: 'checkout', id: sid, event: 'BOUNDARY_PASSED', actor: 'SYSTEM', facts: { insideZone: true, store: 'OPEN' }, data: { zoneId: ZONE } });
+  return sid;
+}
+async function attemptFor(sid: string): Promise<string> {
+  const sel = await exec({ machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: OPEN, data: { pricing: PRICING } });
+  const attempt = sel.externals.find((x) => x.call === 'CF_CREATE_ORDER')?.id ?? '';
+  await exec({ machine: 'payment', id: attempt, event: 'CF_SESSION_CREATED', actor: 'SYSTEM' });
+  return attempt;
+}
+const capture = (attempt: string, amountPaise: unknown) =>
+  exec({ machine: 'payment', id: attempt, event: 'PAYMENT_SUCCESS', actor: 'CASHFREE', facts: OPEN, data: { webhook: { amountPaise: amountPaise as number, cfPaymentId: `cfp_${attempt.slice(-12)}`, utr: '1', rail: 'UPI' } } });
+async function dispatched(): Promise<{ order: string; aid: string; rider: string }> {
+  const order = created(await capture(await attemptFor(await session(newPhone())), 43000), 'order');
+  const rider = uuidv7();
+  await adminQuery(env.tdb, `INSERT INTO staff_users (id, name, phone_e164, role, pin_hash, is_active, is_on_duty) VALUES ($1, 'Rider', $2, 'DELIVERY_BOY', 'x', true, true)`, [rider, `+9195${String(50_000_000 + ++seq).padStart(8, '0')}`]);
+  await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
+  const r = await exec({ machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: rider } });
+  const aid = created(r, 'assignment');
+  await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: rider });
+  return { order, aid, rider };
+}
+async function pinFor(aid: string): Promise<string> {
+  const row = await one<{ v: { body: unknown[] } }>(`SELECT template_vars_json AS v FROM notification_outbox WHERE assignment_id = $1 ORDER BY created_at DESC LIMIT 1`, [aid]);
+  const p = row.v.body[3];
+  if (!isSealed(p)) throw new Error('PIN not sealed');
+  return open(keys, p, OUTBOX_SEAL_PURPOSE);
+}
+const wrongPin = (pin: string) => String((Number(pin) + 1) % 10000).padStart(4, '0');
+
+describe('RT-A handover PIN brute force (C1:L349–350)', () => {
+  it('5 wrong PINs lock the handover; the right PIN is then refused; attempts are persisted, not rolled back', async () => {
+    const { aid, rider } = await dispatched();
+    const pin = await pinFor(aid);
+    const submit = (p: string) => exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: rider, data: { pin: p } });
+    for (let i = 1; i <= 4; i++) expect((await submit(wrongPin(pin))).status).toBe('AWAITING_OTP');
+    expect((await submit(wrongPin(pin))).status).toBe('OTP_LOCKED');
+    expect(await one(`SELECT status, otp_attempts FROM delivery_assignments WHERE id = $1`, [aid])).toEqual({ status: 'OTP_LOCKED', otp_attempts: 5 });
+    expect(await outcome(submit(pin))).not.toBe('ok');
+    expect(await one(`SELECT status FROM delivery_assignments WHERE id = $1`, [aid])).toEqual({ status: 'OTP_LOCKED' });
+  });
+
+  it('20 parallel wrong guesses cannot overshoot the limit or slip a completion through', async () => {
+    const { aid, rider } = await dispatched();
+    const pin = await pinFor(aid);
+    const guesses = Array.from({ length: 20 }, (_, i) => String((Number(pin) + 1 + i) % 10000).padStart(4, '0'));
+    const outs = await Promise.all(guesses.map((g) => outcome(exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: rider, data: { pin: g } }))));
+    const row = await one<{ status: string; otp_attempts: number }>(`SELECT status, otp_attempts FROM delivery_assignments WHERE id = $1`, [aid]);
+    expect(row, JSON.stringify(outs)).toEqual({ status: 'OTP_LOCKED', otp_attempts: 5 });
+  });
+});
+
+describe('RT-B hostile input', () => {
+  it('injection strings in name and address are stored verbatim and nothing else changes', async () => {
+    const before = await one<{ n: number }>(`SELECT count(*)::int AS n FROM customers`);
+    const sid = await session(newPhone());
+    const order = created(await capture(await attemptFor(sid), 43000), 'order');
+    const o = await one<{ customer_name: string; house: string; landmark: string }>(`SELECT customer_name, delivery_address_json->>'house_no' AS house, delivery_address_json->>'landmark' AS landmark FROM orders WHERE id = $1`, [order]);
+    expect(o.house).toBe(ADDRESS.house_no);
+    expect(o.landmark).toBe(ADDRESS.landmark);
+    expect(o.customer_name.length).toBeGreaterThan(0);
+    expect(NAME.startsWith(o.customer_name) || o.customer_name === NAME).toBe(true);
+    expect((await one<{ n: number }>(`SELECT count(*)::int AS n FROM customers`)).n).toBe(before.n + 1);
+    expect(await one(`SELECT to_regclass('public.orders') IS NOT NULL AS ok`)).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["x' OR '1'='1"], ['00000000-0000-0000-0000-00000000000g'], [''], ['../../etc/passwd'], [uuidv7()],
+  ])('a malformed or unknown row id (%s) gets a clean refusal, never a raw SQL error', async (id) => {
+    for (const m of ['checkout', 'payment', 'order', 'assignment', 'cod', 'refund'] as const) {
+      const r = await outcome(exec({ machine: m, id, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER }));
+      expect(r, `${m}`).not.toMatch(/^UNEXPECTED|^ok$/);
+    }
+  });
+
+  it('hostile ids in actor or data fields are refused as VALIDATION_ERROR before any SQL', async () => {
+    const sid = await session(newPhone());
+    expect(await outcome(exec({ machine: 'checkout', id: sid, event: 'UPDATE_CART', actor: 'CUSTOMER', actorId: "1' OR 1=1" }))).toBe('VALIDATION_ERROR');
+    expect(await outcome(exec({ machine: 'order', id: sid, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: 'x' } }))).toBe('VALIDATION_ERROR');
+    expect(await outcome(exec({ machine: 'refund', id: null, event: 'ADMIN_DISCRETIONARY_REFUND', actor: 'ADMIN', actorId: COUNTER, data: { orderId: '; DROP' } }))).toBe('VALIDATION_ERROR');
+  });
+
+  it.each([['constructor'], ['__proto__'], ['toString'], ['hasOwnProperty']])('prototype-key event / machine names (%s) are refused cleanly', async (k) => {
+    const sid = await session(newPhone());
+    expect(await outcome(exec({ machine: 'checkout', id: sid, event: k, actor: 'CUSTOMER' }))).not.toMatch(/^UNEXPECTED|^ok$/);
+    expect(await outcome(exec({ machine: 'checkout', id: null, event: k, actor: 'CUSTOMER' }))).not.toMatch(/^UNEXPECTED|^ok$/);
+    expect(await outcome(exec({ machine: k as 'checkout', id: sid, event: 'UPDATE_CART', actor: 'CUSTOMER' }))).not.toMatch(/^UNEXPECTED|^ok$/);
+    expect(await one(`SELECT status FROM checkout_sessions WHERE id = $1`, [sid])).toEqual({ status: 'PAYMENT_METHOD' });
+  });
+});
+
+describe('RT-C money', () => {
+  it.each([[43000.5], ['43000'], [-43000], [Number.NaN], [43001], [1e21], [null]])('webhook amount %s never creates an order', async (amt) => {
+    const attempt = await attemptFor(await session(newPhone()));
+    const r = await outcome(capture(attempt, amt));
+    expect(r).not.toMatch(/^UNEXPECTED/);
+    expect(await one(`SELECT count(*)::int AS n FROM orders o JOIN payment_attempts pa ON pa.checkout_session_id = o.checkout_session_id WHERE pa.id = $1`, [attempt])).toEqual({ n: 0 });
+  });
+
+  it('the same capture webhook replayed after success creates no second order, refund or confirmation', async () => {
+    const attempt = await attemptFor(await session(newPhone()));
+    const first = await capture(attempt, 43000);
+    const order = created(first, 'order');
+    for (let i = 0; i < 3; i++) expect(await outcome(capture(attempt, 43000))).not.toMatch(/^UNEXPECTED/);
+    expect(await one(`SELECT (SELECT count(*)::int FROM orders WHERE checkout_session_id = (SELECT checkout_session_id FROM payment_attempts WHERE id = $1)) AS orders,
+      (SELECT count(*)::int FROM refund_ledger WHERE payment_attempt_id = $1) AS refunds,
+      (SELECT count(*)::int FROM notification_outbox WHERE order_id = $2 AND template_name = 'order_confirmed_prepaid') AS wa`, [attempt, order])).toEqual({ orders: 1, refunds: 0, wa: 1 });
+  });
+});
+
+describe('RT-D actor forging', () => {
+  it('a customer, a rider or Cashfree cannot run Counter commands; a rider without an id cannot act', async () => {
+    const { order, aid } = await dispatched();
+    for (const actor of ['CUSTOMER', 'DELIVERY_BOY', 'CASHFREE'] as const) {
+      expect(await outcome(exec({ machine: 'order', id: order, event: 'COUNTER_CANCEL', actor, actorId: uuidv7(), facts: { reason: 'x' } })), actor).not.toMatch(/^UNEXPECTED|^ok$/);
+    }
+    expect(await outcome(exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', data: { pin: '0000' } }))).toBe('FORBIDDEN_ROLE');
+    expect(await one(`SELECT status FROM orders WHERE id = $1`, [order])).toEqual({ status: 'DISPATCHED' });
+  });
+});
+
+describe('RT-E PII never reaches the event log (CLAUDE.md §5)', () => {
+  it('after a full prepaid delivery, no event row contains the phone, name, address or PIN', async () => {
+    const phone = newPhone();
+    const sid = await session(phone);
+    const order = created(await capture(await attemptFor(sid), 43000), 'order');
+    await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
+    const rider = uuidv7();
+    await adminQuery(env.tdb, `INSERT INTO staff_users (id, name, phone_e164, role, pin_hash, is_active, is_on_duty) VALUES ($1, 'Rider', $2, 'DELIVERY_BOY', 'x', true, true)`, [rider, `+9195${String(50_000_000 + ++seq).padStart(8, '0')}`]);
+    const aid = created(await exec({ machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: rider } }), 'assignment');
+    const pin = await pinFor(aid);
+    await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: rider });
+    expect((await exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: rider, data: { pin } })).status).toBe('COMPLETED');
+    const ev = await one<{ blob: string; n: number }>(`SELECT string_agg(coalesce(metadata_json::text, '') || ' ' || coalesce(actor_id::text, ''), ' | ') AS blob, count(*)::int AS n
+      FROM order_state_events WHERE order_id = $1 OR aggregate_id = $2`, [order, sid]);
+    expect(ev.n).toBeGreaterThan(5);
+    for (const secret of [phone, phone.slice(3), 'Robert', 'Prakasham', 'DELETE FROM customers', pin === '0000' ? 'never-matches' : `"${pin}"`]) expect(ev.blob, secret).not.toContain(secret);
+  });
+});
+
+describe('RT-F database privilege abuse as app_runtime', () => {
+  const denied = async (q: string) => {
+    try { await sql.raw(q).execute(env.db); return 'ALLOWED'; } catch (e) { return (e as { code?: string }).code ?? 'error'; }
+  };
+  it.each([
+    ['TRUNCATE order_state_events'],
+    ['DELETE FROM order_state_events'],
+    ["UPDATE order_state_events SET to_status = 'X'"],
+    ["UPDATE bvr_meta.schema_migrations SET sha256 = 'x'"],
+    ['DROP TABLE orders'],
+    ['ALTER TABLE orders DISABLE TRIGGER ALL'],
+    ['CREATE TABLE public.evil (id int)'],
+    ['CREATE TEMP TABLE evil (id int)'],
+    ['SET ROLE app_migrator'],
+    ["COPY (SELECT 1) TO PROGRAM 'whoami'"],
+    ["SELECT pg_read_file('postgresql.conf')"],
+    ['CREATE EXTENSION IF NOT EXISTS dblink'],
+  ])('%s is refused', async (q) => {
+    expect(await denied(q)).not.toBe('ALLOWED');
+  });
+});

@@ -9,7 +9,8 @@ const lint = async (code) => {
   return r.messages.filter((m) => m.ruleId === '@typescript-eslint/no-restricted-imports').map((m) => m.message);
 };
 
-describe('apps/web contracts import guard (BD-33)', () => {
+// A cold type-aware ESLint start can exceed vitest's 5 s default on a busy machine (seen in a fresh-clone gate run, 2026-12-11).
+describe('apps/web contracts import guard (BD-33)', { timeout: 60_000 }, () => {
   it('rejects a value import of the root entry (it pulls zod into the customer bundle)', async () => {
     expect(await lint("import { ROUTES } from '@bvr/contracts';\nexport const x = ROUTES;\n")).toHaveLength(1);
   });

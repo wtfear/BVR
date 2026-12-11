@@ -189,3 +189,22 @@ person's saved addresses and order history to anyone who types their number and 
 | Concurrency | **PASS** | Duplicate webhooks → one order; double dispatch → one assignment; bag cap holds under a race; every command runs under the BD-07b tracker. |
 | SQL injection | **PASS** | Bind parameters throughout; `sql.raw` only on constant table/key names. |
 | Open | NOTE | `cod_verification_otps` lock has no BD-07b rank yet (BD-49 m1, owner). |
+
+### 2026-12-11 — Slice 1 red-team pass and completeness audit (at `d07f45e` + fixes) — branch `feat/slice-1-domain`
+
+New suite `packages/fsm/test/executor/redteam.pg16.test.ts` (35 attacks, live PG16, as `app_runtime`). Each attack must fail for the attacker.
+
+| Attack | Result | Evidence |
+|---|---|---|
+| Handover PIN brute force (C1:L349–350, 5 tries) | **PASS** | 5 wrong PINs → `OTP_LOCKED`, `otp_attempts = 5` persisted; the right PIN is then refused. 20 parallel wrong guesses → exactly `OTP_LOCKED` / 5, no completion. |
+| SQL / script injection in name and address | **PASS** | Stored verbatim; no other rows or tables changed (bound parameters). |
+| Malformed / hostile ids (`x' OR '1'='1`, empty, path, bad hex) | **FIXED** | Before: raw Postgres `invalid input syntax for type uuid` (would be a 500). Now `assertIds` refuses with `VALIDATION_ERROR` before any SQL, for `id`, `actorId`, `riderId`, `zoneId`, `orderId`, `paymentAttemptId`. |
+| Prototype-key machine / event names (`constructor`, `__proto__`, …) | **PASS** | Clean refusal; the session is unchanged. |
+| Malformed webhook amounts (float, string, negative, NaN, +1 paisa, 1e21, null) | **PASS** | No order is ever created. |
+| Capture webhook replayed 3× after success | **PASS** | 1 order, 0 refunds, 1 confirmation. |
+| Actor forging (customer / rider / Cashfree running Counter cancel; rider without id) | **PASS** | Refused; the order stays `DISPATCHED`. |
+| PII in `order_state_events` after a full delivery | **PASS** | No phone, name, address or PIN in `metadata_json` / `actor_id`. |
+| DB abuse as `app_runtime` (TRUNCATE/DELETE/UPDATE events, edit migration ledger, DROP, disable triggers, CREATE in public, TEMP, SET ROLE migrator, COPY TO PROGRAM, pg_read_file, CREATE EXTENSION) | **PASS** | All 12 refused by Postgres. |
+| NOTE (low) | OPEN | A capture webhook carrying a `cf_payment_id` already used by another attempt hits the unique constraint as a raw DB error (money is safe: the insert is refused). The Slice 2 webhook route must verify the signature first and map `23505` to a typed refusal. |
+
+Completeness audit: Slice 1 sub-tasks 1.1–1.10c verified against the plan's test promises; **1.11 SSE replay, 1.12 seed (`db:seed` is still a stub), 1.13 concurrency/index suite, the exit gate and BD-34's CI pg16 job are NOT done**. A flaky 5 s timeout on the ESLint guard test was found in a fresh-clone run and fixed. Gate after fixes: `verify:slice1` ALL PASS (395 unit / 245 pg16).

@@ -72,5 +72,6 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 **Every session: run `pnpm verify:slice1` first (needs `pnpm db:up`); it must print ALL PASS.** Performance check (optional, machine-dependent): `pnpm bench:db` (add `--scale stress` for 10× volume).
 
 P2 approved 2026-12-10. 1.10a, 1.10b, 1.10c done.
+**Slice 1 is NOT complete (red-team audit 2026-12-11).** Still open: 1.11 SSE replay · 1.12 seed (`db:seed` stub) · 1.13 concurrency/index suite (50× races, EXPLAIN on 5 hot indexes) · **BD-34 CI pg16 job** (LOCKED, never built: `ci.yml` has only a comment) · exit gate. Slice 2 starts only after these.
 **Slice 1.11 — SSE replay** (C2 §6 L461–489, API §6 L284–302, BD-07a, BD-R17/R18): `Last-Event-ID` replay from `order_state_events` by `event_seq` with role-scoped channels and zero PII in frames; gapless under concurrent writers (AT-01b). Owner items waiting: BD-48(e) WA #2 copy; BD-49(m) four notes (OTP lock rank, OTP hash wording, WA #2 without an order, gst_mode timing).
 Never edit 0001–0007; schema changes need a new 0008+ migration (Rule 9), then `pnpm db:codegen`. Slice 2 purge must delete refresh tokens by `created_at` (BD-45 note).
