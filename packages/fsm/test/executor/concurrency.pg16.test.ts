@@ -104,6 +104,19 @@ async function sweepSessions(onlyId: string): Promise<void> {
   for (const { id } of ids) await exec({ machine: 'checkout', id, event: 'SESSION_EXPIRED', actor: 'SCHEDULER' });
 }
 
+/** A COD order out for delivery with the rider at the door (START_HANDOVER done): the doorstep QR may be generated. */
+async function codAtDoor(): Promise<{ order: string; rider: string }> {
+  const sid = await toPaymentMethod(await returningCustomer());
+  const order = created(await exec({ machine: 'checkout', id: sid, event: 'SELECT_COD_VERIFIED', actor: 'CUSTOMER', facts: { ...OPEN, custSessionBound: true }, data: { pricing: PRICING } }), 'order');
+  const rider = uuidv7();
+  await adminQuery(env.tdb, `INSERT INTO staff_users (id, name, phone_e164, role, pin_hash, is_active, is_on_duty) VALUES ($1, 'Rider', $2, 'DELIVERY_BOY', 'x', true, true)`,
+    [rider, `+9197${String(10_000_000 + ++phoneSeq).padStart(8, '0')}`]);
+  await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
+  const aid = created(await exec({ machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: rider } }), 'assignment');
+  await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: rider });
+  return { order, rider };
+}
+
 /** The money invariant for one checkout session (Invariant 9, C1:L233, RT-19). */
 async function assertMoney(sid: string): Promise<void> {
   const orders = await all<{ id: string; payment_mode: string }>(`SELECT id, payment_mode FROM orders WHERE checkout_session_id = $1`, [sid]);
@@ -126,25 +139,29 @@ async function assertMoney(sid: string): Promise<void> {
 
 describe('AT-09: payment webhook vs switch-to-COD vs session sweep (50 races)', () => {
   it('zero deadlocks / lock timeouts / raw errors; one order per checkout; every capture pays the order or is refunded once', async () => {
+    const order = { captureFirst: 0, switchFirst: 0 };
     await waves(RACES, async (i) => {
       const sid = await toPaymentMethod(await returningCustomer());
       const attempt = await pendingAttempt(sid);
       await exec({ machine: 'payment', id: attempt, event: 'PAYMENT_FAILED_WEBHOOK', actor: 'CASHFREE', data: { webhook: { amountPaise: 43000, failureReason: 'UPI timeout' } } });
       if (i % 2 === 1) await adminQuery(env.tdb, `UPDATE checkout_sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, [sid]);
-      const [pay] = await Promise.all([
+      const [pay, sw] = await Promise.all([
         outcome('A', success(attempt)),
         outcome('A', exec({ machine: 'checkout', id: sid, event: 'SWITCH_TO_COD_VERIFIED', actor: 'CUSTOMER', facts: { ...OPEN, custSessionBound: true } })),
         outcome('A', sweepSessions(sid)),
       ]);
       expect(pay, 'a captured payment webhook is never refused').toBe('ok');
       await assertMoney(sid);
+      // which side committed first: the switch saw a captured attempt, or a COD order was created by the switch
+      if (sw === 'VERSION_CONFLICT:LATEST_ATTEMPT_NOT_FAILED_OR_DROPPED') order.captureFirst++;
+      if ((await all(`SELECT 1 FROM orders WHERE checkout_session_id = $1 AND payment_mode = 'COD'`, [sid])).length === 1) order.switchFirst++;
     });
     const m = assertNoLockFailures('A', ['ok', 'VERSION_CONFLICT', 'SESSION_EXPIRED', 'INVALID_STATE_TRANSITION', 'INVALID_STATE_TRANSITION:NOT_EXPIRED',
       'VERSION_CONFLICT:LATEST_ATTEMPT_NOT_FAILED_OR_DROPPED']); // the capture won: the switch is refused
     expect(Object.values(m).reduce((a, b) => a + b, 0)).toBe(RACES * 3);
-    // both orderings really happened: some COD orders (switch won) and some late-capture refunds
-    const kinds = await all<{ payment_mode: string; n: number }>(`SELECT payment_mode, count(*)::int AS n FROM orders GROUP BY payment_mode ORDER BY 1`);
-    expect(kinds.find((k) => k.payment_mode === 'COD')?.n ?? 0).toBeGreaterThan(0);
+    // audit P2-3: both interleavings really happened in this run
+    expect(order.captureFirst, `capture-first races ${JSON.stringify(order)}`).toBeGreaterThan(0);
+    expect(order.switchFirst, `switch-first races ${JSON.stringify(order)}`).toBeGreaterThan(0);
   }, 240_000);
 });
 
@@ -152,14 +169,7 @@ describe('AT-09: doorstep UPI capture vs SWITCH_QR_TO_CASH (50 races)', () => {
   it('zero lock failures; the COD is settled exactly once, and a capture after the cash switch is refunded once', async () => {
     const results: string[] = [];
     await waves(RACES, async () => {
-      const sid = await toPaymentMethod(await returningCustomer());
-      const order = created(await exec({ machine: 'checkout', id: sid, event: 'SELECT_COD_VERIFIED', actor: 'CUSTOMER', facts: { ...OPEN, custSessionBound: true }, data: { pricing: PRICING } }), 'order');
-      const rider = uuidv7();
-      await adminQuery(env.tdb, `INSERT INTO staff_users (id, name, phone_e164, role, pin_hash, is_active, is_on_duty) VALUES ($1, 'Rider', $2, 'DELIVERY_BOY', 'x', true, true)`,
-        [rider, `+9197${String(10_000_000 + ++phoneSeq).padStart(8, '0')}`]);
-      await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
-      const aid = created(await exec({ machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: rider } }), 'assignment');
-      await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: rider });
+      const { order, rider } = await codAtDoor();
       const attempt = (await exec({ machine: 'cod', id: order, event: 'GENERATE_DOORSTEP_QR', actor: 'DELIVERY_BOY', actorId: rider })).externals.find((x) => x.call === 'CF_CREATE_ORDER')?.id ?? '';
       await exec({ machine: 'payment', id: attempt, event: 'CF_SESSION_CREATED', actor: 'SYSTEM' });
       const [pay, cash] = await Promise.all([
@@ -182,6 +192,10 @@ describe('AT-09: doorstep UPI capture vs SWITCH_QR_TO_CASH (50 races)', () => {
     });
     assertNoLockFailures('B', ['ok', 'VERSION_CONFLICT', 'INVALID_STATE_TRANSITION']);
     expect(results).toHaveLength(RACES);
+    // audit P2-3: both interleavings really happened in this run
+    const pgFirst = results.filter((r) => r.endsWith('|SETTLED_VIA_PG')).length;
+    expect(pgFirst, `UPI-first races of ${RACES}`).toBeGreaterThan(0);
+    expect(RACES - pgFirst, `cash-first races of ${RACES}`).toBeGreaterThan(0);
   }, 240_000);
 });
 
@@ -193,6 +207,19 @@ describe('uq_one_inflight_* under races (C2:L365–369, RT-03): 50 double-submit
       expect(await one(`SELECT count(*)::int AS n FROM payment_attempts WHERE checkout_session_id = $1 AND status IN ('INITIATED','PENDING')`, [sid])).toEqual({ n: 1 });
     });
     const m = assertNoLockFailures('C', ['ok', 'VERSION_CONFLICT', 'INVALID_STATE_TRANSITION']);
+    expect(m['ok']).toBe(RACES);
+  }, 240_000);
+});
+
+describe('uq_one_inflight_doorstep_attempt under races (C2:L368, RT-03, audit P2-2): 50 double QR taps', () => {
+  it('two GENERATE_DOORSTEP_QR at once: exactly one in-flight doorstep attempt and one success, never a raw 23505', async () => {
+    await waves(RACES, async () => {
+      const { order, rider } = await codAtDoor();
+      await Promise.all([1, 2].map(() => outcome('E', exec({ machine: 'cod', id: order, event: 'GENERATE_DOORSTEP_QR', actor: 'DELIVERY_BOY', actorId: rider }))));
+      expect(await one(`SELECT count(*)::int AS n FROM payment_attempts WHERE order_id = $1 AND purpose = 'DOORSTEP_COD_UPI' AND status IN ('INITIATED','PENDING')`, [order])).toEqual({ n: 1 });
+      expect(await one(`SELECT status FROM cod_settlements WHERE order_id = $1`, [order])).toEqual({ status: 'UPI_QR_PENDING' });
+    });
+    const m = assertNoLockFailures('E', ['ok', 'VERSION_CONFLICT', 'INVALID_STATE_TRANSITION']);
     expect(m['ok']).toBe(RACES);
   }, 240_000);
 });
