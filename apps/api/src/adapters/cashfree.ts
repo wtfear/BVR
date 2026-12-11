@@ -3,6 +3,7 @@
 // cannot read is `unknown`, never `ok`: money decisions only follow a state we understood.
 import { z } from 'zod';
 import type { ExternalOutcome } from '@bvr/fsm';
+import type { PaymentRail } from '@bvr/contracts';
 import { callJson, isObj, str, transient, type HttpDeps } from './http.js';
 
 export const CF_MIN_ORDER_PAISE = 100; //       Cashfree: order_amount minimum 1 (rupee)
@@ -13,6 +14,8 @@ export type CfOrderStatus = (typeof CF_ORDER_STATUSES)[number];
 export interface CfOrder { cfOrderId: string | null; orderId: string; status: CfOrderStatus; paymentSessionId: string | null }
 export interface CfRefund { cfRefundId: string | null; refundId: string; status: string | null; duplicate: boolean }
 export interface CfFailure { status: number; code: string | null }
+/** One entry of GET /pg/orders/{id}/payments (PaymentEntity), reduced to what recon needs. */
+export interface CfPayment { cfPaymentId: string; status: string; amountPaise: number; bankReference: string | null; group: string | null }
 
 export interface CreateOrderInput {
   gatewayOrderId: string;
@@ -31,6 +34,7 @@ export interface CashfreePort {
   createOrder(i: CreateOrderInput): Promise<ExternalOutcome<CfOrder>>;
   terminateOrder(gatewayOrderId: string): Promise<ExternalOutcome<CfOrder>>;
   getOrder(gatewayOrderId: string): Promise<ExternalOutcome<CfOrder>>;
+  getPayments(gatewayOrderId: string): Promise<ExternalOutcome<CfPayment[]>>;
   createRefund(i: RefundInput): Promise<ExternalOutcome<CfRefund>>;
 }
 
@@ -48,6 +52,28 @@ export interface CashfreeConfig {
 export function paiseToRupeesLiteral(p: number): string {
   if (!Number.isSafeInteger(p) || p < 0) throw new RangeError('paise must be a non-negative integer');
   return `${Math.floor(p / 100)}.${String(p % 100).padStart(2, '0')}`;
+}
+
+/**
+ * A Cashfree rupee amount (JSON number, at most two decimals) → integer paise, from its decimal text so no float
+ * multiplication rounds it (Invariant 4). Anything else (more decimals, negative, exponent, non-number) → null.
+ */
+export function rupeesToPaise(v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(v));
+  if (!m) return null;
+  const p = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(p) ? p : null;
+}
+
+/** Cashfree payment_group → PAYMENT_RAILS; an unlisted group leaves the rail unknown (null). */
+export function railOf(group: string | null | undefined): PaymentRail | null {
+  if (!group) return null;
+  if (group === 'upi' || group.startsWith('upi_') || group.endsWith('_upi')) return group === 'upi_credit_card' ? 'CARD' : 'UPI';
+  if (/(^|_)card($|_)|_emi$/.test(group) || group === 'credit_card' || group === 'debit_card' || group === 'prepaid_card') return 'CARD';
+  if (group === 'net_banking') return 'NETBANKING';
+  if (group === 'wallet' || group === 'paypal' || group === 'pay_later') return 'WALLET';
+  return null;
 }
 
 const REFUND_ID_RE = /^rf_([0-9a-f]{32})$/;
@@ -88,6 +114,25 @@ const toOrder = (json: unknown): CfOrder | null => {
   if (!r.success) return null;
   return { cfOrderId: r.data.cf_order_id == null ? null : String(r.data.cf_order_id), orderId: r.data.order_id, status: r.data.order_status, paymentSessionId: r.data.payment_session_id ?? null };
 };
+const PaymentSchema = z.object({
+  cf_payment_id: z.union([z.string().min(1), z.number().int()]),
+  payment_status: z.string().min(1),
+  payment_amount: z.number(),
+  bank_reference: z.string().nullish(),
+  payment_group: z.string().nullish(),
+});
+/** Every entry must parse: a partly understood payment list is not a basis for a money decision. */
+const toPayments = (json: unknown): CfPayment[] | null => {
+  const r = z.array(PaymentSchema).safeParse(json);
+  if (!r.success) return null;
+  const out: CfPayment[] = [];
+  for (const p of r.data) {
+    const amountPaise = rupeesToPaise(p.payment_amount);
+    if (amountPaise === null) return null;
+    out.push({ cfPaymentId: String(p.cf_payment_id), status: p.payment_status, amountPaise, bankReference: p.bank_reference && p.bank_reference !== 'NA' ? p.bank_reference : null, group: p.payment_group ?? null });
+  }
+  return out;
+};
 const failure = (status: number, json: unknown): ExternalOutcome<never> => ({ kind: 'failed', value: { status, code: isObj(json) ? str(json.code) : null } satisfies CfFailure });
 
 // ------------------------------------------------------------------------------------------------ real adapter
@@ -114,6 +159,12 @@ export function createCashfree(c: CashfreeConfig, deps: HttpDeps = {}): Cashfree
   }
 
   return {
+    async getPayments(id) {
+      const r = await callJson(`${orderUrl(id)}/payments`, { method: 'GET', headers: headers() }, deps);
+      if (!r || transient(r.status)) return { kind: 'unknown' };
+      if (r.status >= 200 && r.status < 300) { const p = toPayments(r.json); return p ? { kind: 'ok', value: p } : { kind: 'unknown' }; }
+      return failure(r.status, r.json);
+    },
     async createOrder(i) {
       if (!Number.isSafeInteger(i.amountPaise) || i.amountPaise < CF_MIN_ORDER_PAISE || i.amountPaise > CF_MAX_ORDER_PAISE) throw new RangeError('order amount outside 1-5000 rupees (RT-14)');
       if (!ORDER_ID_RE.test(i.gatewayOrderId)) throw new Error('gateway order id has characters Cashfree does not accept');
@@ -174,11 +225,23 @@ type Op = keyof CashfreePort;
 /** CASHFREE_ADAPTER=mock (DX:L104). In-memory, deterministic; `markPaid` and `next` drive tests and dev. */
 export class MockCashfree implements CashfreePort {
   private readonly orders = new Map<string, CfOrder>();
+  private readonly amounts = new Map<string, number>();
+  private readonly paid = new Map<string, CfPayment>();
   private readonly refunds = new Set<string>();
   private readonly scripted: Partial<Record<Op, Array<ExternalOutcome<unknown>>>> = {};
 
   next(op: Op, outcome: ExternalOutcome<unknown>): void { (this.scripted[op] ??= []).push(outcome); }
-  markPaid(gatewayOrderId: string): void { const o = this.orders.get(gatewayOrderId); if (o) o.status = 'PAID'; }
+  /** The order turns PAID with one SUCCESS UPI payment (of the order amount unless given). */
+  markPaid(gatewayOrderId: string, amountPaise?: number): void {
+    const o = this.orders.get(gatewayOrderId);
+    if (!o) return;
+    o.status = 'PAID';
+    this.paid.set(gatewayOrderId, { cfPaymentId: `mockpay${this.paid.size + 1}${gatewayOrderId.slice(3, 9)}`, status: 'SUCCESS',
+      amountPaise: amountPaise ?? this.amounts.get(gatewayOrderId) ?? 0, bankReference: `41${String(this.paid.size + 1).padStart(10, '0')}`, group: 'upi' });
+  }
+  setStatus(gatewayOrderId: string, status: CfOrderStatus): void { const o = this.orders.get(gatewayOrderId); if (o) o.status = status; }
+  /** Cashfree never received the create (an ambiguous create that did not land). */
+  forget(gatewayOrderId: string): void { this.orders.delete(gatewayOrderId); this.paid.delete(gatewayOrderId); }
 
   private take<R>(op: Op): ExternalOutcome<R> | undefined { return this.scripted[op]?.shift() as ExternalOutcome<R> | undefined; }
 
@@ -186,7 +249,7 @@ export class MockCashfree implements CashfreePort {
     const s = this.take<CfOrder>('createOrder'); if (s) return s;
     if (!Number.isSafeInteger(i.amountPaise) || i.amountPaise < CF_MIN_ORDER_PAISE || i.amountPaise > CF_MAX_ORDER_PAISE) throw new RangeError('order amount outside 1-5000 rupees (RT-14)');
     let o = this.orders.get(i.gatewayOrderId);
-    if (!o) { o = { cfOrderId: `mock_${this.orders.size + 1}`, orderId: i.gatewayOrderId, status: 'ACTIVE', paymentSessionId: `session_mock_${i.gatewayOrderId}` }; this.orders.set(i.gatewayOrderId, o); }
+    if (!o) { o = { cfOrderId: `mock_${this.orders.size + 1}`, orderId: i.gatewayOrderId, status: 'ACTIVE', paymentSessionId: `session_mock_${i.gatewayOrderId}` }; this.orders.set(i.gatewayOrderId, o); this.amounts.set(i.gatewayOrderId, i.amountPaise); }
     return { kind: 'ok', value: { ...o } };
   }
   async terminateOrder(id: string): Promise<ExternalOutcome<CfOrder>> {
@@ -200,6 +263,12 @@ export class MockCashfree implements CashfreePort {
     const s = this.take<CfOrder>('getOrder'); if (s) return s;
     const o = this.orders.get(id);
     return o ? { kind: 'ok', value: { ...o } } : { kind: 'failed', value: { status: 404, code: 'order_not_found' } };
+  }
+  async getPayments(id: string): Promise<ExternalOutcome<CfPayment[]>> {
+    const s = this.take<CfPayment[]>('getPayments'); if (s) return s;
+    if (!this.orders.has(id)) return { kind: 'failed', value: { status: 404, code: 'order_not_found' } };
+    const p = this.paid.get(id);
+    return { kind: 'ok', value: p ? [{ ...p }] : [] };
   }
   async createRefund(i: RefundInput): Promise<ExternalOutcome<CfRefund>> {
     const s = this.take<CfRefund>('createRefund'); if (s) return s;

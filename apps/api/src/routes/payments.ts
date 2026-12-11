@@ -32,7 +32,7 @@ interface Stored { a: HttpAnswer; ref?: string }
 
 const ERR = (code: ErrorCode, detail?: string): HttpAnswer => resultToHttp({ refused: detail === undefined ? { code } : { code, detail } } as ExecResult, { status: 0, body: null });
 
-export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; now: () => number }): void {
+export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; now: () => number; reconcile: (attemptId: string) => Promise<unknown> }): void {
   const { db, bridge, adapters } = deps;
   const execInTx = bridge.execInTx ?? executeCommandInTx;
   const orderMinter = orderSessMinter(db);
@@ -289,6 +289,7 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
 
   // ---------------------------------------------------------------------------------------------- #12
 
+  const OPEN_ATTEMPT = new Set(['INITIATED', 'PENDING', 'TERMINATION_PENDING']);
   routes.register(12, { handler: async (req) => {
     const { attemptId } = AttemptIdParamsSchema.parse(req.params);
     EmptyBodySchema.parse(req.body ?? {});
@@ -300,6 +301,13 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     const a = (await sql<{ status: string; checkout_session_id: string | null; order_id: string | null }>`
       SELECT status, checkout_session_id::text AS checkout_session_id, order_id::text AS order_id FROM payment_attempts WHERE id = ${attemptId}::uuid`.execute(db)).rows[0];
     if (!a || (mine !== null && a.checkout_session_id !== mine)) throw new ApiError('NOT_FOUND'); // IDOR: another session's attempt does not exist for you
+    // Live sync (BD-69): only after ownership, only for an open attempt; a Cashfree failure falls back to the DB answer.
+    if (OPEN_ATTEMPT.has(a.status)) {
+      await deps.reconcile(attemptId).catch((e: unknown) => { req.log.warn({ err: e, attemptId }, 'poll-cashfree sync failed'); });
+      const now = (await sql<{ status: string; order_id: string | null }>`SELECT status, order_id::text AS order_id FROM payment_attempts WHERE id = ${attemptId}::uuid`.execute(db)).rows[0]!;
+      a.status = now.status;
+      a.order_id = now.order_id;
+    }
     const o = (await sql<{ id: string; status_token: string }>`
       SELECT id::text AS id, status_token FROM orders
        WHERE id = ${a.order_id}::uuid OR (${a.checkout_session_id}::uuid IS NOT NULL AND checkout_session_id = ${a.checkout_session_id}::uuid)

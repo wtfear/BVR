@@ -24,7 +24,6 @@ export function devEnv(overrides: Record<string, string | undefined> = {}): Reco
     CASHFREE_ENV: 'sandbox',
     CASHFREE_CLIENT_ID: 'dev_cf_client_id',
     CASHFREE_CLIENT_SECRET: 'dev_cf_client_secret',
-    CASHFREE_WEBHOOK_SECRET: 'dev_cf_webhook_secret',
     WA_ADAPTER: 'mock',
     META_WA_ACCESS_TOKEN: 'dev_meta_token',
     META_WA_PHONE_NUMBER_ID: '000000000000000',

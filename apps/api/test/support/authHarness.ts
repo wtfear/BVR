@@ -33,6 +33,8 @@ export class AuthHarness {
   clock = Date.UTC(2026, 11, 11, 6, 0, 0);
   /** Adapter overrides (Cashfree, Turnstile) merged over the config's defaults; WhatsApp is always the capturing mock. */
   adapters: Partial<Adapters> = {};
+  /** pg-boss sends the app made after COMMIT (queue, data, options), in order. */
+  jobs: Array<{ queue: string; data: Record<string, unknown>; opts: { singletonKey?: string; startAfter?: number } | undefined }> = [];
   delays: number[] = [];
   private ipSeq = 0;
 
@@ -50,7 +52,8 @@ export class AuthHarness {
   async makeApp(over: Record<string, string> = {}, base?: ApiConfig): Promise<TestApp> {
     const config = base ?? devConfig({ LOG_LEVEL: 'debug', ...over });
     const a = await testApp({
-      db: this.db, now: () => this.clock, config, businessRoutes: true, authDelay: async (ms) => { this.delays.push(ms); },
+      db: this.db, now: () => this.clock, config, businessRoutes: true,
+      jobs: { send: async (queue: string, data: Record<string, unknown>, opts?: { singletonKey?: string; startAfter?: number }) => { this.jobs.push({ queue, data, opts }); return null; } }, authDelay: async (ms) => { this.delays.push(ms); },
       adapters: { ...buildAdapters(config), ...this.adapters, whatsapp: this.wa },
     });
     a.app.bvrRoutes.register(26, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // COUNTER|KOT|ADMIN

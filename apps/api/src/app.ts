@@ -16,6 +16,8 @@ import { registerDeviceRoutes } from './routes/devices.js';
 import { registerStoreRoutes } from './routes/store.js';
 import { registerCheckoutRoutes } from './routes/checkout.js';
 import { registerPaymentRoutes } from './routes/payments.js';
+import { registerWebhookRoutes } from './routes/webhooks.js';
+import { createReconciler, type ReconResult } from './workers/cfRecon.js';
 import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
 import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
@@ -50,7 +52,11 @@ export interface AppDeps {
 }
 
 declare module 'fastify' {
-  interface FastifyInstance { commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters }
+  interface FastifyInstance {
+    commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters;
+    /** cf-recon for one attempt (worker jobs and the #12 live sync; BD-69). */
+    reconcileAttempt(attemptId: string): Promise<ReconResult>;
+  }
 }
 
 /** Exactly C2:L579. Fastify's default request serializer logs no headers; these are defence in depth. */
@@ -119,11 +125,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     exec: { keys: secretKeys(deps.config.OTP_ENC_KEY, deps.config.OTP_ENC_KEY_PREV ?? null), render: placeholderSlip },
     minters: { ngr_order_sess: orderSessMinter(deps.db), ngr_cust_sess: custSessMinter(deps.db) }, // BD-68
   });
+  app.decorate('reconcileAttempt', createReconciler({ db: deps.db, bridge: app.commandDeps, cashfree: app.adapters.cashfree, now: deps.now ?? Date.now }));
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   if (deps.businessRoutes !== false) {
     registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });
     registerCheckoutRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, now: deps.now ?? Date.now });
-    registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now });
+    registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
+    registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, now: deps.now ?? Date.now });
   }
   return app;
 }

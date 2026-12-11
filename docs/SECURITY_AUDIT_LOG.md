@@ -352,3 +352,17 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | External-call safety (BD-26, Class B) | **PASS** | Extension runs first: an expired session makes **0** Cashfree calls (M1); ambiguous → 503 and the identical retry reuses the same attempt (M13); definite failure → attempt FAILED and the key freed; G1 `return_url` asserted through the real adapter. |
 | Inputs | **PASS** | Strict bodies (`menu_version` int, `turnstile_token` ≤ 2048, OTP exactly 6 digits), UUID params before SQL, all SQL bound, cookie tokens > 256 chars not looked up. |
 | Open | NOTE | 2.7: #12 live Cashfree sync, `order_view_sessions.order_id` bound on capture, the webhook path for `INITIATED` attempts left by an ambiguous create. |
+
+### 2026-12-11 — Slice 2.7 Cashfree webhook #80, cf-recon, #12 live sync (BD-69) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Webhook authenticity (C2:L506) | **PASS** | Base64 HMAC-SHA256 with the client secret over `timestamp + exact raw bytes`, constant-time compare, checked in `preParsing` before any JSON parse; bad, missing, hex-encoded, other-key, other-body and non-numeric-timestamp signatures are 401 `INVALID_SIGNATURE` with nothing written (`cf-webhook.pg16`; W1, W2). |
+| Replay / amplification (RT-18a) | **PASS** | Read-only dedup pre-check before any lock or call: a duplicate (even re-signed and stale) makes **0** Cashfree calls (W3); the in-transaction `ON CONFLICT DO NOTHING` serialises concurrent duplicates (3 at once → one order). |
+| Stale / future-dated (Invariant 2) | **PASS** | > 5 min either way → exactly one `GET /pg/orders`; the event applies only if Cashfree's state agrees; unreachable → 503, nothing written (W4, W5, W10). |
+| Money integrity (Invariant 4) | **PASS** | Amount from the decimal text, ≤ 2 decimals, compared by the guard; ±1 paisa creates no order; a reused `cf_payment_id` (23505) is a typed refusal, not a 500 (W8); late capture → one refund row. |
+| Lost-event safety | **PASS** | Deterministic refusals are acknowledged (no retry storm, W7); transient errors and an attempt still INITIATED (payment before #7's Txn 2) answer 503 so Cashfree retries (W6). |
+| Recon (Invariant 2) | **PASS** | Acts only on an understood Cashfree answer; expiry needs Cashfree EXPIRED/TERMINATED **and** the attempt's own expiry (R2); PAID only from PENDING (R1); create-error only on a definite 404 (R3). |
+| IDOR (#12) | **PASS** | Ownership before any Cashfree call; terminal attempts never call out (P1). |
+| Secrets / config | **PASS** | `CASHFREE_WEBHOOK_SECRET` removed; the client secret stays in the production placeholder check (`config.test`). |
+| Open | NOTE | `tools/sign-cf-webhook.mjs` (DX §6) is not built yet: it must sign with the client secret. The owner's untracked `docs/09_production_deployment_runbook.md` still lists `CASHFREE_WEBHOOK_SECRET` (owner to update). Server entry must start the cf-recon worker (2.16). |

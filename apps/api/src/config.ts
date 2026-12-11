@@ -29,7 +29,6 @@ const ApiEnvSchema = z.object({
   CASHFREE_ENV: z.enum(['sandbox', 'production']),
   CASHFREE_CLIENT_ID: z.string().min(1),
   CASHFREE_CLIENT_SECRET: z.string().min(1),
-  CASHFREE_WEBHOOK_SECRET: z.string().min(1),
 
   WA_ADAPTER: z.enum(['mock', 'meta']),
   META_WA_ACCESS_TOKEN: z.string().min(1),
@@ -61,7 +60,7 @@ export class ConfigError extends Error {
   }
 }
 
-const DEV_PLACEHOLDER_SECRETS = ['CASHFREE_CLIENT_ID', 'CASHFREE_CLIENT_SECRET', 'CASHFREE_WEBHOOK_SECRET', 'META_WA_ACCESS_TOKEN',
+const DEV_PLACEHOLDER_SECRETS = ['CASHFREE_CLIENT_ID', 'CASHFREE_CLIENT_SECRET', 'META_WA_ACCESS_TOKEN',
   'META_WA_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN'] as const;
 
 function crossChecks(c: ApiConfig): string[] {

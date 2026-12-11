@@ -15,7 +15,6 @@ const prodEnv = (o: Record<string, string | undefined> = {}) => devEnv({
   CASHFREE_ENV: 'production',
   CASHFREE_CLIENT_ID: `cf_${hex(8)}`,
   CASHFREE_CLIENT_SECRET: `cfsk_${hex(16)}`,
-  CASHFREE_WEBHOOK_SECRET: `whsec_${hex(16)}`,
   WA_ADAPTER: 'meta',
   META_WA_ACCESS_TOKEN: `EAA${hex(16)}`,
   META_WA_PHONE_NUMBER_ID: '123456789012345',
@@ -57,7 +56,7 @@ describe('loadConfig (DX §4.2)', () => {
     ['WA_ADAPTER', 'twilio'],
     ['LOG_LEVEL', 'verbose'],
     ['DATABASE_URL', ''],
-    ['CASHFREE_WEBHOOK_SECRET', undefined],
+    ['CASHFREE_CLIENT_SECRET', undefined],
   ])('rejects %s = %s', (name, value) => {
     expect(problems(devEnv({ [name]: value })).some((p) => p.startsWith(`${name}:`))).toBe(true);
   });
@@ -77,7 +76,6 @@ describe('loadConfig (DX §4.2)', () => {
       ['TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA'],
       ['TURNSTILE_SECRET_KEY', '2x0000000000000000000000000000000AA'],
       ['CASHFREE_CLIENT_SECRET', 'dev_cf_client_secret'],
-      ['CASHFREE_WEBHOOK_SECRET', 'dev_cf_webhook_secret'],
       ['META_WA_APP_SECRET', 'dev_meta_app_secret'],
       ['META_WEBHOOK_VERIFY_TOKEN', 'dev_meta_verify_token'],
       ['APP_ORIGIN', 'http://order.nagarajurestaurant.in'],
@@ -91,7 +89,7 @@ describe('loadConfig (DX §4.2)', () => {
     const secret = `leak_${hex(12)}`;
     let msg = '';
     try {
-      loadConfig(prodEnv({ CASHFREE_WEBHOOK_SECRET: `dev_${secret}`, DATABASE_URL: `postgres://u:${secret}@h`, JWT_SECRET: secret }));
+      loadConfig(prodEnv({ CASHFREE_CLIENT_SECRET: `dev_${secret}`, DATABASE_URL: `postgres://u:${secret}@h`, JWT_SECRET: secret }));
     } catch (e) { msg = `${(e as Error).message} ${JSON.stringify(e)} ${(e as ConfigError).problems.join(' ')}`; }
     expect(msg).toContain('JWT_SECRET');
     expect(msg).not.toContain(secret);

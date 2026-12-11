@@ -3,8 +3,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { MockAgent } from 'undici';
 import {
-  createCashfree, MockCashfree, paiseToRupeesLiteral, refundIdempotencyKey, istIso, CF_MAX_ORDER_PAISE,
+  createCashfree, MockCashfree, paiseToRupeesLiteral, refundIdempotencyKey, istIso, CF_MAX_ORDER_PAISE, rupeesToPaise, railOf,
 } from '../src/adapters/cashfree.js';
+import { createHmac } from 'node:crypto';
+import { cashfreeSignatureOk } from '../src/routes/webhooks.js';
 
 const BASE = 'https://sandbox.cashfree.com';
 const ORIGIN = 'https://order.example.in';
@@ -208,5 +210,47 @@ describe('MockCashfree (CASHFREE_ADAPTER=mock)', () => {
     m.next('createOrder', { kind: 'unknown' });
     expect(await m.createOrder(input)).toEqual({ kind: 'unknown' });
     expect(await m.createOrder(input)).toMatchObject({ kind: 'ok' });
+  });
+});
+
+describe('Slice 2.7 helpers (BD-69)', () => {
+  it('rupeesToPaise: exact for ≤ 2 decimals, null for anything a money decision cannot trust (Invariant 4)', () => {
+    expect([rupeesToPaise(430), rupeesToPaise(430.5), rupeesToPaise(430.05), rupeesToPaise(0.01), rupeesToPaise(1.1)]).toEqual([43000, 43050, 43005, 1, 110]);
+    for (const bad of [430.005, -1, Number.NaN, Infinity, 1e21, '430', null, undefined]) expect(rupeesToPaise(bad), String(bad)).toBeNull();
+  });
+  it('railOf maps Cashfree payment_group to PAYMENT_RAILS and leaves unknown groups null', () => {
+    expect(['upi', 'upi_ppi', 'sbc_upi', 'upi_credit_card', 'credit_card', 'debit_card_emi', 'net_banking', 'wallet', 'pay_later', 'cash', 'bank_transfer', null]
+      .map((g) => railOf(g))).toEqual(['UPI', 'UPI', 'UPI', 'CARD', 'CARD', 'CARD', 'NETBANKING', 'WALLET', 'WALLET', null, null, null]);
+  });
+  it('signature: Base64 HMAC-SHA256(secret, timestamp + raw bytes); anything else fails, in constant time', () => {
+    const raw = Buffer.from('{"payment_amount":430.00}');
+    const good = createHmac('sha256', 'k').update('1765440000000').update(raw).digest('base64');
+    expect(cashfreeSignatureOk('k', '1765440000000', good, raw)).toBe(true);
+    expect(cashfreeSignatureOk('k', '1765440000001', good, raw)).toBe(false);
+    expect(cashfreeSignatureOk('other', '1765440000000', good, raw)).toBe(false);
+    expect(cashfreeSignatureOk('k', '1765440000000', good, Buffer.from('{"payment_amount":430}'))).toBe(false);
+    expect(cashfreeSignatureOk('k', null, good, raw)).toBe(false);
+    expect(cashfreeSignatureOk('k', '1765440000000', null, raw)).toBe(false);
+    expect(cashfreeSignatureOk('k', '17654400x0000', good, raw)).toBe(false);
+    expect(cashfreeSignatureOk('k', '1765440000000', good + 'A', raw)).toBe(false);
+  });
+  it('getPayments reads GET /pg/orders/{id}/payments; an entry it cannot read makes the whole answer unknown', async () => {
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1/payments', method: 'GET' }).reply(200, [
+      { cf_payment_id: 5979305158, payment_status: 'SUCCESS', payment_amount: 423.15, bank_reference: '512398765432', payment_group: 'upi' },
+      { cf_payment_id: '99', payment_status: 'FAILED', payment_amount: 423.15, bank_reference: 'NA', payment_group: 'upi' },
+    ]);
+    expect(await cf().getPayments('CS-ab12-ATT1')).toEqual({ kind: 'ok', value: [
+      { cfPaymentId: '5979305158', status: 'SUCCESS', amountPaise: 42315, bankReference: '512398765432', group: 'upi' },
+      { cfPaymentId: '99', status: 'FAILED', amountPaise: 42315, bankReference: null, group: 'upi' },
+    ] });
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1/payments', method: 'GET' }).reply(200, [{ cf_payment_id: '1', payment_status: 'SUCCESS', payment_amount: 1.005 }]);
+    expect(await cf().getPayments('CS-ab12-ATT1')).toEqual({ kind: 'unknown' });
+    // a numeric id past 2^53 has already lost digits in JSON.parse: unreadable, never a wrong id
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1/payments', method: 'GET' }).reply(200, '[{"cf_payment_id":1453995084705707520,"payment_status":"SUCCESS","payment_amount":423.15}]', { headers: { 'content-type': 'application/json' } });
+    expect(await cf().getPayments('CS-ab12-ATT1')).toEqual({ kind: 'unknown' });
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1/payments', method: 'GET' }).reply(503, {});
+    expect(await cf().getPayments('CS-ab12-ATT1')).toEqual({ kind: 'unknown' });
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1/payments', method: 'GET' }).reply(404, { code: 'order_not_found' });
+    expect(await cf().getPayments('CS-ab12-ATT1')).toEqual({ kind: 'failed', value: { status: 404, code: 'order_not_found' } });
   });
 });

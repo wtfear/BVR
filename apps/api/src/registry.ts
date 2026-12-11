@@ -6,6 +6,7 @@
 //   preHandler: phone tier (needs the parsed body)
 // Everything in onRequest runs before the body is parsed: a cross-site, unauthenticated or rate-limited request
 // never costs a parse.
+import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import { ADDENDUM_ROUTES, PIN_CHANGE_ALLOWED_ROUTES, ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
 import { ApiError } from './plugins/errorHandler.js';
@@ -37,6 +38,8 @@ declare module 'fastify' {
     staff: StaffPrincipal | null;
     /** The validated, lower-cased Idempotency-Key on Class A/B routes; null elsewhere. */
     idempotencyKey: string | null;
+    /** The exact request bytes, on routes registered with `rawBody` only (webhook HMAC, #80). */
+    rawBody?: Buffer;
   }
   interface FastifyInstance { bvrRoutes: Registry }
   interface FastifyContextConfig { bvrRoute?: number; bvrAddendum?: string }
@@ -96,6 +99,11 @@ export interface RegisterOptions {
   phoneOf?: (req: FastifyRequest) => Promise<string | null>;
   /** Route-specific JSON body limit in bytes (e.g. #64 bulk import). */
   bodyLimit?: number;
+  /**
+   * Keep the exact body bytes for a signature check (webhooks, C2:L506). `verify` runs in preParsing, before the
+   * JSON parser, and throws to refuse; the parser then reads an identical copy, so the route still gets `req.body`.
+   */
+  rawBody?: { verify(raw: Buffer, req: FastifyRequest): void };
 }
 export interface Registry {
   register(n: RouteId, opts: RegisterOptions): void;
@@ -187,10 +195,31 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
         onRequest,
         preHandler,
         ...(opts.bodyLimit ? { bodyLimit: opts.bodyLimit } : {}),
+        ...(opts.rawBody ? { preParsing: rawBodyHook(opts.rawBody.verify, opts.bodyLimit ?? app.initialConfig.bodyLimit ?? 1_048_576) } : {}),
         config: typeof n === 'number' ? { bvrRoute: n } : { bvrAddendum: n },
         handler: opts.handler as (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>,
       });
       done.add(n);
     },
+  };
+}
+
+/** Buffers the body (bounded), lets `verify` refuse it, and passes an identical stream on to the parser. */
+function rawBodyHook(verify: (raw: Buffer, req: FastifyRequest) => void, limit: number) {
+  return async (req: FastifyRequest, _reply: FastifyReply, payload: NodeJS.ReadableStream): Promise<NodeJS.ReadableStream> => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const c of payload as AsyncIterable<Buffer | string>) {
+      const b = typeof c === 'string' ? Buffer.from(c) : c;
+      size += b.length;
+      if (size > limit) throw new ApiError('PAYLOAD_TOO_LARGE');
+      chunks.push(b);
+    }
+    const raw = Buffer.concat(chunks);
+    verify(raw, req);
+    req.rawBody = raw;
+    const copy = Readable.from([raw]) as Readable & { receivedEncodedLength?: number };
+    copy.receivedEncodedLength = raw.length;
+    return copy;
   };
 }
