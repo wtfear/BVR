@@ -2,7 +2,7 @@
 // unexpected → 500 INTERNAL_ERROR with no PostgreSQL text, malformed JSON → 400, wrong Content-Type → 415.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { z } from 'zod';
-import { ERROR_CATALOG, ERROR_CODES, ErrorEnvelopeSchema, type ErrorCode } from '@bvr/contracts';
+import { ERROR_CATALOG, ERROR_CODES, ErrorEnvelopeSchema, PhoneInSchema, type ErrorCode } from '@bvr/contracts';
 import { GatewayError, InvariantViolation } from '@bvr/fsm';
 import { ApiError } from '../src/plugins/errorHandler.js';
 import { testApp, type TestApp } from './support/app.js';
@@ -28,6 +28,7 @@ beforeAll(async () => {
   t.app.get('/t/pg-syntax', async () => { throw pgError('22P02', 'invalid input syntax for type uuid: "+919848022338"', ''); });
   t.app.get('/t/throw-string', async () => { throw 'boom +919848022338'; });
   t.app.post('/t/echo', async (req) => req.body);
+  t.app.get('/t/phone', async () => z.strictObject({ phone: PhoneInSchema, name: z.string() }).parse({ phone: '040-2345678', name: 'x' }));
   await t.app.ready();
 });
 afterAll(async () => { await t.app.close(); });
@@ -76,6 +77,13 @@ describe('error envelope (API §3, BD-60)', () => {
     expect(r.statusCode).toBe(400);
     expect(env(r.body)).toMatchObject({ code: 'VALIDATION_ERROR', details: { fields: ['phone', 'qty'] } });
     expect(r.body).not.toContain('98480');
+  });
+
+  it('a bad phone is 400 INVALID_PHONE_NUMBER, not VALIDATION_ERROR (PRD §4.2, API:L85)', async () => {
+    const r = await get('/t/phone');
+    expect(r.statusCode).toBe(400);
+    expect(env(r.body)).toMatchObject({ code: 'INVALID_PHONE_NUMBER', details: { fields: ['phone'] } });
+    expect(r.body).not.toContain('2345678');
   });
 
   it.each(['/t/pg-unique', '/t/pg-nul', '/t/pg-syntax', '/t/invariant', '/t/throw-string'])(

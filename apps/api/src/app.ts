@@ -1,17 +1,22 @@
 // The Fastify app factory (C2 §4.1 L196). Everything the app touches is injected, so tests build it over a
 // throwaway database with captured logs, and server.ts (2.16) builds it over the real pools.
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import { uuidv7 } from 'uuidv7';
 import type { DB, Kysely } from '@bvr/db';
 import type { ApiConfig } from './config.js';
 import { registerErrorHandling } from './plugins/errorHandler.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { createRegistry, type AuthenticateStaff } from './registry.js';
+import { clientIp } from './plugins/clientIp.js';
 
 export interface AppDeps {
   config: ApiConfig;
   db: Kysely<DB>;
   /** Flipped by the SIGTERM drain (C2:L474); readyz answers 503 from then on. */
   isShuttingDown?: () => boolean;
+  /** Verifies the staff credential (2.3: the ngr_staff_at JWT). Until then nobody is staff. */
+  authenticateStaff?: AuthenticateStaff;
   /** Tests capture log lines here; production writes to stdout. */
   logStream?: { write(line: string): void };
 }
@@ -40,7 +45,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       level: deps.config.LOG_LEVEL,
       redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
       serializers: {
-        req: (req: FastifyRequest) => ({ method: req.method, url: redactUrl(req.url), remoteAddress: req.ip }),
+        req: (req: FastifyRequest) => ({ method: req.method, url: redactUrl(req.url), remoteAddress: clientIp(req) }),
       },
       ...(deps.logStream ? { stream: deps.logStream } : {}),
     },
@@ -58,6 +63,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.addHook('onRequest', async (req, reply) => { void reply.header('x-request-id', req.id); });
   registerErrorHandling(app);
-  registerHealthRoutes(app, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
+  // Rate limits are per route, built by the registry from the manifest cells (global: false).
+  await app.register(rateLimit, { global: false });
+  app.decorateRequest('staff', null);
+  app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? (async () => null) }));
+  registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   return app;
 }

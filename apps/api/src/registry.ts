@@ -1,0 +1,154 @@
+// Manifest-driven route registry (G3, DX:L17-L20). `register(n, …)` takes method, path, roles, CSRF mode and rate
+// limits from contracts ROUTES[n] (= docs/ROUTE_MANIFEST.md §A), so a route cannot disagree with the manifest and
+// there is no blanket /api/admin/* hook (#52/#53 admit COUNTER). Per-route hook order:
+//   onRequest : CSRF (Origin, Content-Type; C2:L577) → IP + global tiers → staff guard → user tier
+//   preHandler: phone tier (needs the parsed body)
+// Everything in onRequest runs before the body is parsed: a cross-site, unauthenticated or rate-limited request
+// never costs a parse.
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
+import { ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
+import { ApiError } from './plugins/errorHandler.js';
+import { clientIp } from './plugins/clientIp.js';
+
+export type AccessMode = 'PUBLIC' | 'STAFF' | 'STAFF_OPTIONAL';
+export type CsrfMode = 'NONE' | 'JSON' | 'MULTIPART';
+export interface RateTier { scope: 'ip' | 'user' | 'phone' | 'global'; max: number; windowMs: number }
+export interface RatePolicy { tiers: RateTier[]; maxConnections?: number; loginLockout?: boolean }
+export interface RoutePolicy { def: RouteDef; access: AccessMode; csrf: CsrfMode; rate: RatePolicy }
+
+export interface StaffPrincipal { id: string; role: StaffRole; tokenVersion: number }
+export type AuthenticateStaff = (req: FastifyRequest) => Promise<StaffPrincipal | null>;
+
+declare module 'fastify' {
+  interface FastifyRequest { staff: StaffPrincipal | null }
+  interface FastifyInstance { bvrRoutes: Registry }
+  interface FastifyContextConfig { bvrRoute?: number }
+}
+
+const WINDOW_MS = { m: 60_000, h: 3_600_000 } as const;
+const SCOPE = { IP: 'ip', user: 'user', ph: 'phone' } as const;
+
+/** Parses one manifest rate-limit cell. An unknown shape throws, so a manifest edit cannot silently drop a limit. */
+export function parseRateLimit(cell: string): RatePolicy {
+  const c = cell.trim();
+  if (c === 'Bypass WAF') return { tiers: [] }; // webhooks: the signature check comes first (#80-#82)
+  const conns = /^`(\d+)` conns$/.exec(c);
+  if (conns) return { tiers: [], maxConnections: Number(conns[1]) };
+  let rest = c;
+  let loginLockout = false;
+  const lock = ' + `5` fails→`5m` lock (`RT-09`)';
+  if (rest.endsWith(lock)) { rest = rest.slice(0, -lock.length); loginLockout = true; }
+  const m = /^`(.+)`$/.exec(rest);
+  if (!m) throw new Error(`unknown rate-limit cell: ${cell}`);
+  const tiers = m[1]!.split(',').map((part) => {
+    const t = /^(\d+)\/([mh])(?:\/(IP|user|ph)| (glob))$/.exec(part.trim());
+    if (!t) throw new Error(`unknown rate-limit tier "${part}" in: ${cell}`);
+    const scope: RateTier['scope'] = t[4] ? 'global' : SCOPE[t[3] as keyof typeof SCOPE];
+    return { scope, max: Number(t[1]), windowMs: WINDOW_MS[t[2] as 'm' | 'h'] };
+  });
+  return loginLockout ? { tiers, loginLockout } : { tiers };
+}
+
+const WEBHOOKS = new Set([80, 81, 82]);
+
+export function routePolicy(n: number): RoutePolicy {
+  const def = ROUTES.find((r) => r.n === n);
+  if (!def) throw new Error(`unknown route #${n}`);
+  // "<customer credential> | Staff JWT" (#12, #16): staff is one of two ways in, so its absence is not a 401.
+  const access: AccessMode = def.roles.length === 0 ? 'PUBLIC' : /\|\s*Staff JWT/.test(def.auth) ? 'STAFF_OPTIONAL' : 'STAFF';
+  const csrf: CsrfMode = def.method === 'GET' || WEBHOOKS.has(n) ? 'NONE' : n === 63 ? 'MULTIPART' : 'JSON';
+  return { def, access, csrf, rate: parseRateLimit(def.rateLimit) };
+}
+
+export interface RegisterOptions {
+  handler: RouteHandlerMethod;
+  /** Body field holding the phone, required for a route with a per-phone tier (#9, #15). */
+  phoneField?: string;
+  /** Route-specific JSON body limit in bytes (e.g. #64 bulk import). */
+  bodyLimit?: number;
+}
+export interface Registry {
+  register(n: number, opts: RegisterOptions): void;
+  registered(): number[];
+}
+
+interface Limiter { (req: FastifyRequest): Promise<{ isExceeded: boolean; ttlInSeconds: number }> }
+
+const mediaType = (ct: string | undefined) => (ct ?? '').split(';')[0]!.trim().toLowerCase();
+
+export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; authenticateStaff: AuthenticateStaff }): Registry {
+  const origin = new URL(deps.appOrigin).origin;
+  const done = new Set<number>();
+  // The tier key for the request being checked: @fastify/rate-limit derives keys from the request only.
+  const tierKey = new WeakMap<FastifyRequest, string>();
+
+  const limiter = (tier: RateTier): Limiter =>
+    app.createRateLimit({ max: tier.max, timeWindow: tier.windowMs, keyGenerator: (req) => tierKey.get(req) ?? 'none' }) as unknown as Limiter;
+
+  async function check(req: FastifyRequest, lim: Limiter, key: string): Promise<void> {
+    tierKey.set(req, key);
+    const r = await lim(req);
+    if (r.isExceeded) throw new ApiError('RATE_LIMITED', { retryAfterS: Math.max(1, r.ttlInSeconds) });
+  }
+
+  return {
+    registered: () => [...done].sort((a, b) => a - b),
+    register(n, opts) {
+      if (!ROUTES.some((r) => r.n === n)) throw new Error(`unknown route #${n}`);
+      if (done.has(n)) throw new Error(`route #${n} already registered`);
+      const p = routePolicy(n);
+      const tiers = p.rate.tiers;
+      if (tiers.some((t) => t.scope === 'phone') && !opts.phoneField) throw new Error(`route #${n} has a per-phone limit: pass phoneField`);
+
+      // IP before global before phone: a request refused by one tier does not spend a later tier's quota.
+      const ipTiers = tiers.filter((t) => t.scope === 'ip').map(limiter);
+      const globalTiers = tiers.filter((t) => t.scope === 'global').map(limiter);
+      const userTiers = tiers.filter((t) => t.scope === 'user').map(limiter);
+      const phoneTiers = tiers.filter((t) => t.scope === 'phone').map(limiter);
+
+      const onRequest = [
+        async (req: FastifyRequest) => {
+          req.staff = null;
+          if (p.csrf === 'NONE') return;
+          if (req.headers.origin !== origin) throw new ApiError('CSRF_ORIGIN_MISMATCH');
+          const want = p.csrf === 'JSON' ? 'application/json' : 'multipart/form-data';
+          if (mediaType(req.headers['content-type']) !== want) throw new ApiError('UNSUPPORTED_CONTENT_TYPE');
+        },
+        async (req: FastifyRequest) => {
+          const ip = clientIp(req);
+          for (const l of ipTiers) await check(req, l, `#${n}:ip:${ip}`);
+          for (const l of globalTiers) await check(req, l, `#${n}:global`);
+        },
+        async (req: FastifyRequest) => {
+          if (p.access === 'PUBLIC') return;
+          const who = await deps.authenticateStaff(req);
+          const allowed = who !== null && p.def.roles.includes(who.role);
+          if (p.access === 'STAFF_OPTIONAL') { req.staff = allowed ? who : null; return; }
+          if (who === null) throw new ApiError('UNAUTHENTICATED');
+          if (!allowed) throw new ApiError('FORBIDDEN_ROLE');
+          req.staff = who;
+          for (const l of userTiers) await check(req, l, `#${n}:user:${who.id}`);
+        },
+      ];
+      const preHandler = phoneTiers.length === 0 ? [] : [
+        async (req: FastifyRequest) => {
+          const raw = (req.body as Record<string, unknown> | null | undefined)?.[opts.phoneField!];
+          const e164 = typeof raw === 'string' ? normalizeIndianMobile(raw) : null;
+          if (e164 === null) return; // not a phone: the route's schema refuses it (400), nothing to count
+          for (const l of phoneTiers) await check(req, l, `#${n}:phone:${e164}`);
+        },
+      ];
+
+      app.route({
+        method: p.def.method,
+        url: p.def.path,
+        onRequest,
+        preHandler,
+        ...(opts.bodyLimit ? { bodyLimit: opts.bodyLimit } : {}),
+        config: { bvrRoute: n },
+        handler: opts.handler as (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>,
+      });
+      done.add(n);
+    },
+  };
+}

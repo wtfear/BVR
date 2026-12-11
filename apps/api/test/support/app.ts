@@ -61,3 +61,18 @@ export async function testApp(deps: Partial<AppDeps> = {}): Promise<TestApp> {
   });
   return { app, logs, json: () => logs.map((l) => JSON.parse(l) as Record<string, unknown>) };
 }
+
+/**
+ * Test-only staff authenticator: `x-test-staff: <ROLE>:<id>`. It exists only in tests (injected through
+ * AppDeps); the real one (2.3) verifies the ngr_staff_at JWT.
+ */
+export const stubStaffAuth: NonNullable<AppDeps['authenticateStaff']> = async (req) => {
+  const h = req.headers['x-test-staff'];
+  if (typeof h !== 'string') return null;
+  const [role, id] = h.split(':');
+  return { id: id ?? 'u', role: role as 'COUNTER' | 'KOT' | 'DELIVERY_BOY' | 'ADMIN', tokenVersion: 1 };
+};
+
+export const ORIGIN = 'http://localhost:5173';
+/** Headers a same-origin JSON client sends on a state-changing request (C2:L577). */
+export const jsonHeaders = { origin: ORIGIN, 'content-type': 'application/json' } as const;

@@ -3,7 +3,7 @@
 // 2026-12-11), no stack, no driver text. The log keeps the error's kind (pg SQLSTATE, constraint, table), not its
 // message, since pg messages can quote the input (`invalid input syntax for type uuid: "<value>"`).
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
-import { ERROR_CATALOG, errorEnvelope, type ErrorCode, type ErrorEnvelope } from '@bvr/contracts';
+import { ERROR_CATALOG, PHONE_ISSUE, errorEnvelope, type ErrorCode, type ErrorEnvelope } from '@bvr/contracts';
 import { GatewayError } from '@bvr/fsm';
 
 /** A deliberate refusal from api code (routes, plugins). */
@@ -29,7 +29,7 @@ const FASTIFY_CODES: Record<string, ErrorCode> = {
   FST_ERR_NOT_FOUND: 'NOT_FOUND',
 };
 
-interface ZodLike { name: string; issues: Array<{ path: PropertyKey[] }> }
+interface ZodLike { name: string; issues: Array<{ path: PropertyKey[]; code?: string; params?: Record<string, unknown> }> }
 const isZodError = (e: unknown): e is ZodLike =>
   e instanceof Error && e.name === 'ZodError' && Array.isArray((e as Partial<ZodLike>).issues);
 
@@ -48,7 +48,9 @@ export function mapError(err: unknown, requestId: string): Mapped {
   }
   if (isZodError(err)) {
     const fields = [...new Set(err.issues.map((i) => i.path.map(String).join('.') || '(body)'))];
-    return build('VALIDATION_ERROR', { fields });
+    // PRD §4.2: a bad phone is its own code (API:L85), so the UI can focus the phone input.
+    const code = err.issues.some((i) => i.code === 'custom' && i.params?.bvr === PHONE_ISSUE) ? 'INVALID_PHONE_NUMBER' : 'VALIDATION_ERROR';
+    return build(code, { fields });
   }
   const code = (err as Partial<FastifyError> | null)?.code;
   if (typeof code === 'string' && code.startsWith('FST_ERR_') && FASTIFY_CODES[code]) return build(FASTIFY_CODES[code]);

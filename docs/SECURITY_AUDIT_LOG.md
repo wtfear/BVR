@@ -258,3 +258,15 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Config | **PASS** | Production refuses mock adapters, Cloudflare Turnstile test secrets, `dev_*` placeholders, a plain-http origin and debug/trace logging; malformed secrets and equal current/previous keys are refused; a config error names variables, never values (`config.test.ts`; M5 caught). |
 | Readiness | **PASS** | readyz 503 from the start of the drain without touching the DB, and 503 with no driver/host text when the DB is unreachable; 200 against live PG16 (`health.test.ts`, `health.pg16.test.ts`). |
 | NOTE (2.2) | OPEN | Rate limits, CSRF `Origin` check, role guards and the manifest-driven registry are 2.2; health routes move into the registry then. |
+
+### 2026-12-11 — Slice 2.2 route registry: role guards, CSRF, rate limits, client IP, input rules — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| RBAC (G3) | **PASS** | All 86 manifest routes registered with trivial handlers: every staff route is 401 with no staff, 403 `FORBIDDEN_ROLE` for each unlisted role, through for each listed role; #52/#53 admit COUNTER; #12/#16 ignore an unlisted role; public routes never attach a principal (`guards.test.ts`; mutants M1, M5 caught). |
+| CSRF (C2:L577) | **PASS** | Missing, `null`, cross-site, look-alike host, other port/scheme and trailing-slash origins → 403; wrong media type → 415; both refused before the body is parsed; #63 needs multipart; GETs and webhooks exempt (`csrf.test.ts`; M2, M9 caught). |
+| Rate limits | **PASS** | Every cell parses; 121st/min → 429 + Retry-After; window resets; #9 three tiers (phone spellings share a bucket, 6th/IP, 81st global); a request refused by its IP tier does not spend the victim phone's quota; user tier per staff id (`ratelimit.test.ts`; M4, M6, M8 caught). |
+| Client IP spoofing | **PASS** | `X-Real-IP` from a non-private peer is ignored (rotating spoofed IPs cannot pass the limit); malformed values fall back to the peer (M3 caught). |
+| Input | **PASS** | NUL, ESC, BEL, DEL, C1 (U+009B, U+0085), lone surrogates and over-length text refused; Telugu and emoji kept; phones per PRD §4.2 → `INVALID_PHONE_NUMBER` without echoing the value (`input.test.ts`, `errors.test.ts`; M7 caught). |
+| NOTE (Slice 4) | OPEN | N-31: C2's Caddyfile copies the raw `CF-Connecting-IP` header into `X-Real-IP`; origin firewalling + Caddy's trusted client IP needed at deploy. |
+| NOTE (2.3) | OPEN | `authenticateStaff` is null-only until the JWT verifier lands; RT-09 lockout and the forced first PIN change are 2.3. |
