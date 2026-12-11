@@ -12,6 +12,7 @@ import { createRegistry, type AuthenticateStaff } from './registry.js';
 import { clientIp } from './plugins/clientIp.js';
 import { createStaffAuth } from './plugins/auth.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerDeviceRoutes } from './routes/devices.js';
 import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
 import { buildPorts } from './ports.js';
@@ -93,11 +94,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(cookie); // parses Cookie in onRequest, before the registry's per-route hooks
   app.decorateRequest('staff', null);
   app.decorateRequest('idempotencyKey', null);
-  const staffAuth = createStaffAuth({ db: deps.db, config: deps.config, now: deps.now ?? Date.now, ...(deps.authDelay ? { delay: deps.authDelay } : {}) });
+  app.decorate('adapters', deps.adapters ?? buildAdapters(deps.config));
+  const staffAuth = createStaffAuth({
+    db: deps.db, config: deps.config, now: deps.now ?? Date.now, whatsapp: app.adapters.whatsapp, ...(deps.authDelay ? { delay: deps.authDelay } : {}),
+  });
   app.decorate('staffAuth', staffAuth);
   app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? staffAuth.authenticate }));
   registerAuthRoutes(app.bvrRoutes, staffAuth);
-  app.decorate('adapters', deps.adapters ?? buildAdapters(deps.config));
+  registerDeviceRoutes(app.bvrRoutes, { db: deps.db, auth: staffAuth, now: deps.now ?? Date.now });
   const cache = new CacheStore();
   app.decorate('cache', cache);
   app.decorate('commandDeps', {

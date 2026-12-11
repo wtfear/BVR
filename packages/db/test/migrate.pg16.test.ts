@@ -11,7 +11,7 @@ import { inTx } from '../src/tx.js';
 import { createTestDb, adminQuery, type TestDb } from './support/pg16.js';
 
 let db: TestDb;
-const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings', '0006_bvr_integrity_hardening', '0007_bvr_fk_indexes_and_stats_checks']; // gitleaks:allow (migration file names, not a key)
+const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings', '0006_bvr_integrity_hardening', '0007_bvr_fk_indexes_and_stats_checks', '0008_bvr_staff_auth_v2']; // gitleaks:allow (migration file names, not a key)
 beforeEach(async () => {
   db = await createTestDb();
 });
@@ -34,7 +34,7 @@ describe('migrate() on PG16', () => {
     const r = await migrate({ connectionString: db.url('app_migrator') });
     expect(r.applied).toEqual(ALL_VERSIONS);
     expect(await ledger()).toEqual(r.applied);
-    expect(await tableCount()).toBe(30);
+    expect(await tableCount()).toBe(32); // 0008 adds staff_auth_challenges, staff_recovery_codes (BD-64)
     const own = await adminQuery<{ o: string }>(db, "SELECT DISTINCT tableowner AS o FROM pg_tables WHERE schemaname IN ('public','bvr_meta')");
     expect(own.rows.map((x) => x.o)).toEqual(['app_migrator']);
     const priv = await adminQuery<{ b: boolean; r: boolean }>(db, "SELECT has_table_privilege('app_backup','bvr_meta.schema_migrations','SELECT') AS b, has_schema_privilege('app_runtime','bvr_meta','USAGE') AS r");

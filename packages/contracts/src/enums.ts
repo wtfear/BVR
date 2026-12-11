@@ -1,9 +1,12 @@
 // Enums (Slice 1.7). Zod-free: `as const` tuples + union types, safe for the customer bundle (BD-33).
-// DB_ENUM_COLUMNS mirrors every enum-style CHECK in migrations 0001-0006 one-to-one; the pg16 parity test
+// DB_ENUM_COLUMNS mirrors every enum-style CHECK in migrations 0001-0008 one-to-one; the pg16 parity test
 // (packages/db/test/enum-parity.pg16.test.ts) fails on any drift.
 
 export const STAFF_ROLES = ['COUNTER', 'KOT', 'DELIVERY_BOY', 'ADMIN'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
+/** staff_auth_challenges.kind (0008, BD-64). */
+export const STAFF_CHALLENGE_KINDS = ['ADMIN_OTP', 'ADMIN_STEP_UP', 'DEVICE_PAIRING'] as const;
+export type StaffChallengeKind = (typeof STAFF_CHALLENGE_KINDS)[number];
 
 export const ORDER_STATUSES = ['ORDER_PLACED', 'EXCEPTION_REVIEW', 'KOT_SENT', 'KOT_REJECT_REQUESTED', 'KOT_ACCEPTED', 'KOT_PREPARING',
   'KOT_PACKED', 'DISPATCHED', 'DELIVERED', 'COUNTER_REJECTED', 'CANCELLED_BY_COUNTER', 'DELIVERY_FAILED'] as const;
@@ -71,7 +74,7 @@ export type FailureFaultClass = (typeof FAILURE_FAULT_CLASSES)[number];
 export const PUBLIC_STAGES = ['ORDER_RECEIVED', 'PREPARING', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'FAILED'] as const;
 export type PublicStage = (typeof PUBLIC_STAGES)[number];
 
-/** table.column → allowed values, exactly as the enum-style CHECKs in migrations 0001-0006. */
+/** table.column → allowed values, exactly as the enum-style CHECKs in migrations 0001-0008. */
 export const DB_ENUM_COLUMNS = {
   'cash_handover_ledger.status': CASH_HANDOVER_STATUSES,
   'checkout_sessions.status': CHECKOUT_SESSION_STATUSES,
@@ -96,6 +99,7 @@ export const DB_ENUM_COLUMNS = {
   'print_jobs.status': PRINT_JOB_STATUSES,
   'refund_ledger.refund_speed': REFUND_SPEEDS,
   'refund_ledger.status': REFUND_STATUSES,
+  'staff_auth_challenges.kind': STAFF_CHALLENGE_KINDS,
   'staff_users.role': STAFF_ROLES,
   'store_manual_overrides.mode': OVERRIDE_MODES,
   'webhook_events.provider': WEBHOOK_PROVIDERS,

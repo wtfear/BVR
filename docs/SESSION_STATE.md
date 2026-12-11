@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **2 — IN PROGRESS** (plan `docs/plans/SLICE_2_PLAN.md` owner-approved 2026-12-11: A1–A5, D1–D6 → BD-30 amendment, BD-54…BD-65, N-30, N-31). Done: 2.0–2.3. **P1 passed 2026-12-11** (owner accepted OPEN items 1–5). Done: 2.4 (BD-63). Staff auth v2 locked as BD-64 (owner-approved, all 8 items). Done: 2.5 adapters (BD-65). **Next: 2.3b** auth v2 (0008, BD-64), then 2.6, mock + real (`adapters/{cashfree,turnstile,whatsapp}.ts`; undici `MockAgent` tests, 5 s timeouts → `unknown`). Next pause: P2 after 2.7. **Slice 1 CLOSED 2026-12-11** (1.1–1.13, BD-38…BD-53).
+- **Active slice:** **2 — IN PROGRESS** (plan `docs/plans/SLICE_2_PLAN.md` owner-approved 2026-12-11: A1–A5, D1–D6 → BD-30 amendment, BD-54…BD-65, N-30, N-31). Done: 2.0–2.3. **P1 passed 2026-12-11** (owner accepted OPEN items 1–5). Done: 2.4 (BD-63). Staff auth v2 locked as BD-64 (owner-approved, all 8 items). Done: 2.5 adapters (BD-65), 2.3b staff auth v2 (BD-64, BD-66, migration 0008, BD-08.4). **Next: 2.6.** Next pause: P2 after 2.7. **Slice 1 CLOSED 2026-12-11** (1.1–1.13, BD-38…BD-53).
 - **Branch:** `main`, pushed to `origin/main` (`wtfear/BVR`). The owner chose a solo direct-to-main workflow on 2026-12-11 (CLAUDE.md §10): fast-forward pushes only, never force, each push needs `verify:slice1` (pre-push hook) and GitHub CI green. `feat/slice-1-domain` is merged and no longer used.
-- **Last verified commit:** Slice 2.5 on top of `1292eb3` — `pnpm verify:slice1` result recorded in the 2.4 commit body. Not pushed: `origin/main` is at `fa0aa4f` (push needs owner approval, BD-10).
+- **Last verified commit:** Slice 2.3b on top of `148ebee` — `pnpm verify:slice1` result recorded in the 2.3b commit body. Not pushed: `origin/main` is at `fa0aa4f` (push needs owner approval, BD-10).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Slice 2 progress
@@ -16,7 +16,8 @@
 | 2.3 | `1700709` | Staff auth #21–#25: Argon2id behind `Semaphore(2)`, per-phone lockout, uniform-time rejects, HS256 JWT with key rotation and token_version kill, rotating SHA-256-stored refresh tokens with 10 s grace and family revoke, forced first PIN change, cookie attributes per C2:L576 (BD-62; RT-08/RT-09 API part); 12 mutants caught. **P1 pause follows.** |
 | 2.4 | `78b31a6` | Command bridge: `executeCommandInTx` (fsm) so a Class A key and its command share one transaction; Idempotency-Key gate (UUIDv4); hash over route + actor + path params + body; ExecResult → HTTP; session cookies minted in-txn with refs only stored; Class B wrapper (no txn across the call, disconnect-safe); 32 MiB CacheStore; never-throwing job port (BD-63); 9 mutants caught. P1 accepted by the owner before this. |
 | docs | `1292eb3` | BD-64 staff auth v2 locked (single-device Admin/rider, Admin WhatsApp OTP + recovery codes, device-paired Counter/KOT, migration 0008 approved); SLICE_2_PLAN gains 2.3b after 2.5; ROUTE_MANIFEST §B A-13…A-22 pending until 2.3b. |
-| 2.5 | (this commit) | Cashfree / WhatsApp / Turnstile adapters, real + mock, selected by config and injectable (BD-65): undici 5 s, ambiguous = unknown, exact rupee literals, UPI-only + ₹5000 cap, UUID refund idempotency key, copy-code auth template, Turnstile fails closed; 15 mutants caught. |
+| 2.5 | `148ebee` | Cashfree / WhatsApp / Turnstile adapters, real + mock, selected by config and injectable (BD-65): undici 5 s, ambiguous = unknown, exact rupee literals, UPI-only + ₹5000 cap, UUID refund idempotency key, copy-code auth template, Turnstile fails closed; 15 mutants caught. |
+| 2.3b | (this commit) | Staff auth v2 (BD-64, BD-66): migration 0008 (`staff_auth_challenges`, `staff_recovery_codes`, `family_started_at`), single device per account with `SESSION_REPLACED`, role lifetimes, Admin WhatsApp OTP + resend + recovery codes + `pnpm admin:reset-2fa`, device accounts paired by one-time code (A-13…A-22 registered as BD-08.4), revoke signal for the 2.12 SSE hub; 24 mutants: 23 caught, 1 equivalent (M18: the in-transaction `used_at` CAS still refuses a reused recovery code). |
 
 ## Completed milestones (Slice 0)
 | # | Commit | Milestone |

@@ -372,10 +372,32 @@ export interface RiderShiftSettlements {
   settled_at: Generated<Timestamp>;
 }
 
+export interface StaffAuthChallenges {
+  attempts: Generated<number>;
+  code_hmac: string;
+  consumed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: string;
+  kind: string;
+  last_sent_at: Timestamp | null;
+  sends: Generated<number>;
+  staff_user_id: string;
+}
+
+export interface StaffRecoveryCodes {
+  code_hash: string;
+  created_at: Generated<Timestamp>;
+  id: string;
+  staff_user_id: string;
+  used_at: Timestamp | null;
+}
+
 export interface StaffRefreshTokens {
   created_at: Generated<Timestamp>;
   device_label: string | null;
   expires_at: Timestamp;
+  family_started_at: Timestamp | null;
   id: string;
   replaced_by_id: string | null;
   revoked_at: Timestamp | null;
@@ -465,6 +487,8 @@ export interface DB {
   print_jobs: PrintJobs;
   refund_ledger: RefundLedger;
   rider_shift_settlements: RiderShiftSettlements;
+  staff_auth_challenges: StaffAuthChallenges;
+  staff_recovery_codes: StaffRecoveryCodes;
   staff_refresh_tokens: StaffRefreshTokens;
   staff_users: StaffUsers;
   store_date_overrides: StoreDateOverrides;

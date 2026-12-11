@@ -33,6 +33,7 @@
     "db:codegen:check": "tsc -b packages/db && node packages/db/scripts/codegen.mjs --check",
     "db:migrate": "tsc -b packages/db && node --env-file-if-exists=packages/db/.env packages/db/dist/cli/migrate.js",
     "db:seed": "tsc -b packages/db && node --env-file-if-exists=packages/db/.env packages/db/dist/cli/seed.js",
+    "admin:reset-2fa": "tsc -b apps/api && node --env-file-if-exists=apps/api/.env apps/api/dist/cli/resetAdmin2fa.js",
     "dev": "node tools/not-yet.mjs dev \"Slice 3.9\""
   },
   "devDependencies": {

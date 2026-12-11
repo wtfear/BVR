@@ -123,12 +123,27 @@ export interface AddendumRouteDef {
   readonly path: string;
   readonly decision: string;
   readonly auth: string;
+  /** Staff roles allowed (G3); [] = no staff session needed (customer cookie, challenge or pairing code). */
+  readonly roles: readonly StaffRole[];
+  readonly idempotency: Idempotency;
+  /** Same tier grammar as the manifest cells, without the backticks. */
   readonly rateLimit: string;
 }
 export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
-  { id: 'A-10', method: 'GET', path: '/api/customer/me', decision: 'BD-08.1', auth: 'ngr_cust_sess', rateLimit: '60/m/IP' },
-  { id: 'A-11', method: 'GET', path: '/api/customer/orders', decision: 'BD-08.2', auth: 'ngr_cust_sess', rateLimit: '60/m/IP' },
-  { id: 'A-12', method: 'POST', path: '/api/customer/logout', decision: 'BD-08.3', auth: 'ngr_cust_sess (optional; idempotent 204)', rateLimit: '20/m/IP' },
+  { id: 'A-10', method: 'GET', path: '/api/customer/me', decision: 'BD-08.1', auth: 'ngr_cust_sess', roles: [], idempotency: 'NONE', rateLimit: '60/m/IP' },
+  { id: 'A-11', method: 'GET', path: '/api/customer/orders', decision: 'BD-08.2', auth: 'ngr_cust_sess', roles: [], idempotency: 'NONE', rateLimit: '60/m/IP' },
+  { id: 'A-12', method: 'POST', path: '/api/customer/logout', decision: 'BD-08.3', auth: 'ngr_cust_sess (optional; idempotent 204)', roles: [], idempotency: 'NONE', rateLimit: '20/m/IP' },
+  // Staff auth v2 (BD-64(6), BD-08.4)
+  { id: 'A-13', method: 'POST', path: '/api/auth/staff/login/verify', decision: 'BD-08.4', auth: 'Public (challenge)', roles: [], idempotency: 'NONE', rateLimit: '10/m/IP' },
+  { id: 'A-14', method: 'POST', path: '/api/auth/staff/login/resend', decision: 'BD-08.4', auth: 'Public (challenge)', roles: [], idempotency: 'NONE', rateLimit: '10/m/IP' },
+  { id: 'A-15', method: 'POST', path: '/api/auth/device/pair', decision: 'BD-08.4', auth: 'Public (pairing code)', roles: [], idempotency: 'NONE', rateLimit: '10/m/IP' },
+  { id: 'A-16', method: 'GET', path: '/api/admin/devices', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
+  { id: 'A-17', method: 'POST', path: '/api/admin/devices', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
+  { id: 'A-18', method: 'PATCH', path: '/api/admin/devices/:id', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
+  { id: 'A-19', method: 'POST', path: '/api/admin/devices/:id/pairing-code', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '10/h/user' },
+  { id: 'A-20', method: 'POST', path: '/api/admin/devices/:id/revoke', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
+  { id: 'A-21', method: 'POST', path: '/api/admin/security/recovery-codes', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '10/h/user' },
+  { id: 'A-22', method: 'POST', path: '/api/admin/security/recovery-codes/confirm', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

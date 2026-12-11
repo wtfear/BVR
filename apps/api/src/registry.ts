@@ -1,12 +1,13 @@
 // Manifest-driven route registry (G3, DX:L17-L20). `register(n, …)` takes method, path, roles, CSRF mode and rate
-// limits from contracts ROUTES[n] (= docs/ROUTE_MANIFEST.md §A), so a route cannot disagree with the manifest and
+// limits from contracts ROUTES[n] (= docs/ROUTE_MANIFEST.md §A) or, for an id like 'A-13', from ADDENDUM_ROUTES
+// (§B rows DEFINED by a BD-08.x entry), so a route cannot disagree with the manifest and
 // there is no blanket /api/admin/* hook (#52/#53 admit COUNTER). Per-route hook order:
 //   onRequest : CSRF (Origin, Content-Type; C2:L577) → IP + global tiers → staff guard → user tier
 //   preHandler: phone tier (needs the parsed body)
 // Everything in onRequest runs before the body is parsed: a cross-site, unauthenticated or rate-limited request
 // never costs a parse.
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
-import { PIN_CHANGE_ALLOWED_ROUTES, ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
+import { ADDENDUM_ROUTES, PIN_CHANGE_ALLOWED_ROUTES, ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
 import { ApiError } from './plugins/errorHandler.js';
 import { clientIp } from './plugins/clientIp.js';
 
@@ -14,7 +15,11 @@ export type AccessMode = 'PUBLIC' | 'STAFF' | 'STAFF_OPTIONAL';
 export type CsrfMode = 'NONE' | 'JSON' | 'MULTIPART';
 export interface RateTier { scope: 'ip' | 'user' | 'phone' | 'global'; max: number; windowMs: number }
 export interface RatePolicy { tiers: RateTier[]; maxConnections?: number; loginLockout?: boolean }
-export interface RoutePolicy { def: RouteDef; access: AccessMode; csrf: CsrfMode; rate: RatePolicy }
+/** What the registry needs from a manifest row (§A) or an addendum row (§B). */
+export type PolicyDef = Pick<RouteDef, 'method' | 'path' | 'auth' | 'roles' | 'idempotency'>;
+export interface RoutePolicy { def: PolicyDef; access: AccessMode; csrf: CsrfMode; rate: RatePolicy }
+/** A manifest number (§A) or an addendum id such as 'A-13' (§B). */
+export type RouteId = number | string;
 
 export interface StaffPrincipal {
   id: string;
@@ -34,7 +39,7 @@ declare module 'fastify' {
     idempotencyKey: string | null;
   }
   interface FastifyInstance { bvrRoutes: Registry }
-  interface FastifyContextConfig { bvrRoute?: number }
+  interface FastifyContextConfig { bvrRoute?: number; bvrAddendum?: string }
 }
 
 const WINDOW_MS = { m: 60_000, h: 3_600_000 } as const;
@@ -65,7 +70,13 @@ const WEBHOOKS = new Set([80, 81, 82]);
 /** API:L43: a UUIDv4. */
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function routePolicy(n: number): RoutePolicy {
+export function routePolicy(n: RouteId): RoutePolicy {
+  if (typeof n === 'string') {
+    const a = ADDENDUM_ROUTES.find((r) => r.id === n);
+    if (!a) throw new Error(`unknown route ${n}`);
+    const def: PolicyDef = { method: a.method, path: a.path, auth: a.auth, roles: a.roles, idempotency: a.idempotency };
+    return { def, access: a.roles.length === 0 ? 'PUBLIC' : 'STAFF', csrf: a.method === 'GET' ? 'NONE' : 'JSON', rate: parseRateLimit(`\`${a.rateLimit}\``) };
+  }
   const def = ROUTES.find((r) => r.n === n);
   if (!def) throw new Error(`unknown route #${n}`);
   // "<customer credential> | Staff JWT" (#12, #16): staff is one of two ways in, so its absence is not a 401.
@@ -82,8 +93,11 @@ export interface RegisterOptions {
   bodyLimit?: number;
 }
 export interface Registry {
-  register(n: number, opts: RegisterOptions): void;
+  register(n: RouteId, opts: RegisterOptions): void;
+  /** Manifest numbers registered so far. */
   registered(): number[];
+  /** Addendum ids registered so far. */
+  registeredAddendum(): string[];
 }
 
 interface Limiter { (req: FastifyRequest): Promise<{ isExceeded: boolean; ttlInSeconds: number }> }
@@ -92,7 +106,7 @@ const mediaType = (ct: string | undefined) => (ct ?? '').split(';')[0]!.trim().t
 
 export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; authenticateStaff: AuthenticateStaff }): Registry {
   const origin = new URL(deps.appOrigin).origin;
-  const done = new Set<number>();
+  const done = new Set<RouteId>();
   // The tier key for the request being checked: @fastify/rate-limit derives keys from the request only.
   const tierKey = new WeakMap<FastifyRequest, string>();
 
@@ -106,11 +120,11 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
   }
 
   return {
-    registered: () => [...done].sort((a, b) => a - b),
+    registered: () => [...done].filter((x): x is number => typeof x === 'number').sort((a, b) => a - b),
+    registeredAddendum: () => [...done].filter((x): x is string => typeof x === 'string').sort((a, b) => Number(a.slice(2)) - Number(b.slice(2))),
     register(n, opts) {
-      if (!ROUTES.some((r) => r.n === n)) throw new Error(`unknown route #${n}`);
+      const p = routePolicy(n); // throws on an unknown number or id
       if (done.has(n)) throw new Error(`route #${n} already registered`);
-      const p = routePolicy(n);
       const tiers = p.rate.tiers;
       if (tiers.some((t) => t.scope === 'phone') && !opts.phoneField) throw new Error(`route #${n} has a per-phone limit: pass phoneField`);
 
@@ -141,7 +155,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
           if (p.access === 'STAFF_OPTIONAL') { req.staff = allowed && !who.mustChangePin ? who : null; return; }
           if (who === null) throw new ApiError('UNAUTHENTICATED');
           if (!allowed) throw new ApiError('FORBIDDEN_ROLE');
-          if (who.mustChangePin && !PIN_CHANGE_ALLOWED_ROUTES.includes(n)) throw new ApiError('FORBIDDEN_ROLE', { details: { reason: 'PIN_CHANGE_REQUIRED' } });
+          if (who.mustChangePin && !(typeof n === 'number' && PIN_CHANGE_ALLOWED_ROUTES.includes(n))) throw new ApiError('FORBIDDEN_ROLE', { details: { reason: 'PIN_CHANGE_REQUIRED' } });
           req.staff = who;
           for (const l of userTiers) await check(req, l, `#${n}:user:${who.id}`);
         },
@@ -168,7 +182,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
         onRequest,
         preHandler,
         ...(opts.bodyLimit ? { bodyLimit: opts.bodyLimit } : {}),
-        config: { bvrRoute: n },
+        config: typeof n === 'number' ? { bvrRoute: n } : { bvrAddendum: n },
         handler: opts.handler as (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>,
       });
       done.add(n);

@@ -1,7 +1,7 @@
 // The route registry derives method, path, access mode, CSRF mode and rate limits from contracts ROUTES
 // (= docs/ROUTE_MANIFEST.md §A), so a route can never disagree with the manifest (G3, DX:L17-L20).
 import { describe, it, expect } from 'vitest';
-import { ROUTES } from '@bvr/contracts';
+import { ADDENDUM_ROUTES, ROUTES } from '@bvr/contracts';
 import { parseRateLimit, routePolicy } from '../src/registry.js';
 import { testApp, stubStaffAuth } from './support/app.js';
 
@@ -77,6 +77,31 @@ describe('registry', () => {
   it('staff auth (#21-#25) and health (#85, #86) are registered through the manifest', async () => {
     const t = await testApp();
     expect(t.app.bvrRoutes.registered()).toEqual([21, 22, 23, 24, 25, 85, 86]);
+    await t.app.close();
+  });
+});
+
+describe('addendum routes (ROUTE_MANIFEST §B, DEFINED by BD-08.x)', () => {
+  it('policy comes from ADDENDUM_ROUTES: roles, CSRF by method, rate tiers in the manifest grammar', () => {
+    for (const r of ADDENDUM_ROUTES) {
+      const p = routePolicy(r.id);
+      expect(p.def.path, r.id).toBe(r.path);
+      expect(p.access, r.id).toBe(r.roles.length > 0 ? 'STAFF' : 'PUBLIC');
+      expect(p.csrf, r.id).toBe(r.method === 'GET' ? 'NONE' : 'JSON');
+    }
+    expect(routePolicy('A-19').rate).toEqual({ tiers: [{ scope: 'user', max: 10, windowMs: 3_600_000 }] });
+    expect(routePolicy('A-13').rate).toEqual({ tiers: [{ scope: 'ip', max: 10, windowMs: 60_000 }] });
+    expect(() => routePolicy('A-99')).toThrow(/unknown route/);
+    expect(() => routePolicy('A-1')).toThrow(/unknown route/); // PENDING rows are not routes
+  });
+
+  it('staff auth v2 (A-13…A-22, BD-64) is registered by the app; an addendum id cannot be registered twice', async () => {
+    const t = await testApp({ authenticateStaff: stubStaffAuth });
+    expect(t.app.bvrRoutes.registeredAddendum()).toEqual(['A-13', 'A-14', 'A-15', 'A-16', 'A-17', 'A-18', 'A-19', 'A-20', 'A-21', 'A-22']);
+    expect(() => t.app.bvrRoutes.register('A-16', { handler: async () => ({}) })).toThrow(/already registered/);
+    // G3 from the addendum: an ADMIN-only device route refuses COUNTER and an anonymous caller
+    expect((await t.app.inject({ method: 'GET', url: '/api/admin/devices' })).statusCode).toBe(401);
+    expect((await t.app.inject({ method: 'GET', url: '/api/admin/devices', headers: { 'x-test-staff': 'COUNTER:019b0000-0000-7000-8000-000000000001' } })).statusCode).toBe(403);
     await t.app.close();
   });
 });

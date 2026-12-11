@@ -311,3 +311,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Idempotent refunds | **PASS** | Deterministic UUID `x-idempotency-key` from refund_id; 409 = success (M2 caught). |
 | Turnstile | **PASS** | Fails closed; strict `success === true` on HTTP 200; oversized/empty tokens never leave the process (M12, M13 caught). |
 | Open | NOTE | Meta's error-body shape and 131042 were not verified against Meta's error reference; re-check before the 2.13 breaker. Real-vendor smoke tests (Cashfree sandbox, Meta test number) wait for credentials. |
+
+### 2026-12-11 — Slice 2.3b staff auth v2 (BD-64, BD-66, migration 0008) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Second factor for the Admin | **PASS** | A correct PIN yields only a challenge (no cookie); the session needs the WhatsApp OTP or a recovery code (`auth.pg16` "Admin WhatsApp OTP"; M6, M7 caught). OTP bound to its challenge (M25 caught), single use under a CAS (race test; M8 caught), 5 min, 5 tries (M9 caught). |
+| Brute force | **PASS** | PIN, OTP, recovery and step-up failures share the Admin's RT-09 count and a correct PIN does not clear it (M23 caught); pairing codes are 40-bit, single-use, 10 min, 5 wrong per IP → 5 min lock (M13 caught). |
+| Single device / kick-out | **PASS** | Login, verify, pair, PIN change and revoke bump token_version and revoke every open refresh token in one transaction; racing logins leave exactly one session; the old device's refresh says SESSION_REPLACED (M2, M3 caught). |
+| Session lifetime | **PASS** | People: 7 d idle, 30 d absolute carried through rotation (M4, M5 caught); terminals: 30 d idle, renewed indefinitely by use. |
+| Secrets at rest | **PASS** | OTPs, pairing codes and recovery codes are stored only as HMACs under HKDF sub-keys of OTP_ENC_KEY; tests assert the plaintext appears in no row and in no log line. |
+| Terminals | **PASS** | COUNTER/KOT refused on #21 exactly like a wrong PIN (M1 caught), never forced to change a PIN (M17 caught), no PIN change (M24 caught); device DTOs never carry the placeholder phone or hash. |
+| Abuse of the WhatsApp channel | **PASS** | ≤ 3 sends per challenge, 30 s cooldown, ≤ 10 per 24 h counted under the staff row lock (M10, M11, M12 caught); a WhatsApp failure is 503 OTP_SEND_FAILED and a recovery code still works (M22 caught). |
+| Recovery codes | **PASS** | Shown once after an OTP step-up of its own kind (M20 caught); a set replaces the old one (M19 caught); each code works once (M18 equivalent: the in-transaction `used_at` CAS refuses a reuse even without the lookup filter). An expired challenge cannot be revived by a resend (M26 caught). `pnpm admin:reset-2fa` signs the Admin out and issues a new set. |
+| Grants | **PASS** | `migration-0008.pg16`: app_runtime S/I/U/D on the two tables (DELETE for the 2.15 purge), app_backup SELECT, PUBLIC nothing; FKs NO ACTION. |
+| Open | NOTE | The 2.12 SSE hub must subscribe to `staffAuth.onSessionsRevoked` and re-check every 60 s (BD-64(1)); the 2.15 purge removes challenges consumed or expired over 1 d. The 503 message text is Cashfree's ("Payment gateway…"): the Slice 3 client must show copy from `details.reason`. |

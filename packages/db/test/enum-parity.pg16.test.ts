@@ -20,7 +20,7 @@ describe('contracts enums ↔ DB CHECK constraints', () => {
         FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND k.contype = 'c' AND pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(\\w+ = ANY \\(ARRAY\\[' `)).rows;
     const live = Object.fromEntries(rows.map((r) => [r.col, [...r.def.matchAll(/'([^']+)'::text/g)].map((m) => m[1])]));
-    expect(Object.keys(live)).toHaveLength(26);
+    expect(Object.keys(live)).toHaveLength(27); // 26 + staff_auth_challenges.kind (0008, BD-64)
     expect(Object.fromEntries(Object.entries(DB_ENUM_COLUMNS).map(([k, v]) => [k, [...v]]))).toEqual(live);
   });
 });
