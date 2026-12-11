@@ -32,7 +32,8 @@ const OPTIONAL_CASCADES = new Set(['assignment.COD_SETTLED', 'payment.REQUEST_TE
 const COMMIT_REFUSAL = new Set(['checkout.VERIFY_COD_OTP']);
 /** Commands that may mark KOT jobs STALE_SKIPPED (E25): their KOT jobs are locked up front at rank 2b. */
 const KOT_LOCK_EVENTS = new Set(['order.COUNTER_CANCEL_OVERRIDE']);
-const ASSIGNMENT_PIN_PURPOSE = 'bvr:assignment_pin';
+/** Seal purpose of delivery_assignments.otp_ciphertext (RT-19b); the #14 route opens it. */
+export const ASSIGNMENT_PIN_PURPOSE = 'bvr:assignment_pin';
 /** SET effects that write only the transitioning row itself (applied before its CAS, see step()). */
 export const PRE_CAS_SET: ReadonlySet<string> = new Set([
   'checkout.cart_snapshot_json', 'checkout.zone_id',

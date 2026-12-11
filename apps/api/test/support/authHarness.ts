@@ -94,6 +94,14 @@ export class AuthHarness {
     return { at: cookie(r, 'ngr_staff_at')!.value, rt: cookie(r, 'ngr_staff_rt')!.value, user: (r.json() as { user: Record<string, unknown> }).user };
   }
   async session(phone: string, pin = DEV_PIN): Promise<Session> { return this.toSession(await this.login(phone, pin)); }
+  /** A COUNTER/KOT terminal (seeded row by its placeholder phone) paired by the Admin (BD-64 (4)). */
+  async deviceSession(phone: string): Promise<Session> {
+    const id = (await this.staffRow(phone)).id;
+    const a = await this.adminSession();
+    const r = await this.t.app.inject({ method: 'POST', url: `/api/admin/devices/${id}/pairing-code`, headers: { ...jsonHeaders, 'x-real-ip': this.ip() }, cookies: { ngr_staff_at: a.at }, payload: {} });
+    expect(r.statusCode, r.body).toBe(200);
+    return this.toSession(await this.pair((r.json() as { code: string }).code));
+  }
   /** Phone + PIN, then the WhatsApp OTP. */
   async adminSession(): Promise<Session> {
     const r = await this.login(ADMIN);

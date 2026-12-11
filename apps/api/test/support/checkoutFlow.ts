@@ -1,6 +1,7 @@
 // HTTP checkout helpers for the payment-side suites (Slice 2.7): #4 → #5 → #6 → #7 as a customer would call them.
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
+import { executeCommand, issueStatusToken, type Command, type ExecResult } from '@bvr/fsm';
 import type { AuthHarness, Res } from './authHarness.js';
 import { jsonHeaders } from './app.js';
 
@@ -24,7 +25,7 @@ export async function prepaidAttempt(h: AuthHarness, phone = newPhone()): Promis
   const c = await post(h, 'PATCH', `/api/checkout/sessions/${sid}/cart`, { items: [{ variant_id: await fullVariant(h), qty: 1 }] });
   expect(c.statusCode).toBe(200);
   const d = await post(h, 'POST', `/api/checkout/sessions/${sid}/details`, {
-    customer_name: 'Ravi', phone, dpdp_consent: true, dpdp_consent_version: 'v1.0',
+    customer_name: 'Lakshmi Devi', phone, dpdp_consent: true, dpdp_consent_version: 'v1.0',
     address: { label: 'Home', house_no: '4-2', colony_or_street: 'Prakasham Bazar', landmark: 'SBI Main Branch', area_tag: 'Ramagiri', ...NEAR },
   });
   expect(d.statusCode).toBe(200);
@@ -38,4 +39,29 @@ let fullId = '';
 async function fullVariant(h: AuthHarness): Promise<string> {
   if (!fullId) fullId = (await h.q<{ id: string }>(`SELECT v.id FROM menu_item_variants v JOIN menu_items i ON i.id = v.menu_item_id WHERE i.name = 'Chicken Dum Biryani' AND v.label = 'Full'`)).rows[0]!.id;
   return fullId;
+}
+
+/** Runs one FSM command through the app's own ports and keys (fixtures for states no route reaches yet). */
+export const runCmd = (h: AuthHarness, cmd: Command): Promise<ExecResult> => executeCommand(h.db, h.t.app.commandDeps.ports, h.t.app.commandDeps.exec, cmd);
+
+export interface Placed extends Prepaid { order: string; token: string; phone: string }
+
+/** A prepaid order in ORDER_PLACED (capture via the webhook command), with its plaintext status token. */
+export async function placedOrder(h: AuthHarness, phone = newPhone()): Promise<Placed> {
+  const p = await prepaidAttempt(h, phone);
+  const cap = await runCmd(h, { machine: 'payment', id: p.aid, event: 'PAYMENT_SUCCESS', actor: 'CASHFREE', facts: { store: 'OPEN', stockValid: true, gstMode: 'INCLUSIVE' },
+    data: { webhook: { amountPaise: p.total, cfPaymentId: `cfp_${p.aid.slice(-12)}`, utr: '512398765432', rail: 'UPI' } } });
+  const order = cap.transitions.find((t) => t.machine === 'order' && t.from === null)!.id;
+  return { ...p, order, phone, token: issueStatusToken(h.t.app.commandDeps.exec.keys, order).token };
+}
+
+/** COUNTER_ACCEPT then ASSIGN_RIDER_DISPATCH: returns the new assignment id. */
+export async function dispatch(h: AuthHarness, order: string, riderPhone: string, counterPhone: string): Promise<string> {
+  const id = async (ph: string) => (await h.q<{ id: string }>('SELECT id FROM staff_users WHERE phone_e164 = $1', [ph])).rows[0]!.id;
+  const [rider, counter] = [await id(riderPhone), await id(counterPhone)];
+  await h.q('UPDATE staff_users SET is_on_duty = true WHERE id = $1', [rider]);
+  await runCmd(h, { machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: counter });
+  const r = await runCmd(h, { machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: counter, data: { riderId: rider } });
+  expect(r.status).toBe('DISPATCHED');
+  return r.transitions.find((t) => t.machine === 'assignment' && t.from === null)!.id;
 }

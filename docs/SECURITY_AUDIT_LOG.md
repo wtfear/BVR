@@ -366,3 +366,14 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | IDOR (#12) | **PASS** | Ownership before any Cashfree call; terminal attempts never call out (P1). |
 | Secrets / config | **PASS** | `CASHFREE_WEBHOOK_SECRET` removed; the client secret stays in the production placeholder check (`config.test`). |
 | Open | NOTE | `tools/sign-cf-webhook.mjs` (DX §6) is not built yet: it must sign with the client secret. The owner's untracked `docs/09_production_deployment_runbook.md` still lists `CASHFREE_WEBHOOK_SECRET` (owner to update). Server entry must start the cf-recon worker (2.16). |
+
+### 2026-12-11 — Slice 2.8a customer tracking #13, #14, #16, #17 (BD-70) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Token reads leak nothing (G2, RT-19c) | **PASS** | #13 and the `?t=` receipt contain no phone, name, address or PIN (asserted on the raw body); `status` mirrors `public_stage` so PRINTER_KOT never shows a kitchen state (O2). |
+| Token oracle | **PASS** | Unknown order, missing, wrong, over-long, other order's token: one identical 404 (O1); SHA-256 then constant-time compare (BD-36). |
+| PIN IDOR (RT-19b, C2:L578) | **PASS** | Only the order's own `ngr_order_sess` or a `ngr_cust_sess` of the order's phone; `?t=`, staff, forged, revoked, other checkout/phone and unknown orders → same 403 (O5–O7); rotated PIN served after 2× resend and accepted by the keypad (AT-02); dead assignments never serve a PIN (O8); `Cache-Control: no-store` (O15). |
+| Receipt shapes (BD-R22/R23) | **PASS** | Customer block only for COUNTER/ADMIN or `?t=` + this order's cookie (O9); KOT/rider sessions ignored; statutory BILL OF SUPPLY / GSTIN rules (O10, O11). |
+| Rating integrity | **PASS** | One guarded UPDATE: 5 concurrent → one 201; window 7 d from `delivered_at` (O13); note sanitised (O14); strict body (unknown keys, tags enum/max 4/unique, note ≤ 300, control chars) → 400 with nothing written; CSRF Origin required. |
+| Open | NOTE | #15 (WhatsApp re-login) and the customer account routes are 2.8b. |
