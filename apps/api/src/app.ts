@@ -15,6 +15,8 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerStoreRoutes } from './routes/store.js';
 import { registerCheckoutRoutes } from './routes/checkout.js';
+import { registerPaymentRoutes } from './routes/payments.js';
+import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
 import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
 import { buildPorts } from './ports.js';
@@ -115,12 +117,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     db: deps.db,
     ports: buildPorts({ cache, log: app.log, ...(deps.jobs ? { jobs: deps.jobs } : {}), ...(deps.rt ? { rt: deps.rt } : {}) }),
     exec: { keys: secretKeys(deps.config.OTP_ENC_KEY, deps.config.OTP_ENC_KEY_PREV ?? null), render: placeholderSlip },
-    minters: {}, // ngr_order_sess / ngr_cust_sess minters arrive with their routes (2.6, 2.8)
+    minters: { ngr_order_sess: orderSessMinter(deps.db), ngr_cust_sess: custSessMinter(deps.db) }, // BD-68
   });
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   if (deps.businessRoutes !== false) {
     registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });
     registerCheckoutRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, now: deps.now ?? Date.now });
+    registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now });
   }
   return app;
 }

@@ -354,11 +354,12 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     try { expect(code(await details(await inCart()))).toBe('BELOW_MINIMUM_ORDER_VALUE'); }
     finally { await h.q('UPDATE delivery_zones SET min_order_value_paise = 14900 WHERE id = $1', [zoneId]); }
   });
-  it('pricing follows the live tax_config (gst_mode is frozen only at payment selection, BD-57)', async () => {
+  it('GST is always inside the price: a tax_config saying EXCLUSIVE is ignored (owner 2026-12-11, BD-68 amends BD-57)', async () => {
     await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"EXCLUSIVE"') WHERE key = 'tax_config'`);
     try {
       const b = DetailsResponseSchema.parse((await details(await inCart())).json());
-      expect(b.pricing).toEqual(seedPricing([{ unitPricePaise: 34000, qty: 1 }], undefined, 'EXCLUSIVE'));
+      expect(b.pricing).toEqual(seedPricing([{ unitPricePaise: 34000, qty: 1 }]));
+      expect(b.pricing.gst_mode).toBe('INCLUSIVE');
     } finally { await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"INCLUSIVE"') WHERE key = 'tax_config'`); }
   });
   it('resubmitting from PAYMENT_METHOD replaces the details (EDIT_BACK, C1:L184)', async () => {

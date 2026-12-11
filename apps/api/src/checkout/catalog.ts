@@ -43,6 +43,7 @@ export async function storeNow(db: Exec, nowMs: number): Promise<StoreNow> {
 
 export interface TaxConfig { gstMode: 'INCLUSIVE' | 'EXCLUSIVE'; gstRateBps: number }
 export interface Limits { maxOrderValuePaise: number; maxCodOrderValuePaise: number }
+export interface CodLimits { maxCodOrderValuePaise: number; maxOpenCodOrders: number }
 export interface ZoneFees { deliveryFeePaise: number; minOrderValuePaise: number; freeDeliveryAbovePaise: number | null }
 
 async function setting(db: Exec, key: string): Promise<Record<string, unknown>> {
@@ -55,10 +56,15 @@ const int = (v: unknown, name: string): number => {
   return v;
 };
 
+/**
+ * Owner decision 2026-12-11 (BD-68, amends BD-57): menu prices always include GST and the app shows the split, so
+ * gst_mode is fixed INCLUSIVE whatever tax_config.gst_mode says; only the rate is read. The frozen session pricing
+ * (gst_paise, round_off_paise, total_paise) carries the rate into the order, so no gst_mode column is needed.
+ */
+export const GST_MODE = 'INCLUSIVE' as const;
 export async function taxConfig(db: Exec): Promise<TaxConfig> {
   const t = await setting(db, 'tax_config');
-  if (t['gst_mode'] !== 'INCLUSIVE' && t['gst_mode'] !== 'EXCLUSIVE') throw new Error('store_settings: tax_config.gst_mode');
-  return { gstMode: t['gst_mode'], gstRateBps: int(t['gst_rate_bps'], 'tax_config.gst_rate_bps') };
+  return { gstMode: GST_MODE, gstRateBps: int(t['gst_rate_bps'], 'tax_config.gst_rate_bps') };
 }
 
 export async function pricingDefaults(db: Exec): Promise<{ limits: Limits; zone: ZoneFees }> {
@@ -72,6 +78,12 @@ export async function pricingDefaults(db: Exec): Promise<{ limits: Limits; zone:
       freeDeliveryAbovePaise: free === null || free === undefined ? null : int(free, 'default_free_delivery_above_paise'),
     },
   };
+}
+
+/** PRD §2.1 pricing_defaults: the COD value cap and open-COD-order cap (C1:L179, codCaps). */
+export async function codLimits(db: Exec): Promise<CodLimits> {
+  const p = await setting(db, 'pricing_defaults');
+  return { maxCodOrderValuePaise: int(p['max_cod_order_value_paise'], 'max_cod_order_value_paise'), maxOpenCodOrders: int(p['max_open_cod_orders_per_customer'], 'max_open_cod_orders_per_customer') };
 }
 
 // ------------------------------------------------------------------------------------------------ menu

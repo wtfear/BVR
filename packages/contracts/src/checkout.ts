@@ -89,3 +89,14 @@ export const DetailsResponseSchema = z.strictObject({
 });
 export type DetailsResponse = z.infer<typeof DetailsResponseSchema>;
 export const SessionIdParamsSchema = z.strictObject({ sid: z.uuid() });
+
+// ---- #7–#12 (API:L141–L146; BD-68)
+export const MenuVersionBodySchema = z.strictObject({ menu_version: z.number().int().positive() });
+/** Cloudflare caps a Turnstile response token at 2048 characters. */
+export const CodBodySchema = z.strictObject({ menu_version: z.number().int().positive(), turnstile_token: z.string().min(1).max(2048).optional() });
+export const CodOtpBodySchema = z.strictObject({ otp: z.string().regex(/^\d{6}$/) });
+export const AttemptIdParamsSchema = z.strictObject({ attemptId: z.uuid() });
+export const PrepaidResponseSchema = z.strictObject({ attempt_id: z.uuid(), gateway_order_id: z.string(), payment_session_id: z.string(), amount_paise: z.number().int().positive() });
+export const PrepaidRetryResponseSchema = z.strictObject({ attempt_id: z.uuid(), gateway_order_id: z.string(), payment_session_id: z.string(), attempt_no: z.number().int().min(1).max(3) });
+export const OrderPlacedResponseSchema = z.strictObject({ order_id: z.uuid(), display_code: z.string(), status_token: z.string() });
+export const PollResponseSchema = z.strictObject({ attempt_status: z.string(), order_id: z.uuid().optional(), status_token: z.string().optional() });

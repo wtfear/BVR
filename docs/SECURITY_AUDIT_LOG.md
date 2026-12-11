@@ -339,3 +339,16 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Data exposure | **PASS** | #3 leaves out geometry and `allow_manual_verify`; #1–#3 carry no customer data; `CUSTOMER_BLOCKED` is the documented API:L140 answer. |
 | Rate limits | **PASS** | #4 30/m/IP and #6 30/m/IP answer 429 on the 31st request (manifest cells through the registry). |
 | Open | NOTE | 2.6b: session minters (`ngr_order_sess`, `ngr_cust_sess`), Turnstile on #9/#11, BD-26 before Cashfree, per-phone and global COD tiers, #12 ownership. Menu/zone caching waits for the 2.14 invalidation hooks. |
+
+### 2026-12-11 — Slice 2.6b payment routes #7–#12 (BD-68) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Cookies (C2:L577, BD-28) | **PASS** | `ngr_order_sess` 24 h and `ngr_cust_sess` 90 d are HttpOnly, Secure, SameSite=Lax, Path=/api; 256-bit random tokens, only SHA-256 stored; `ngr_cust_sess` only after a correct OTP (`payment.pg16` #9 "a returning phone with Turnstile" asserts no `ngr_cust_sess`, #10 "the right OTP"); expiry and revocation checked on every read (M10, M11, M14 in the commit body). |
+| COD oracle / bypass (RT-07) | **PASS** | No bound cookie → Turnstile required, verified before the claim and fail-closed on errors (403); a cookie for another phone does not bind (M4); a first-time phone gets the UPI-only answer with **0** WA rows; caps `COD_VALUE_CAP_EXCEEDED` / `OPEN_COD_LIMIT_REACHED` (M8). |
+| Rate limits (RT-07) | **PASS** | #9: 6th/h from one IP, 4th/h for one session phone (new registry `phoneOf`), 81st/h overall → 429. |
+| IDOR (#12) | **PASS** | Another session's attempt is 404, no or expired cookie 401, staff any (M6, M7). No PII in the answer (status, order id, G2 status token). |
+| Money integrity | **PASS** | Frozen total recomputed from rows at selection; stale menu version, menu change or zone edit → 409 `PRICE_OR_ZONE_CHANGED` (M2, M3); GST always inclusive whatever `tax_config` says (owner, M9); amount sent to Cashfree = frozen total. |
+| External-call safety (BD-26, Class B) | **PASS** | Extension runs first: an expired session makes **0** Cashfree calls (M1); ambiguous → 503 and the identical retry reuses the same attempt (M13); definite failure → attempt FAILED and the key freed; G1 `return_url` asserted through the real adapter. |
+| Inputs | **PASS** | Strict bodies (`menu_version` int, `turnstile_token` ≤ 2048, OTP exactly 6 digits), UUID params before SQL, all SQL bound, cookie tokens > 256 chars not looked up. |
+| Open | NOTE | 2.7: #12 live Cashfree sync, `order_view_sessions.order_id` bound on capture, the webhook path for `INITIATED` attempts left by an ambiguous create. |

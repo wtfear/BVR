@@ -87,8 +87,13 @@ export function routePolicy(n: RouteId): RoutePolicy {
 
 export interface RegisterOptions {
   handler: RouteHandlerMethod;
-  /** Body field holding the phone, required for a route with a per-phone tier (#9, #15). */
+  /** Body field holding the phone, for a route with a per-phone tier (#15). */
   phoneField?: string;
+  /**
+   * The phone a request acts for when it is not in the body (#9: the checkout session's phone, BD-68). Runs after
+   * the IP and global tiers; null = nothing to count (the route then refuses or the request names no phone).
+   */
+  phoneOf?: (req: FastifyRequest) => Promise<string | null>;
   /** Route-specific JSON body limit in bytes (e.g. #64 bulk import). */
   bodyLimit?: number;
 }
@@ -126,7 +131,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
       const p = routePolicy(n); // throws on an unknown number or id
       if (done.has(n)) throw new Error(`route #${n} already registered`);
       const tiers = p.rate.tiers;
-      if (tiers.some((t) => t.scope === 'phone') && !opts.phoneField) throw new Error(`route #${n} has a per-phone limit: pass phoneField`);
+      if (tiers.some((t) => t.scope === 'phone') && !opts.phoneField && !opts.phoneOf) throw new Error(`route #${n} has a per-phone limit: pass phoneField or phoneOf`);
 
       // IP before global before phone: a request refused by one tier does not spend a later tier's quota.
       const ipTiers = tiers.filter((t) => t.scope === 'ip').map(limiter);
@@ -169,7 +174,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
       ];
       const preHandler = phoneTiers.length === 0 ? [] : [
         async (req: FastifyRequest) => {
-          const raw = (req.body as Record<string, unknown> | null | undefined)?.[opts.phoneField!];
+          const raw = opts.phoneOf ? await opts.phoneOf(req) : (req.body as Record<string, unknown> | null | undefined)?.[opts.phoneField!];
           const e164 = typeof raw === 'string' ? normalizeIndianMobile(raw) : null;
           if (e164 === null) return; // not a phone: the route's schema refuses it (400), nothing to count
           for (const l of phoneTiers) await check(req, l, `#${n}:phone:${e164}`);

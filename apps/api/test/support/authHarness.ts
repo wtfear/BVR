@@ -8,7 +8,7 @@ import { createTestDb, adminQuery, type TestDb } from '../../../../packages/db/t
 import { seedDev, DEV_PIN } from '../../../../packages/db/src/seed.js';
 import { testApp, devConfig, jsonHeaders, type TestApp } from './app.js';
 import type { ApiConfig } from '../../src/config.js';
-import { buildAdapters } from '../../src/adapters/index.js';
+import { buildAdapters, type Adapters } from '../../src/adapters/index.js';
 import { MockWhatsApp } from '../../src/adapters/whatsapp.js';
 
 export { DEV_PIN };
@@ -31,6 +31,8 @@ export class AuthHarness {
   config = devConfig({ LOG_LEVEL: 'debug', JWT_SECRET: 'a'.repeat(64) });
   wa = new MockWhatsApp(500);
   clock = Date.UTC(2026, 11, 11, 6, 0, 0);
+  /** Adapter overrides (Cashfree, Turnstile) merged over the config's defaults; WhatsApp is always the capturing mock. */
+  adapters: Partial<Adapters> = {};
   delays: number[] = [];
   private ipSeq = 0;
 
@@ -49,7 +51,7 @@ export class AuthHarness {
     const config = base ?? devConfig({ LOG_LEVEL: 'debug', ...over });
     const a = await testApp({
       db: this.db, now: () => this.clock, config, businessRoutes: true, authDelay: async (ms) => { this.delays.push(ms); },
-      adapters: { ...buildAdapters(config), whatsapp: this.wa },
+      adapters: { ...buildAdapters(config), ...this.adapters, whatsapp: this.wa },
     });
     a.app.bvrRoutes.register(26, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // COUNTER|KOT|ADMIN
     a.app.bvrRoutes.register(40, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // DELIVERY_BOY
