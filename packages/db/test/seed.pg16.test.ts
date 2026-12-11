@@ -8,7 +8,8 @@ import type { Kysely } from 'kysely';
 import { migrate } from '../src/migrate.js';
 import { createKysely } from '../src/pools.js';
 import type { DB } from '../src/schema.js';
-import { seedDev, importMenu, uuidv5, verifyPinPhc, DEV_PIN, MenuImportError } from '../src/seed.js';
+import { seedDev, uuidv5, verifyPinPhc, DEV_PIN } from '../src/seed.js';
+import { importMenu, MenuImportError } from '../src/index.js';
 import { createTestDb, adminQuery, type TestDb } from './support/pg16.js';
 
 let tdb: TestDb;

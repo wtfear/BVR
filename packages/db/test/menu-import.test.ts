@@ -42,3 +42,16 @@ describe('menu import template (PRD §3.6)', () => {
     expect(ok(mutate(f))).toBe(false);
   });
 });
+
+describe('Slice 2 handoff (BD-51, audit P1-1)', () => {
+  it('@bvr/db exports the menu import for route #64 and never the dev seed', async () => {
+    const db: Record<string, unknown> = await import('../src/index.js');
+    for (const k of ['importMenu', 'importMenuTx', 'parseMenuTemplate', 'readMenuTemplate', 'MenuImportError']) expect(typeof db[k], k).toBe('function');
+    for (const k of ['seedDev', 'hashPin', 'DEV_PIN', 'assertSeedTarget']) expect(db[k], k).toBeUndefined();
+  });
+  it('readMenuTemplate reads only the path it is given and refuses a bad file with MenuImportError', async () => {
+    const { readMenuTemplate, MenuImportError } = await import('../src/index.js');
+    expect(readMenuTemplate(new URL('../seed/menu_import_template.json', import.meta.url)).categories[0]?.slug).toBe('biryanis');
+    expect(() => readMenuTemplate(new URL('./does-not-exist.json', import.meta.url))).toThrow(MenuImportError);
+  });
+});

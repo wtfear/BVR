@@ -1,7 +1,8 @@
 // `pnpm db:seed` (DX §5.2–5.3) and `pnpm --filter @bvr/db seed:menu --file <menu.json>` (PRD:L175). Both write as
 // app_migrator (MIGRATOR_DATABASE_URL, DX:L122) and refuse any non-loopback target or NODE_ENV=production (BD-51).
 import { createKysely } from '../pools.js';
-import { assertSeedTarget, importMenu, readMenuTemplate, seedDev } from '../seed.js';
+import { importMenu, readMenuTemplate } from '../menu-import.js';
+import { assertSeedTarget, seedDev } from '../seed.js';
 
 const args = process.argv.slice(2);
 const menuMode = args[0] === 'menu';
