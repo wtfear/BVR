@@ -300,3 +300,14 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Secrets at rest | **PASS** | Session tokens are never written to `idempotency_keys.response_json`; only the session row ref (M4 caught); a replay mints a fresh token (M3). |
 | Atomicity | **PASS** | Key + command + cookie rows in one transaction; a failing command or a missing minter leaves no key and no row; 5 concurrent duplicates → one commit (M8 caught). |
 | Class B | **PASS** | No open transaction during the external call; client disconnect mid-call still completes Txn 2; ambiguous → 503 Retry-After 2 with the lease released; failed → key deleted. |
+
+### 2026-12-11 — Slice 2.5 external adapters (BD-65) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Secrets in transit / logs | **PASS** | Credentials only in request headers; the adapters log nothing; failure values carry only HTTP status and the vendor's error code (no body text, no message). |
+| Ambiguous outcomes | **PASS** | Timeout, network error, 429, 5xx and unreadable 2xx bodies are all `unknown`, so Class B releases the lease instead of committing a guess (M1, M8, M14 caught). |
+| Money on the wire | **PASS** | Rupee literals built from integer paise; UPI-only and the ₹5000 cap enforced before any call (RT-14; M3, M4, M6 caught). |
+| Idempotent refunds | **PASS** | Deterministic UUID `x-idempotency-key` from refund_id; 409 = success (M2 caught). |
+| Turnstile | **PASS** | Fails closed; strict `success === true` on HTTP 200; oversized/empty tokens never leave the process (M12, M13 caught). |
+| Open | NOTE | Meta's error-body shape and 131042 were not verified against Meta's error reference; re-check before the 2.13 breaker. Real-vendor smoke tests (Cashfree sandbox, Meta test number) wait for credentials. |

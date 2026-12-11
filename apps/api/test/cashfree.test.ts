@@ -1,0 +1,212 @@
+// Cashfree PG adapter (Slice 2.5, BD-65). C2:L502-L505, C1:L431, RT-14, G1 (DX:L17).
+// Request shapes follow the Cashfree PG API reference, x-api-version 2026-01-01 (read 2026-12-11; BD-65).
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { MockAgent } from 'undici';
+import {
+  createCashfree, MockCashfree, paiseToRupeesLiteral, refundIdempotencyKey, istIso, CF_MAX_ORDER_PAISE,
+} from '../src/adapters/cashfree.js';
+
+const BASE = 'https://sandbox.cashfree.com';
+const ORIGIN = 'https://order.example.in';
+let agent: MockAgent;
+const cf = (timeoutMs = 200) => createCashfree({
+  env: 'sandbox', apiVersion: '2026-01-01', clientId: 'cid', clientSecret: 'csecret', appOrigin: ORIGIN,
+}, { dispatcher: agent, timeoutMs });
+const order = (status: string, extra: Record<string, unknown> = {}) =>
+  ({ cf_order_id: '2149460581', order_id: 'CS-ab12-ATT1', order_status: status, payment_session_id: 'session_x', ...extra });
+const input = {
+  gatewayOrderId: 'CS-ab12-ATT1', amountPaise: 42315, customerId: 'c0123456789abcdef', phoneE164: '+919876543210',
+  checkoutSessionId: '019b0000-0000-7000-8000-000000000001', attemptId: '019b0000-0000-7000-8000-000000000002',
+  expiresAt: new Date('2026-12-11T10:00:00Z'),
+};
+
+beforeEach(() => { agent = new MockAgent(); agent.disableNetConnect(); });
+afterEach(async () => { await agent.close(); });
+
+describe('pure helpers', () => {
+  it('paise → a rupee literal with exactly two decimals and no float arithmetic (CLAUDE.md §6)', () => {
+    expect(paiseToRupeesLiteral(42315)).toBe('423.15');
+    expect(paiseToRupeesLiteral(100)).toBe('1.00');
+    expect(paiseToRupeesLiteral(105)).toBe('1.05');
+    expect(paiseToRupeesLiteral(500000)).toBe('5000.00');
+    expect(() => paiseToRupeesLiteral(10.5)).toThrow();
+    expect(() => paiseToRupeesLiteral(-1)).toThrow();
+  });
+  it('refund idempotency key is a UUID derived from refund_id (Cashfree: x-idempotency-key is UUID-format)', () => {
+    expect(refundIdempotencyKey('rf_019b00000000700080000000000000aa')).toBe('019b0000-0000-7000-8000-0000000000aa');
+    expect(() => refundIdempotencyKey('rf_short')).toThrow();
+  });
+  it('expiry is sent as IST ISO 8601 with an explicit +05:30 offset', () => {
+    expect(istIso(new Date('2026-12-11T10:00:00Z'))).toBe('2026-12-11T15:30:00+05:30');
+    expect(istIso(new Date('2026-12-11T20:15:07.900Z'))).toBe('2026-12-12T01:45:07+05:30');
+  });
+});
+
+describe('createOrder (POST /pg/orders)', () => {
+  it('sends the exact headers and body: UPI only, G1 return URL, 10-digit phone, rupee amount literal', async () => {
+    let seen: { headers: Record<string, string>; body: string } | undefined;
+    agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => {
+      seen = { headers: o.headers as Record<string, string>, body: String(o.body) };
+      return { statusCode: 200, data: order('ACTIVE') };
+    });
+    const r = await cf().createOrder(input);
+    expect(r).toEqual({ kind: 'ok', value: { cfOrderId: '2149460581', orderId: 'CS-ab12-ATT1', status: 'ACTIVE', paymentSessionId: 'session_x' } });
+    expect(seen!.headers['x-api-version']).toBe('2026-01-01');
+    expect(seen!.headers['x-client-id']).toBe('cid');
+    expect(seen!.headers['x-client-secret']).toBe('csecret');
+    expect(seen!.headers['content-type']).toBe('application/json');
+    expect(seen!.body).toContain('"order_amount":423.15');
+    const b = JSON.parse(seen!.body) as Record<string, unknown>;
+    expect(b).toEqual({
+      order_id: 'CS-ab12-ATT1', order_amount: 423.15, order_currency: 'INR',
+      customer_details: { customer_id: 'c0123456789abcdef', customer_phone: '9876543210' },
+      order_meta: { return_url: `${ORIGIN}/order/return?sid=${input.checkoutSessionId}&aid=${input.attemptId}`, payment_methods: 'upi' },
+      order_expiry_time: '2026-12-11T15:30:00+05:30',
+    });
+  });
+
+  it('a doorstep order (no checkout session) carries no return_url', async () => {
+    let body = '';
+    agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('ACTIVE') }; });
+    await cf().createOrder({ ...input, checkoutSessionId: null });
+    expect((JSON.parse(body) as { order_meta: unknown }).order_meta).toEqual({ payment_methods: 'upi' });
+  });
+
+  it('refuses amounts outside 1 … 5000 rupees (RT-14) and bad ids before any network call', async () => {
+    await expect(cf().createOrder({ ...input, amountPaise: CF_MAX_ORDER_PAISE + 1 })).rejects.toThrow();
+    await expect(cf().createOrder({ ...input, amountPaise: 99 })).rejects.toThrow();
+    await expect(cf().createOrder({ ...input, customerId: 'has-dash' })).rejects.toThrow();
+    await expect(cf().createOrder({ ...input, phoneE164: '+14155550100' })).rejects.toThrow();
+    agent.assertNoPendingInterceptors();
+  });
+
+  it('a 5 s timeout (here 200 ms), a network error, 429 or 5xx → unknown (C2:L503)', async () => {
+    const p = agent.get(BASE);
+    p.intercept({ path: '/pg/orders', method: 'POST' }).reply(200, order('ACTIVE')).delay(1000);
+    expect(await cf().createOrder(input)).toEqual({ kind: 'unknown' });
+    p.intercept({ path: '/pg/orders', method: 'POST' }).replyWithError(new Error('ECONNRESET'));
+    expect(await cf().createOrder(input)).toEqual({ kind: 'unknown' });
+    p.intercept({ path: '/pg/orders', method: 'POST' }).reply(429, { code: 'rate_limit' });
+    expect(await cf().createOrder(input)).toEqual({ kind: 'unknown' });
+    p.intercept({ path: '/pg/orders', method: 'POST' }).reply(502, 'bad gateway');
+    expect(await cf().createOrder(input)).toEqual({ kind: 'unknown' });
+  });
+
+  it('a 200 with an unrecognised body is unknown, never ok (money safety)', async () => {
+    agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply(200, { order_status: 'WEIRD' });
+    expect(await cf().createOrder(input)).toEqual({ kind: 'unknown' });
+  });
+
+  it('409 order_already_exists (a retry after an unknown) resolves through GET', async () => {
+    const p = agent.get(BASE);
+    p.intercept({ path: '/pg/orders', method: 'POST' }).reply(409, { code: 'order_already_exists' });
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'GET' }).reply(200, order('ACTIVE'));
+    expect(await cf().createOrder(input)).toMatchObject({ kind: 'ok', value: { status: 'ACTIVE' } });
+  });
+
+  it('another 4xx → failed with the status and Cashfree code only', async () => {
+    agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply(400, { code: 'order_amount_invalid', message: 'x' });
+    expect(await cf().createOrder(input)).toEqual({ kind: 'failed', value: { status: 400, code: 'order_amount_invalid' } });
+  });
+});
+
+describe('terminateOrder (PATCH /pg/orders/{id})', () => {
+  it('sends {"order_status":"TERMINATED"} and returns the order state', async () => {
+    let body = '';
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'PATCH' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('TERMINATION_REQUESTED') }; });
+    expect(await cf().terminateOrder('CS-ab12-ATT1')).toMatchObject({ kind: 'ok', value: { status: 'TERMINATION_REQUESTED' } });
+    expect(JSON.parse(body)).toEqual({ order_status: 'TERMINATED' });
+  });
+  it('PAID on terminate is reported as PAID so the caller aborts the cash switch (C2:L504)', async () => {
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'PATCH' }).reply(200, order('PAID'));
+    expect(await cf().terminateOrder('CS-ab12-ATT1')).toMatchObject({ kind: 'ok', value: { status: 'PAID' } });
+  });
+  it('a 4xx on terminate (undocumented for PAID orders) is resolved by GET', async () => {
+    const p = agent.get(BASE);
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'PATCH' }).reply(400, { code: 'order_paid' });
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'GET' }).reply(200, order('PAID'));
+    expect(await cf().terminateOrder('CS-ab12-ATT1')).toMatchObject({ kind: 'ok', value: { status: 'PAID' } });
+  });
+  it('a timeout on terminate → unknown', async () => {
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'PATCH' }).reply(200, order('TERMINATED')).delay(1000);
+    expect(await cf().terminateOrder('CS-ab12-ATT1')).toEqual({ kind: 'unknown' });
+  });
+});
+
+describe('getOrder and createRefund', () => {
+  it('GET returns the state; 404 → failed', async () => {
+    const p = agent.get(BASE);
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1', method: 'GET' }).reply(200, order('EXPIRED'));
+    expect(await cf().getOrder('CS-ab12-ATT1')).toMatchObject({ kind: 'ok', value: { status: 'EXPIRED' } });
+    p.intercept({ path: '/pg/orders/CS-nope', method: 'GET' }).reply(404, { code: 'order_not_found' });
+    expect(await cf().getOrder('CS-nope')).toEqual({ kind: 'failed', value: { status: 404, code: 'order_not_found' } });
+  });
+
+  it('refund: body, UUID idempotency key, STANDARD default (C1:L431, RT-14)', async () => {
+    let seen: { headers: Record<string, string>; body: string } | undefined;
+    agent.get(BASE).intercept({ path: '/pg/orders/CS-ab12-ATT1/refunds', method: 'POST' }).reply((o) => {
+      seen = { headers: o.headers as Record<string, string>, body: String(o.body) };
+      return { statusCode: 200, data: { cf_refund_id: '1553338', refund_id: 'rf_019b00000000700080000000000000aa', refund_status: 'PENDING' } };
+    });
+    const r = await cf().createRefund({ gatewayOrderId: 'CS-ab12-ATT1', refundId: 'rf_019b00000000700080000000000000aa', amountPaise: 42315, speed: 'STANDARD', note: 'Order cancelled' });
+    expect(r).toEqual({ kind: 'ok', value: { cfRefundId: '1553338', refundId: 'rf_019b00000000700080000000000000aa', status: 'PENDING', duplicate: false } });
+    expect(seen!.headers['x-idempotency-key']).toBe('019b0000-0000-7000-8000-0000000000aa');
+    expect(seen!.body).toContain('"refund_amount":423.15');
+    expect(JSON.parse(seen!.body)).toEqual({ refund_id: 'rf_019b00000000700080000000000000aa', refund_amount: 423.15, refund_speed: 'STANDARD', refund_note: 'Order cancelled' });
+  });
+
+  it('refund 409 = idempotent success (C2:L497); 5xx/timeout → unknown; 400 → failed', async () => {
+    const p = agent.get(BASE);
+    const i = { gatewayOrderId: 'CS-ab12-ATT1', refundId: 'rf_019b00000000700080000000000000aa', amountPaise: 100, speed: 'STANDARD' as const, note: 'Refund' };
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1/refunds', method: 'POST' }).reply(409, { code: 'refund_already_exists' });
+    expect(await cf().createRefund(i)).toEqual({ kind: 'ok', value: { cfRefundId: null, refundId: i.refundId, status: null, duplicate: true } });
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1/refunds', method: 'POST' }).reply(500, {});
+    expect(await cf().createRefund(i)).toEqual({ kind: 'unknown' });
+    p.intercept({ path: '/pg/orders/CS-ab12-ATT1/refunds', method: 'POST' }).reply(400, { code: 'refund_amount_invalid' });
+    expect(await cf().createRefund(i)).toEqual({ kind: 'failed', value: { status: 400, code: 'refund_amount_invalid' } });
+  });
+
+  it('a refund note shorter than Cashfree’s 3 characters is padded, longer than 100 is cut', async () => {
+    const bodies: string[] = [];
+    const p = agent.get(BASE);
+    for (let k = 0; k < 2; k++) p.intercept({ path: '/pg/orders/CS-ab12-ATT1/refunds', method: 'POST' }).reply((o) => { bodies.push(String(o.body)); return { statusCode: 200, data: { refund_id: 'rf_019b00000000700080000000000000aa', refund_status: 'PENDING' } }; });
+    const i = { gatewayOrderId: 'CS-ab12-ATT1', refundId: 'rf_019b00000000700080000000000000aa', amountPaise: 100, speed: 'STANDARD' as const };
+    await cf().createRefund({ ...i, note: 'x' });
+    await cf().createRefund({ ...i, note: 'y'.repeat(150) });
+    expect((JSON.parse(bodies[0]!) as { refund_note: string }).refund_note).toBe('Refund');
+    expect((JSON.parse(bodies[1]!) as { refund_note: string }).refund_note).toHaveLength(100);
+  });
+
+  it('production uses api.cashfree.com', async () => {
+    const prod = createCashfree({ env: 'production', apiVersion: '2026-01-01', clientId: 'c', clientSecret: 's', appOrigin: ORIGIN }, { dispatcher: agent, timeoutMs: 200 });
+    agent.get('https://api.cashfree.com').intercept({ path: '/pg/orders/X-1', method: 'GET' }).reply(200, order('ACTIVE', { order_id: 'X-1' }));
+    expect(await prod.getOrder('X-1')).toMatchObject({ kind: 'ok' });
+  });
+});
+
+describe('MockCashfree (CASHFREE_ADAPTER=mock)', () => {
+  it('create → ACTIVE, replays the same order, terminate → TERMINATED unless paid, refund → PENDING once', async () => {
+    const m = new MockCashfree();
+    const first = await m.createOrder(input);
+    expect(first).toMatchObject({ kind: 'ok', value: { status: 'ACTIVE' } });
+    m.markPaid(input.gatewayOrderId);
+    const again = await m.createOrder(input); // a retried create returns the same order, not a fresh ACTIVE one
+    expect(again).toMatchObject({ kind: 'ok', value: { status: 'PAID' } });
+    expect(again.kind === 'ok' && first.kind === 'ok' && again.value.cfOrderId === first.value.cfOrderId).toBe(true);
+    await m.createOrder({ ...input, gatewayOrderId: 'CS-t-ATT3' });
+    expect(await m.terminateOrder('CS-t-ATT3')).toMatchObject({ kind: 'ok', value: { status: 'TERMINATED' } });
+    await m.createOrder({ ...input, gatewayOrderId: 'CS-p-ATT2' });
+    m.markPaid('CS-p-ATT2');
+    expect(await m.terminateOrder('CS-p-ATT2')).toMatchObject({ kind: 'ok', value: { status: 'PAID' } });
+    const rf = { gatewayOrderId: 'CS-p-ATT2', refundId: 'rf_019b00000000700080000000000000aa', amountPaise: 100, speed: 'STANDARD' as const, note: 'r' };
+    expect(await m.createRefund(rf)).toMatchObject({ kind: 'ok', value: { status: 'PENDING', duplicate: false } });
+    expect(await m.createRefund(rf)).toMatchObject({ kind: 'ok', value: { duplicate: true } });
+    expect(await m.getOrder('CS-missing')).toMatchObject({ kind: 'failed', value: { status: 404 } });
+  });
+  it('can script the next outcome of an operation (for route tests)', async () => {
+    const m = new MockCashfree();
+    m.next('createOrder', { kind: 'unknown' });
+    expect(await m.createOrder(input)).toEqual({ kind: 'unknown' });
+    expect(await m.createOrder(input)).toMatchObject({ kind: 'ok' });
+  });
+});

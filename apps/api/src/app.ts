@@ -15,6 +15,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
 import { buildPorts } from './ports.js';
+import { buildAdapters, type Adapters } from './adapters/index.js';
 import type { BridgeDeps } from './bridge.js';
 
 export interface AppDeps {
@@ -32,12 +33,14 @@ export interface AppDeps {
   jobs?: JobEnqueuer;
   /** SSE/print hubs (2.9, 2.12); absent = no realtime. */
   rt?: RealtimePublisher;
+  /** Cashfree / WhatsApp / Turnstile; default from config (mocks in dev, BD-65). */
+  adapters?: Adapters;
   /** Tests capture log lines here; production writes to stdout. */
   logStream?: { write(line: string): void };
 }
 
 declare module 'fastify' {
-  interface FastifyInstance { commandDeps: BridgeDeps; cache: CacheStore }
+  interface FastifyInstance { commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters }
 }
 
 /** Exactly C2:L579. Fastify's default request serializer logs no headers; these are defence in depth. */
@@ -94,6 +97,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('staffAuth', staffAuth);
   app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? staffAuth.authenticate }));
   registerAuthRoutes(app.bvrRoutes, staffAuth);
+  app.decorate('adapters', deps.adapters ?? buildAdapters(deps.config));
   const cache = new CacheStore();
   app.decorate('cache', cache);
   app.decorate('commandDeps', {
