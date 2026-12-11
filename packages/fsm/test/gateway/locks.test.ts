@@ -8,8 +8,8 @@ const B = '00000000-0000-7000-8000-00000000000b';
 const C = '00000000-0000-7000-8000-00000000000c';
 
 describe('LockTracker (BD-07b)', () => {
-  it('rank table: 0 idem, 1 checkout, 2 orders, 2b print, 3 attempts, 4 assignments, 5 cod, 5b cash ledger, 6 refunds, 7 customers/store/staff, 8 outbox, 9 event_seq', () => {
-    const order = ['idempotency_keys', 'checkout_sessions', 'orders', 'print_jobs', 'payment_attempts', 'delivery_assignments',
+  it('rank table: 0 idem, 1 checkout, 1b COD OTP (BD-49(m)(1)), 2 orders, 2b print, 3 attempts, 4 assignments, 5 cod, 5b cash ledger, 6 refunds, 7 customers/store/staff, 8 outbox, 9 event_seq', () => {
+    const order = ['idempotency_keys', 'checkout_sessions', 'cod_verification_otps', 'orders', 'print_jobs', 'payment_attempts', 'delivery_assignments',
       'cod_settlements', 'cash_handover_ledger', 'refund_ledger', 'customers', 'notification_outbox', 'event_seq'] as const;
     for (let i = 1; i < order.length; i++) expect(LOCK_RANK[order[i]!], order[i]).toBeGreaterThan(LOCK_RANK[order[i - 1]!]);
     for (const t of ['display_code_sequences', 'store_settings', 'store_schedules', 'store_date_overrides', 'store_manual_overrides', 'staff_users'] as const) {
@@ -23,6 +23,14 @@ describe('LockTracker (BD-07b)', () => {
     w.claim('refund_ledger'); w.claim('notification_outbox'); w.claim('event_seq'); w.claim('event_seq');
     const d = new LockTracker();
     for (const t of ['orders', 'payment_attempts', 'delivery_assignments', 'cod_settlements', 'cash_handover_ledger', 'event_seq'] as const) d.claim(t, [A]);
+  });
+
+  it('BD-49(m)(1): the COD OTP row is locked after its session and before any order or attempt', () => {
+    const ok = new LockTracker();
+    ok.claim('checkout_sessions', [A]); ok.claim('cod_verification_otps', [B]); ok.claim('payment_attempts', [C]);
+    const late = new LockTracker();
+    late.claim('checkout_sessions', [A]); late.claim('payment_attempts', [B]);
+    expect(() => late.claim('cod_verification_otps', [C])).toThrow(LockOrderError);
   });
 
   it('refuses a lower rank after a higher one (attempt before session = the 40P01 recipe)', () => {

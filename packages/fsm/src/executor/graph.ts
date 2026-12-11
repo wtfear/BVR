@@ -19,6 +19,8 @@ export interface Graph {
   cashId: string | null;
   refundIds: string[];
   kotJobIds: string[];
+  /** VERIFY_COD_OTP only: the session's newest unconsumed OTP (rank 1b, BD-49(m)(1)). */
+  codOtpId: string | null;
 }
 
 export class GraphChanged extends Error {
@@ -68,11 +70,12 @@ export async function anchor(q: Q, machine: ExecMachine, id: string): Promise<{ 
 
 const ids = (rows: Array<{ id: string }>) => rows.map((r) => r.id).sort();
 
-export async function members(q: Q, sessionId: string | null, orderId: string | null, withKot: boolean): Promise<Graph> {
+export async function members(q: Q, sessionId: string | null, orderId: string | null, withKot: boolean, withCodOtp = false): Promise<Graph> {
   const attempts = await sql<{ id: string }>`
     SELECT id::text AS id FROM payment_attempts
      WHERE (${sessionId}::uuid IS NOT NULL AND checkout_session_id = ${sessionId}::uuid) OR (${orderId}::uuid IS NOT NULL AND order_id = ${orderId}::uuid)`.execute(q);
-  const g: Graph = { sessionId, orderId, attemptIds: ids(attempts.rows), assignmentIds: [], cod: false, cashId: null, refundIds: [], kotJobIds: [] };
+  const g: Graph = { sessionId, orderId, attemptIds: ids(attempts.rows), assignmentIds: [], cod: false, cashId: null, refundIds: [], kotJobIds: [], codOtpId: null };
+  if (withCodOtp && sessionId !== null) g.codOtpId = (await first<{ id: string }>(q, codOtpQuery(sessionId)))?.id ?? null;
   if (orderId !== null) {
     g.assignmentIds = ids((await sql<{ id: string }>`SELECT id::text AS id FROM delivery_assignments WHERE order_id = ${orderId}::uuid`.execute(q)).rows);
     g.cod = (await sql`SELECT 1 FROM cod_settlements WHERE order_id = ${orderId}::uuid`.execute(q)).rows.length > 0;
@@ -89,9 +92,19 @@ export async function members(q: Q, sessionId: string | null, orderId: string | 
   return g;
 }
 
-/** Locks the graph in BD-07b order: 1 session · 2 order · 2b KOT jobs · 3 attempts · 4 assignments · 5 COD · 5b cash · 6 refunds. */
+/** The OTP VERIFY_COD_OTP spends (C1:L183): the newest unconsumed one sent to the session's phone during this session. */
+export const codOtpQuery = (sessionId: string) => sql<{ id: string }>`
+  SELECT o.id::text AS id FROM cod_verification_otps o JOIN checkout_sessions s ON s.id = ${sessionId}::uuid
+   WHERE o.phone_e164 = s.customer_phone_e164 AND o.created_at >= s.created_at AND o.consumed_at IS NULL
+   ORDER BY o.created_at DESC, o.id DESC LIMIT 1`;
+
+/** Locks the graph in BD-07b order: 1 session · 1b COD OTP · 2 order · 2b KOT jobs · 3 attempts · 4 assignments · 5 COD · 5b cash · 6 refunds. */
 export async function lockGraph(tx: TxCtx, g: Graph): Promise<void> {
   if (g.sessionId !== null) await lockRows(tx, 'checkout_sessions', [g.sessionId]);
+  if (g.codOtpId !== null) {
+    tx.locks.claim('cod_verification_otps', [g.codOtpId]);
+    await sql`SELECT id FROM cod_verification_otps WHERE id = ${g.codOtpId}::uuid FOR UPDATE`.execute(tx.trx);
+  }
   if (g.orderId !== null) await lockRows(tx, 'orders', [g.orderId]);
   if (g.kotJobIds.length > 0) {
     tx.locks.claim('print_jobs', g.kotJobIds);
@@ -110,11 +123,11 @@ export async function lockGraph(tx: TxCtx, g: Graph): Promise<void> {
 const same = (a: Graph, b: Graph) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Unlocked discovery → lock → locked re-read. Throws GraphChanged when the set moved (the caller retries). */
-export async function discoverAndLock(db: Kysely<DB>, tx: TxCtx, start: { machine: ExecMachine; id: string } | { orderId: string } | null, withKot: boolean): Promise<Graph> {
-  if (start === null) return { sessionId: null, orderId: null, attemptIds: [], assignmentIds: [], cod: false, cashId: null, refundIds: [], kotJobIds: [] };
+export async function discoverAndLock(db: Kysely<DB>, tx: TxCtx, start: { machine: ExecMachine; id: string } | { orderId: string } | null, withKot: boolean, withCodOtp = false): Promise<Graph> {
+  if (start === null) return { sessionId: null, orderId: null, attemptIds: [], assignmentIds: [], cod: false, cashId: null, refundIds: [], kotJobIds: [], codOtpId: null };
   const resolve = async (q: Q) => {
     const a = 'orderId' in start ? await anchor(q, 'order', start.orderId) : await anchor(q, start.machine, start.id);
-    return members(q, a.sessionId, a.orderId, withKot);
+    return members(q, a.sessionId, a.orderId, withKot, withCodOtp);
   };
   const before = await resolve(db);
   await lockGraph(tx, before);

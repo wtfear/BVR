@@ -7,6 +7,7 @@
 export const LOCK_RANK = {
   idempotency_keys: 0,
   checkout_sessions: 1,
+  cod_verification_otps: 1.5, // 1b: the session's newest COD OTP, locked right after its session (BD-49(m)(1), owner 2026-12-11)
   orders: 2,
   print_jobs: 2.5, // 2b: UPDATE with the parent order already held
   payment_attempts: 3,

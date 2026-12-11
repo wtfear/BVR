@@ -264,6 +264,22 @@ describe('F2 returning customer COD with WhatsApp OTP (C1:L181–183, RT-07)', (
     expect(await status('checkout_sessions', sid)).toBe('COD_OTP_PENDING');
   });
 
+  it('BD-49(m)(1): switch to COD after a failed UPI payment, then the OTP: the OTP row is locked at rank 1b, before the attempt', async () => {
+    const sid = await toPaymentMethod(await returningPhone());
+    const sel = await exec({ machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: OPEN, data: { pricing: PRICING } });
+    const attempt = sel.externals[0]?.id ?? '';
+    await exec({ machine: 'payment', id: attempt, event: 'CF_SESSION_CREATED', actor: 'SYSTEM' });
+    await exec({ machine: 'payment', id: attempt, event: 'PAYMENT_FAILED_WEBHOOK', actor: 'CASHFREE', data: { webhook: { amountPaise: 43000, failureReason: 'UPI timeout' } } });
+    expect((await exec({ machine: 'checkout', id: sid, event: 'SWITCH_TO_COD_UNVERIFIED', actor: 'CUSTOMER', facts: OPEN })).status).toBe('COD_OTP_PENDING');
+    const otp = await otpOf(sid);
+    const bad = otp === '000000' ? '000001' : '000000';
+    expect((await verify(sid, bad)).refused).toEqual({ code: 'INVALID_OTP' });
+    const r = await verify(sid, otp);
+    expect(r.status).toBe('LOCKED');
+    expect(await one(`SELECT payment_mode FROM orders WHERE id = $1`, [created(r, 'order')])).toEqual({ payment_mode: 'COD' });
+    expect(await one(`SELECT attempts, consumed_at IS NOT NULL AS c FROM cod_verification_otps WHERE phone_e164 = (SELECT customer_phone_e164 FROM checkout_sessions WHERE id = $1)`, [sid])).toEqual({ attempts: 2, c: true });
+  });
+
   it('parallel guesses cannot exceed the 3-try budget', async () => {
     const sid = await toPaymentMethod(await returningPhone());
     await exec({ machine: 'checkout', id: sid, event: 'SELECT_COD_UNVERIFIED', actor: 'CUSTOMER', facts: OPEN });

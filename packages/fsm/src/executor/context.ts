@@ -8,6 +8,7 @@ import { verifyCode, type SecretKeys } from '../effects/secrets.js';
 import type { AssignmentCtx, CheckoutCtx, CodCtx, OrderCtx, PaymentCtx, RefundCtx } from '../machines/index.js';
 import type { Actor } from '../machines/types.js';
 import type { CommandData, ExecMachine, Facts } from './types.js';
+import { codOtpQuery } from './graph.js';
 
 export interface LoadEnv {
   tx: TxCtx;
@@ -70,7 +71,7 @@ export async function checkoutCtx(e: LoadEnv, id: string): Promise<CheckoutCtx> 
     openCodOrders: openCod,
     openCodCap: e.facts.openCodCap ?? 0,
     codAllowedByValue: e.facts.codAllowedByValue === true,
-    otp: e.event === 'VERIFY_COD_OTP' && phone !== null ? await spendCodOtp(e, phone, s.created_at) : null,
+    otp: e.event === 'VERIFY_COD_OTP' && phone !== null ? await spendCodOtp(e, id) : null,
     orderExistsForSession: orderExists,
   };
 }
@@ -78,14 +79,16 @@ export async function checkoutCtx(e: LoadEnv, id: string): Promise<CheckoutCtx> 
 /**
  * C1:L183 (max 3 tries, 5 m TTL): a guess SPENDS an attempt before it is compared, in one UPDATE, so parallel
  * guesses cannot exceed 3 and a refused guess stays counted (the executor commits that refusal). Only an OTP
- * sent during this session counts. The row lock is taken right after the session lock (BD-49 note).
+ * sent during this session counts. The row was locked at rank 1b by the command graph, right after the session
+ * (BD-49(m)(1)); the claim below is a free re-touch, and throws if a future path reaches here without that lock.
  */
-async function spendCodOtp(e: LoadEnv, phone: string, sessionCreatedAt: Date): Promise<CheckoutCtx['otp']> {
+async function spendCodOtp(e: LoadEnv, sessionId: string): Promise<CheckoutCtx['otp']> {
+  const target = (await codOtpQuery(sessionId).execute(e.tx.trx)).rows[0];
+  if (!target) return null;
+  e.tx.locks.claim('cod_verification_otps', [target.id]);
   const r = await one(e.tx, sql<{ id: string; otp_hash: string; otp_salt: string; attempts: number; expires_at: Date }>`
     UPDATE cod_verification_otps SET attempts = attempts + 1
-     WHERE id = (SELECT id FROM cod_verification_otps WHERE phone_e164 = ${phone} AND created_at >= ${sessionCreatedAt}
-                  AND consumed_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1)
-       AND attempts < 3 AND expires_at > now()
+     WHERE id = ${target.id}::uuid AND attempts < 3 AND expires_at > now()
     RETURNING id::text AS id, otp_hash, otp_salt, attempts, expires_at`);
   if (!r) return null;
   const hashMatches = verifyCode(e.keys, 'cod_otp', r.id, r.otp_salt, e.data.otp ?? '', r.otp_hash);

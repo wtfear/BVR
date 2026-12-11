@@ -676,7 +676,7 @@ async function once(db: Kysely<DB>, ports: GatewayPorts, deps: ExecutorDeps, cmd
     const data = cmd.data ?? {};
     const start = cmd.id !== null ? { machine: cmd.machine, id: cmd.id }
       : cmd.machine === 'refund' && data.orderId !== undefined ? { orderId: data.orderId } : null;
-    const graph = await discoverAndLock(db, tx, start, KOT_LOCK_EVENTS.has(`${cmd.machine}.${cmd.event}`));
+    const graph = await discoverAndLock(db, tx, start, KOT_LOCK_EVENTS.has(`${cmd.machine}.${cmd.event}`), cmd.machine === 'checkout' && cmd.event === 'VERIFY_COD_OTP');
     const run: Run = {
       tx, cmd, deps, graph, stack: [], events: [], result: emptyResult(cmd.machine), pins: new Map(), lastCreated: {}, lastOtp: null,
       env: { tx, keys: deps.keys, nowMs: now.getTime(), event: cmd.event, actor: cmd.actor, actorId: cmd.actorId ?? null, data, facts: cmd.facts ?? {} },
