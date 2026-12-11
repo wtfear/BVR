@@ -10,6 +10,8 @@ export { poolConfig, createPool, createKysely, BVR_TYPES } from './pools.js';
 export type { PoolKind } from './pools.js';
 export { inTx } from './tx.js';
 export type { TxOptions } from './tx.js';
+export { replayEvents, buildReplayQuery, ReplayInputError, REPLAY_LIMIT } from './replay.js';
+export type { ReplayScope, ReplayResult, OrderEventPayload } from './replay.js';
 // Slice 1.10 (BD-44a): fsm reaches Kysely only through @bvr/db, so its declared deps stay contracts + db.
 export type { DB } from './schema.js';
 export { sql } from 'kysely';

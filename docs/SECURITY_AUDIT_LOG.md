@@ -208,3 +208,14 @@ New suite `packages/fsm/test/executor/redteam.pg16.test.ts` (35 attacks, live PG
 | NOTE (low) | OPEN | A capture webhook carrying a `cf_payment_id` already used by another attempt hits the unique constraint as a raw DB error (money is safe: the insert is refused). The Slice 2 webhook route must verify the signature first and map `23505` to a typed refusal. |
 
 Completeness audit: Slice 1 sub-tasks 1.1–1.10c verified against the plan's test promises; **1.11 SSE replay, 1.12 seed (`db:seed` is still a stub), 1.13 concurrency/index suite, the exit gate and BD-34's CI pg16 job are NOT done**. A flaky 5 s timeout on the ESLint guard test was found in a fresh-clone run and fixed. Gate after fixes: `verify:slice1` ALL PASS (395 unit / 245 pg16).
+
+### 2026-12-11 — Slice 1.11 SSE replay (S6 replay/race, S4 SQL, role scoping) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Zero PII on every channel | **PASS** | Payload built field by field and parsed by the strict `ORDER_EVENT` schema; test asserts no name, phone or address in the result. |
+| Rider isolation (IDOR) | **PASS** | A rider never receives another rider's orders, nor another rider's assignment rows on a reassigned order; payment/refund events never reach riders (mutants M5–M8 caught). |
+| Kitchen least privilege | **PASS** | Only `order` aggregate events (mutant M4 caught). |
+| Gapless replay (AT-01, RT-01) | **PASS** | An uncommitted lower seq holds the watermark; after it commits, both rows arrive, union exact, no loss (mutants M1, M11 caught). First-connect / FULL_RESYNC head is MVCC-safe too (M10). |
+| Input | **PASS** | Last-Event-ID digits-only ≤ 2^63−1, rider UUID, channel allow-list; bound parameters only. |
+| Availability | NOTE | Cluster-wide `snap_xmin`: a long transaction anywhere delays watermarks (bounded by 8 s / 10 s pool timeouts; BD-50 e1). |
