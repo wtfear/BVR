@@ -230,3 +230,19 @@ Completeness audit: Slice 1 sub-tasks 1.1–1.10c verified against the plan's te
 | Menu file input | **PASS** | Strict schema (unknown fields, fractional/negative/huge paise, path-like image keys, duplicate keys, default-variant rule all refused); validated before any write; whole import is one transaction (S8, S15, C1–C5 caught). |
 | SQL | **PASS** | Bound parameters only. |
 | NOTE | OPEN | Slice 2 must cross-check the PHC strings with the `argon2` package (BD-30) and force a PIN change on first login for seeded accounts. |
+
+### 2026-12-11 — Deep security audit after Slice 1 close (at `d75cdde`) + three fixes — branch `main`
+
+Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes as `app_runtime` in rolled-back transactions, 291 security tests run. No exploitable hole; three items fixed before Slice 2:
+
+| Check | Result | Evidence |
+|---|---|---|
+| Machine name before `sql.raw` | **FIXED** | `cmd.machine` was never checked against the six machines. With `constructor`/`__proto__`/`toString`/… and a real refund id, `anchor()` succeeded and the inherited value reached `sql.raw(MACHINE_TABLE[m])`: live `DatabaseError: syntax error at or near ")"` / `relation "undefined"` (a raw 500, not injectable: the text was not attacker-chosen). `assertIds` now refuses any name outside `EXEC_MACHINES` with `VALIDATION_ERROR` before SQL; red-team test (6 names × real refund id) red before, green after. |
+| Red-team assertion strength | **FIXED** | RT-F expected only "not ALLOWED" (any error passed); now exactly `42501` for 12 + 9 probes, and 5 currently-accepted probes are pinned (see notes). RT-D was vacuous: it sent the non-existent event `COUNTER_CANCEL` to a DISPATCHED order, which every actor fails; now `COUNTER_ACCEPT` on ORDER_PLACED → exactly `FORBIDDEN_ROLE` for CUSTOMER/DELIVERY_BOY/CASHFREE/SYSTEM, a positive control, and a mutant (customer allowed) is caught. RT-E now also rejects the PIN as a bare value in any metadata leaf. |
+| Pool timeouts | **FIXED (test)** | Server defaults are 0 and no role default exists. New `packages/db/test/pools.pg16.test.ts`: api + boss connections are `app_runtime` with 8 s / 3 s / 10 s; `lock_timeout` fires `55P03` after ~3 s; `statement_timeout` fires `57014` after ~8 s. Mutant (api pool without timeouts) caught. |
+| Roles / PUBLIC / grants | **PASS** | No app role has SUPER/CREATEDB/CREATEROLE/BYPASSRLS/REPLICATION; PUBLIC has no CONNECT/TEMP/schema rights; `order_state_events` SELECT+INSERT only; DELETE on the 6 retention tables only; no TRUNCATE/REFERENCES/TRIGGER; no SECURITY DEFINER functions, no triggers; only the two session/token FKs cascade. |
+| NOTE (P2) | OPEN | `app_runtime` can UPDATE money columns (`orders.total_paise`, `payment_attempts/refund_ledger/cash_handover_ledger.amount_paise`): the FSM guards them, the DB does not. Column grants or a trigger need migration 0008 (Rule 9). |
+| NOTE (P2) | OPEN | Default privileges give every future `app_migrator` table INSERT/SELECT/UPDATE to `app_runtime`: a new append-only table must revoke UPDATE in its migration. |
+| NOTE (P2, by design) | OPEN | `app_runtime` owns `pgboss` (errata #1) so it can create tables/functions there, and may `ALTER ROLE` itself (PostgreSQL). Pinned by tests. |
+| NOTE (Slice 4) | OPEN | Dev cluster: `app_runtime` may CONNECT + TEMP in `postgres` and CONNECT `template1` (PUBLIC defaults); no role-level timeouts; ssl off. The production bootstrap (BD-27) must revoke and set these. |
+| NOTE (Slice 2) | OPEN | `sanitizeFreeText` is not on the executor write path and the address JSON is unchecked: a NUL becomes a raw `22P05`. Slice 2 schemas must reject control characters. The KOT PII guard matches substrings, so a customer name inside a menu item name (e.g. "Pal" / "Palak Paneer") would block KOT enqueue. The API error handler must never echo PostgreSQL error detail. `seed-isolation` misses dynamic `import()`. |

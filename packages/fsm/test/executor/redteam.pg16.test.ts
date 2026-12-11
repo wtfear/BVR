@@ -140,6 +140,18 @@ describe('RT-B hostile input', () => {
     expect(await outcome(exec({ machine: k as 'checkout', id: sid, event: 'UPDATE_CART', actor: 'CUSTOMER' }))).not.toMatch(/^UNEXPECTED|^ok$/);
     expect(await one(`SELECT status FROM checkout_sessions WHERE id = $1`, [sid])).toEqual({ status: 'PAYMENT_METHOD' });
   });
+
+  it.each([['constructor'], ['__proto__'], ['toString'], ['hasOwnProperty'], ['valueOf'], ['orders']])('a machine name outside the six (%s) is VALIDATION_ERROR before any SQL, even with a real refund id (audit 2026-12-11)', async (k) => {
+    // A real refund id makes anchor()'s default branch succeed, so only an explicit allow-list stops the name from
+    // reaching MACHINES[k] / sql.raw(MACHINE_TABLE[k]) (execute.ts rowState).
+    const attempt = await attemptFor(await session(newPhone()));
+    const order = created(await capture(attempt, 43000), 'order');
+    const refund = uuidv7();
+    await adminQuery(env.tdb, `INSERT INTO refund_ledger (id, order_id, payment_attempt_id, refund_id, amount_paise, reason, status) VALUES ($1, $2, $3, $4, 100, 'ADMIN_DISCRETION', 'REFUND_DUE')`, [refund, order, attempt, `rf_${refund}`]);
+    expect(await outcome(exec({ machine: k as 'refund', id: refund, event: 'TRIGGER_CF_REFUND_API', actor: 'SYSTEM' }))).toBe('VALIDATION_ERROR');
+    expect(await outcome(exec({ machine: k as 'refund', id: null, event: 'ADMIN_DISCRETIONARY_REFUND', actor: 'ADMIN', actorId: COUNTER, data: { orderId: order } }))).toBe('VALIDATION_ERROR');
+    expect(await one(`SELECT status, version FROM refund_ledger WHERE id = $1`, [refund])).toEqual({ status: 'REFUND_DUE', version: 1 });
+  });
 });
 
 describe('RT-C money', () => {
@@ -163,10 +175,15 @@ describe('RT-C money', () => {
 
 describe('RT-D actor forging', () => {
   it('a customer, a rider or Cashfree cannot run Counter commands; a rider without an id cannot act', async () => {
-    const { order, aid } = await dispatched();
-    for (const actor of ['CUSTOMER', 'DELIVERY_BOY', 'CASHFREE'] as const) {
-      expect(await outcome(exec({ machine: 'order', id: order, event: 'COUNTER_CANCEL', actor, actorId: uuidv7(), facts: { reason: 'x' } })), actor).not.toMatch(/^UNEXPECTED|^ok$/);
+    // COUNTER_ACCEPT is valid in ORDER_PLACED (C1:L283), so the refusal is the role check, not the state (audit
+    // 2026-12-11: this used to send a non-existent COUNTER_CANCEL to a DISPATCHED order, which any actor fails).
+    const placed = created(await capture(await attemptFor(await session(newPhone())), 43000), 'order');
+    for (const actor of ['CUSTOMER', 'DELIVERY_BOY', 'CASHFREE', 'SYSTEM'] as const) {
+      expect(await outcome(exec({ machine: 'order', id: placed, event: 'COUNTER_ACCEPT', actor, actorId: uuidv7() })), actor).toBe('FORBIDDEN_ROLE');
     }
+    expect(await one(`SELECT status, version FROM orders WHERE id = $1`, [placed])).toEqual({ status: 'ORDER_PLACED', version: 1 });
+    expect((await exec({ machine: 'order', id: placed, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER })).status).not.toBe('ORDER_PLACED'); // positive control
+    const { order, aid } = await dispatched();
     expect(await outcome(exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', data: { pin: '0000' } }))).toBe('FORBIDDEN_ROLE');
     expect(await one(`SELECT status FROM orders WHERE id = $1`, [order])).toEqual({ status: 'DISPATCHED' });
   });
@@ -188,12 +205,22 @@ describe('RT-E PII never reaches the event log (CLAUDE.md §5)', () => {
       FROM order_state_events WHERE order_id = $1 OR aggregate_id = $2`, [order, sid]);
     expect(ev.n).toBeGreaterThan(5);
     for (const secret of [phone, phone.slice(3), 'Robert', 'Prakasham', 'DELETE FROM customers', pin === '0000' ? 'never-matches' : `"${pin}"`]) expect(ev.blob, secret).not.toContain(secret);
+    // the PIN as a bare value too (a number or an unquoted string), in any metadata leaf, at any depth (audit 2026-12-11)
+    const leaves = (v: unknown): string[] => v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [String(v)];
+    const meta = (await adminQuery<{ m: unknown }>(env.tdb, `SELECT metadata_json AS m FROM order_state_events WHERE (order_id = $1 OR aggregate_id = $2) AND metadata_json IS NOT NULL`, [order, sid])).rows.flatMap((r) => leaves(r.m));
+    expect(meta.filter((x) => x === pin || x === String(Number(pin)) || new RegExp(`(^|\\D)${pin}(\\D|$)`).test(x))).toEqual([]);
   });
 });
 
 describe('RT-F database privilege abuse as app_runtime', () => {
   const denied = async (q: string) => {
     try { await sql.raw(q).execute(env.db); return 'ALLOWED'; } catch (e) { return (e as { code?: string }).code ?? 'error'; }
+  };
+  /** Runs q as app_runtime inside a transaction that is always rolled back; 'ALLOWED' or the SQLSTATE. */
+  const probe = async (q: string) => {
+    const ROLLBACK = new Error('rollback');
+    try { await env.db.transaction().execute(async (t) => { await sql.raw(q).execute(t); throw ROLLBACK; }); return 'never'; }
+    catch (e) { return e === ROLLBACK ? 'ALLOWED' : (e as { code?: string }).code ?? 'error'; }
   };
   it.each([
     ['TRUNCATE order_state_events'],
@@ -208,7 +235,28 @@ describe('RT-F database privilege abuse as app_runtime', () => {
     ["COPY (SELECT 1) TO PROGRAM 'whoami'"],
     ["SELECT pg_read_file('postgresql.conf')"],
     ['CREATE EXTENSION IF NOT EXISTS dblink'],
-  ])('%s is refused', async (q) => {
-    expect(await denied(q)).not.toBe('ALLOWED');
+  ])('%s is refused with 42501 insufficient_privilege (not just any error)', async (q) => {
+    expect(await denied(q)).toBe('42501');
+  });
+
+  it.each([
+    ['DELETE FROM orders'], ['DELETE FROM refund_ledger'], ['DELETE FROM payment_attempts'], ['DELETE FROM cash_handover_ledger'],
+    ["SELECT setval('order_state_events_event_seq_seq', 1)"], ['UPDATE webhook_events SET event_type = event_type'],
+    ['UPDATE rider_shift_settlements SET expected_paise = expected_paise'], ['SELECT count(*) FROM pg_authid'], ['CREATE SCHEMA evil'],
+  ])('%s is refused with 42501 (rolled back either way)', async (q) => {
+    expect(await probe(q)).toBe('42501');
+  });
+
+  // Accepted today, by design or as a recorded gap (audit 2026-12-11): pinned here so a change is noticed.
+  // pgboss is owned by app_runtime (errata #1); a role may set its own options (PostgreSQL); money columns are
+  // guarded by the FSM, not the DB (audit P2: column grants / trigger need migration 0008 + Rule 9).
+  it.each([
+    ['CREATE TABLE pgboss.audit_probe (x int)'],
+    ['ALTER ROLE app_runtime SET statement_timeout = 0'],
+    ['UPDATE orders SET total_paise = total_paise'],
+    ['UPDATE payment_attempts SET amount_paise = amount_paise'],
+    ['UPDATE refund_ledger SET amount_paise = amount_paise'],
+  ])('documented, rolled back: %s is currently accepted', async (q) => {
+    expect(await probe(q)).toBe('ALLOWED');
   });
 });

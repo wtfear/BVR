@@ -23,7 +23,7 @@ import { OTP_MAX_ATTEMPTS } from '../machines/assignment.js';
 import { resolveTransition, type Actor, type Effect, type MachineDef } from '../machines/types.js';
 import { currentAssignment, loadCtx, orderCreateCtx, refundCtx, type AnyCtx, type LoadEnv } from './context.js';
 import { discoverAndLock, GraphChanged, type Graph } from './graph.js';
-import { MACHINE_TABLE, type Command, type ExecMachine, type ExecResult, type ExecutorDeps, type PrintView } from './types.js';
+import { EXEC_MACHINES, MACHINE_TABLE, type Command, type ExecMachine, type ExecResult, type ExecutorDeps, type PrintView } from './types.js';
 
 const MAX_GRAPH_RETRIES = 3;
 /** Cascades that legitimately find no row: the target already moved on (C1 SM4 L347, SM2 sibling terminate). */
@@ -738,6 +738,9 @@ async function createFromCommand(run: Run): Promise<string> {
  * refusal. Bound parameters already made it harmless; this makes it a clean VALIDATION_ERROR.
  */
 function assertIds(cmd: Command): void {
+  // The machine name picks a table for sql.raw (rowState) and a definition (MACHINES[m]): only the six own names
+  // pass, never an inherited key such as 'constructor' (audit 2026-12-11; used to reach SQL as function text).
+  if (typeof cmd.machine !== 'string' || !EXEC_MACHINES.includes(cmd.machine)) throw new GatewayError('VALIDATION_ERROR', { detail: 'machine' });
   const d = cmd.data ?? {};
   const ids: Array<[string, unknown]> = [['id', cmd.id], ['actor_id', cmd.actorId], ['rider_id', d.riderId], ['zone_id', d.zoneId], ['order_id', d.orderId], ['payment_attempt_id', d.paymentAttemptId]];
   for (const [name, v] of ids) {
