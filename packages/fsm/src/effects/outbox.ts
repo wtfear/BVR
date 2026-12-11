@@ -43,7 +43,7 @@ export type WaInput =
   | ({ message: 'WA3'; assignmentId: string; riderName: string; riderPhone: string; pin: string; resendCount: number } & OrderRef)
   | ({ message: 'WA4' } & OrderRef)
   | ({ message: 'BOY_WA'; assignmentId: string; areaTag: string; paymentMode: PaymentMode; totalPaise: number } & OrderRef)
-  | { message: 'COD_OTP'; checkoutSessionId: string; otp: string; sendSeq: number; to: string };
+  | { message: 'COD_OTP'; checkoutSessionId: string; otpId: string; otp: string; to: string };
 
 export interface TemplateVars { body: Array<string | Sealed>; button?: 'STATUS_LINK' }
 
@@ -58,7 +58,7 @@ function check(i: WaInput): void {
   if (i.message === 'COD_OTP') {
     if (!UUID_RE.test(i.checkoutSessionId)) bad('checkout session id');
     if (!/^\d{6}$/.test(i.otp)) bad('OTP must be 6 digits');
-    if (!Number.isSafeInteger(i.sendSeq) || i.sendSeq < 0) bad('sendSeq');
+    if (!UUID_RE.test(i.otpId)) bad('otp id');
     return;
   }
   if (!UUID_RE.test(i.orderId)) bad('order id');
@@ -83,12 +83,12 @@ export function buildWa(keys: SecretKeys, i: WaInput): { dedupKey: string; vars:
     case 'WA2_REFUND': return { dedupKey: `WA2:${i.orderId}`, orderId: i.orderId, assignmentId: null,
       vars: { body: [i.displayCode, WA2_REASON_TEXT[i.reason], `Full refund of ₹${rupees(i.refundPaise)} has been initiated to your original payment method.`] } };
     case 'WA2_NEUTRAL': return { dedupKey: `WA2:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode, WA2_REASON_TEXT[i.reason], WA2_NEUTRAL_TEXT] } };
-    case 'WA3': return { dedupKey: `WA3:${i.assignmentId}:${i.resendCount}`, orderId: i.orderId, assignmentId: i.assignmentId,
+    case 'WA3': return { dedupKey: `assign:${i.assignmentId}:wa3:r${i.resendCount}`, orderId: i.orderId, assignmentId: i.assignmentId,
       vars: { body: [i.displayCode, clean(i.riderName, 30), nationalNumber(i.riderPhone), s(i.pin)] } };
     case 'WA4': return { dedupKey: `WA4:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode], button: 'STATUS_LINK' } };
     case 'BOY_WA': return { dedupKey: `BOY_WA:${i.assignmentId}`, orderId: i.orderId, assignmentId: i.assignmentId,
       vars: { body: [i.displayCode, clean(i.areaTag, 40), i.paymentMode === 'COD' ? `COD ₹${rupees(i.totalPaise)}` : 'Prepaid'] } };
-    case 'COD_OTP': return { dedupKey: `COD_OTP:${i.checkoutSessionId}:${i.sendSeq}`, orderId: null, assignmentId: null, vars: { body: [s(i.otp)] } };
+    case 'COD_OTP': return { dedupKey: `cod_otp:${i.otpId}`, orderId: null, assignmentId: null, vars: { body: [s(i.otp)] } };
   }
 }
 

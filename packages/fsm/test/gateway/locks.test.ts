@@ -71,3 +71,22 @@ describe('LockTracker (BD-07b)', () => {
     expect(() => t.claim('orders', ['00000000-0000-7000-8000-000000000001'])).toThrow(LockOrderError);
   });
 });
+
+describe('LockTracker.adopt (BD-49: rows this transaction inserted)', () => {
+  it('a row inserted by this txn counts as held without a rank check, so later CAS on it is allowed', () => {
+    const t = new LockTracker();
+    t.claim('payment_attempts', ['b']);
+    t.adopt('orders', ['new-order']);
+    expect(t.holds('orders')).toBe(true);
+    expect(() => t.claim('orders', ['new-order'])).not.toThrow();
+    expect(() => t.claim('orders', ['other'])).toThrow(LockOrderError);
+  });
+  it('does not lower the rank ceiling or bypass BD-07a: nothing new after event_seq', () => {
+    const t = new LockTracker();
+    t.adopt('orders', ['o']);
+    t.claim('customers', ['c']);
+    expect(() => t.claim('delivery_assignments', ['d'])).toThrow(LockOrderError);
+    t.claim('event_seq');
+    expect(() => t.adopt('orders', ['o2'])).toThrow(LockOrderError);
+  });
+});

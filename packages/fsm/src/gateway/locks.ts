@@ -56,6 +56,18 @@ export class LockTracker {
     this.#maxRank = rank;
   }
 
+  /**
+   * BD-49: record rows this transaction just INSERTED as held. No other transaction can be waiting on a row
+   * that did not exist, so no rank check applies; later CAS on the new row then passes claim(). Not allowed
+   * after event_seq (BD-07a: events are the last step).
+   */
+  adopt(table: LockTable, keys: readonly string[]): void {
+    if (this.#maxRank === LOCK_RANK.event_seq) throw new LockOrderError(`${table} insert after event_seq (BD-07a)`);
+    const held = this.#held.get(table) ?? new Set<string>();
+    for (const k of keys) held.add(k.toLowerCase());
+    this.#held.set(table, held);
+  }
+
   holds(table: LockTable): boolean {
     return table === 'event_seq' ? this.#maxRank === LOCK_RANK.event_seq : (this.#held.get(table)?.size ?? 0) > 0;
   }

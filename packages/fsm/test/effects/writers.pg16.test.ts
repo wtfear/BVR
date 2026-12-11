@@ -68,7 +68,7 @@ describe('outbox writer (BD-24, BD-48)', () => {
     const { id, inserted } = await withOrder(w.order, (t) => enqueueWa(t, keys, wa3(0)));
     expect(inserted).toBe(true);
     const row = await outboxRow(id);
-    expect(row).toMatchObject({ template_name: 'out_for_delivery_dispatch', recipient_phone: CUSTOMER_PHONE, status: 'PENDING', order_id: w.order, assignment_id: w.assignment, dedup_key: `WA3:${w.assignment}:0` });
+    expect(row).toMatchObject({ template_name: 'out_for_delivery_dispatch', recipient_phone: CUSTOMER_PHONE, status: 'PENDING', order_id: w.order, assignment_id: w.assignment, dedup_key: `assign:${w.assignment}:wa3:r0` });
     expect(row?.template_vars_json.body.slice(0, 3)).toEqual([w.displayCode, 'Ravi Kumar', '9000000004']);
     const pinParam = row?.template_vars_json.body[3];
     expect(isSealed(pinParam)).toBe(true);
@@ -81,16 +81,18 @@ describe('outbox writer (BD-24, BD-48)', () => {
     expect(first.inserted).toBe(false);
     const resend = await withOrder(w.order, (t) => enqueueWa(t, keys, wa3(1, '7730')));
     expect(resend.inserted).toBe(true);
-    expect((await outboxRow(resend.id))?.dedup_key).toBe(`WA3:${w.assignment}:1`);
+    expect((await outboxRow(resend.id))?.dedup_key).toBe(`assign:${w.assignment}:wa3:r1`);
   });
 
-  it('returning_cod_otp: the 6-digit OTP is sealed and never stored; one row per send sequence', async () => {
-    const i = { message: 'COD_OTP' as const, checkoutSessionId: w.session, otp: '619204', sendSeq: 0, to: CUSTOMER_PHONE };
+  it('returning_cod_otp: the 6-digit OTP is sealed and never stored; one row per OTP, dedup_key cod_otp:{otpId} (C1:L181)', async () => {
+    const otpId = uuidv7();
+    const i = { message: 'COD_OTP' as const, checkoutSessionId: w.session, otpId, otp: '619204', to: CUSTOMER_PHONE };
     const r = await tx(async (t) => { await lockRows(t, 'checkout_sessions', [w.session]); return enqueueWa(t, keys, i); });
     const row = await outboxRow(r.id);
     expect(row?.template_name).toBe('returning_cod_otp');
     expect(JSON.stringify(row)).not.toMatch(/619204/);
     expect(row?.order_id).toBeNull();
+    expect(row?.dedup_key).toBe(`cod_otp:${otpId}`);
     const again = await tx(async (t) => { await lockRows(t, 'checkout_sessions', [w.session]); return enqueueWa(t, keys, i); });
     expect(again).toEqual({ id: r.id, inserted: false });
   });
@@ -117,17 +119,17 @@ describe('outbox writer (BD-24, BD-48)', () => {
     expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, { ...wa3(2), to: '+15551234567' })))).toBe('OUTBOX_INPUT');
     expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, wa3(2, '48210'))))).toBe('OUTBOX_INPUT');
     expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, wa3(4))))).toBe('OUTBOX_INPUT');
-    expect(await rule(tx(async (t) => { await lockRows(t, 'checkout_sessions', [w.session]); return enqueueWa(t, keys, { message: 'COD_OTP', checkoutSessionId: w.session, otp: '61920', sendSeq: 9, to: CUSTOMER_PHONE }); }))).toBe('OUTBOX_INPUT');
+    expect(await rule(tx(async (t) => { await lockRows(t, 'checkout_sessions', [w.session]); return enqueueWa(t, keys, { message: 'COD_OTP', checkoutSessionId: w.session, otpId: uuidv7(), otp: '61920', to: CUSTOMER_PHONE }); }))).toBe('OUTBOX_INPUT');
   });
 
   it('needs the parent lock (orders for order messages, checkout_sessions for the COD OTP)', async () => {
     expect(await rule(tx((t) => enqueueWa(t, keys, wa3(2))))).toBe('PARENT_LOCK_REQUIRED');
-    expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, { message: 'COD_OTP', checkoutSessionId: w.session, otp: '619204', sendSeq: 5, to: CUSTOMER_PHONE })))).toBe('PARENT_LOCK_REQUIRED');
+    expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, { message: 'COD_OTP', checkoutSessionId: w.session, otpId: uuidv7(), otp: '619204', to: CUSTOMER_PHONE })))).toBe('PARENT_LOCK_REQUIRED');
   });
 
   it('a rolled-back command leaves no outbox row', async () => {
     await expect(withOrder(w.order, async (t) => { await enqueueWa(t, keys, wa3(3)); throw new Error('boom'); })).rejects.toThrow('boom');
-    expect((await sql`SELECT 1 FROM notification_outbox WHERE dedup_key = ${`WA3:${w.assignment}:3`}`.execute(env.db)).rows).toHaveLength(0);
+    expect((await sql`SELECT 1 FROM notification_outbox WHERE dedup_key = ${`assign:${w.assignment}:wa3:r3`}`.execute(env.db)).rows).toHaveLength(0);
   });
 });
 

@@ -6,7 +6,10 @@
 //  - BD-36 + BD-48: orders.status_token stores SHA-256(token). The token itself is HMAC-SHA256(order id) under a
 //    sub-key derived with HKDF from OTP_ENC_KEY, so the server can re-issue it (WA #4 rating link, poll-cashfree)
 //    without ever storing it. 256 bits, base64url (C1:L968).
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
+//  - BD-49: the 4-digit handover PIN and the 6-digit COD OTP are stored as HMAC-SHA256 under their own HKDF
+//    sub-key, over salt ‖ row id ‖ code. With only 10^4 / 10^6 codes a slow hash would not stop an offline guess;
+//    the key does, so a database copy alone cannot reveal a PIN.
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 export class SecretKeyError extends Error {
   override readonly name = 'SecretKeyError';
@@ -84,4 +87,34 @@ export function regenerateStatusToken(keys: SecretKeys, orderId: string, storedH
     if (want.length === got.length && timingSafeEqual(want, got)) return token;
   }
   return null;
+}
+
+export type CodeKind = 'handover_pin' | 'cod_otp';
+const CODE: Record<CodeKind, { info: string; digits: number; re: RegExp }> = {
+  handover_pin: { info: 'bvr:handover_pin:v1', digits: 4, re: /^\d{4}$/ },
+  cod_otp: { info: 'bvr:cod_otp:v1', digits: 6, re: /^\d{6}$/ },
+};
+const codeMac = (k: SecretKey, kind: CodeKind, rowId: string, salt: string, code: string): string =>
+  createHmac('sha256', Buffer.from(hkdfSync('sha256', k.key, Buffer.alloc(0), CODE[kind].info, 32)))
+    .update(`${salt}\u0000${rowId.toLowerCase()}\u0000${code}`, 'utf8').digest('hex');
+
+/** A uniformly random code with leading zeros kept. */
+export const newCode = (kind: CodeKind): string => String(randomInt(0, 10 ** CODE[kind].digits)).padStart(CODE[kind].digits, '0');
+export const newSalt = (): string => randomBytes(16).toString('hex');
+
+/** Hash to store (otp_hash), bound to the row it belongs to (delivery_assignments.id / cod_verification_otps.id). */
+export function hashCode(keys: SecretKeys, kind: CodeKind, rowId: string, salt: string, code: string): string {
+  if (!CODE[kind].re.test(code)) throw new Error(`${kind} must be ${CODE[kind].digits} digits`);
+  return codeMac(keys.current, kind, rowId, salt, code);
+}
+
+/** Constant-time check against the current key, then the previous one (rotation). Malformed input is false. */
+export function verifyCode(keys: SecretKeys, kind: CodeKind, rowId: string, salt: string, code: string, storedHash: string): boolean {
+  if (!CODE[kind].re.test(code) || !/^[0-9a-f]{64}$/.test(storedHash)) return false;
+  const want = Buffer.from(storedHash, 'hex');
+  let ok = false;
+  for (const k of [keys.current, keys.previous]) {
+    if (k && timingSafeEqual(want, Buffer.from(codeMac(k, kind, rowId, salt, code), 'hex'))) ok = true;
+  }
+  return ok;
 }

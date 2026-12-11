@@ -8,3 +8,4 @@ export * from './pure/index.js';
 export * from './machines/index.js';
 export * from './gateway/index.js';
 export * from './effects/index.js';
+export * from './executor/index.js';

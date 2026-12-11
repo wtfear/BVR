@@ -1,0 +1,3 @@
+// Slice 1.10c command executor (BD-49).
+export { executeCommand, findAttemptByGatewayOrderId, SET_FIELDS } from './execute.js';
+export { EXEC_MACHINES, MACHINE_TABLE, type Command, type CommandData, type ExecMachine, type ExecResult, type ExecutorDeps, type Facts, type PrintView } from './types.js';

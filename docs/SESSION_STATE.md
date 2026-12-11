@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **P2 approved 2026-12-10** (BD-43 a–l and the BD-02/03/04/07c encodings LOCKED). **1.10a done** (gateway core: lock ranks, CAS, event log, Class A/B idempotency, BD-26(a); BD-44). **Slice 1 verification gate** `pnpm verify:slice1` + git hooks + schema-hygiene suite (BD-46). **Migration 0007** (BD-45, owner-approved 2026-12-11; applied to the dev DB) + `pnpm bench:db` (BD-47). **1.10b done** (effect writers: BD-24 sealing, derived status token, outbox, display code, print/E25, refund, cash ledger, DB-22; BD-48). **Next: 1.10c command executor.**
+- **Active slice:** **1 — IN PROGRESS.** 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **P2 approved 2026-12-10** (BD-43 a–l and the BD-02/03/04/07c encodings LOCKED). **1.10a done** (gateway core: lock ranks, CAS, event log, Class A/B idempotency, BD-26(a); BD-44). **Slice 1 verification gate** `pnpm verify:slice1` + git hooks + schema-hygiene suite (BD-46). **Migration 0007** (BD-45, owner-approved 2026-12-11; applied to the dev DB) + `pnpm bench:db` (BD-47). **1.10b done** (effect writers, BD-48). **1.10c done** (command executor: graph locking, context from locked rows, cascades + BD-43j, pre-CAS writes, keyed PIN/OTP, flows F1–F6; BD-49). **Next: 1.11 SSE replay.**
 - **Branch:** `feat/slice-1-domain` (from `chore/slice-0-workspace` @ `c85a016`), local only. Nothing pushed (BD-10).
 - **Last verified commit:** `085ea5f` (Slice 1.10b) — `pnpm verify:slice1` **ALL PASS** (verify:slice0 384 tests / 25 files; test:pg16 183/183 / 11 files; codegen OK; 0 leftover test DBs; dev ledger 7/7 hashes match). Effect-writer mutants: 30/31 caught, 1 equivalent.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
@@ -52,7 +52,7 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 - [x] BD-27 `init-db.sql` least privilege (1.1, `30503e0`; verified live) · [x] census assertions (1.4)
 - [x] BD-26(b) SM1 `SESSION_EXPIRED` guard counts INITIATED + PENDING (1.9; mutant caught)
 - [x] BD-26(a) Class B Txn 1 conditional expiry-extend UPDATE + `checkout-classb-expiry-race.pg16.test.ts` (1.10a; 4 race cases, mutants caught)
-- [ ] BD-24 outbox writer encrypts secret params via `OTP_ENC_KEY` port + `outbox-secrets.test.ts` (1.10)
+- [x] BD-24 outbox writer seals secret params via `OTP_ENC_KEY` (1.10b; `effects/writers.pg16.test.ts` "outbox writer (BD-24)")
 - [x] BD-08.1–3 DTOs + route rows in `contracts/rest.ts` (1.7) · owner may replace the interim `INVALID_STATE_TRANSITION` copy (BD-41c)
 
 **Slice 2 checklist:**
@@ -71,6 +71,6 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 ## Next sub-task
 **Every session: run `pnpm verify:slice1` first (needs `pnpm db:up`); it must print ALL PASS.** Performance check (optional, machine-dependent): `pnpm bench:db` (add `--scale stress` for 10× volume).
 
-P2 approved 2026-12-10. 1.10a done.
-**Slice 1.10c — command executor** (BD-43j, BD-48 j; C2 §5.2 L237–257): from the machine tables, compute the tables each command can reach; lock those rows in ascending rank before any change (webhooks: unlocked pre-lookup first, RT-11); load guard data from the locked rows; run cascades, skipping a row already transitioned in the same command (BD-43j); append events last. Prove end-to-end on C1 flows: prepaid happy path, COD, failure + refund, reassign, PRINTER_KOT cancel (E25), offline handover. Files: `packages/fsm/src/gateway/*`, `packages/fsm/src/effects/*` + pg16 tests.
+P2 approved 2026-12-10. 1.10a, 1.10b, 1.10c done.
+**Slice 1.11 — SSE replay** (C2 §6 L461–489, API §6 L284–302, BD-07a, BD-R17/R18): `Last-Event-ID` replay from `order_state_events` by `event_seq` with role-scoped channels and zero PII in frames; gapless under concurrent writers (AT-01b). Owner items waiting: BD-48(e) WA #2 copy; BD-49(m) four notes (OTP lock rank, OTP hash wording, WA #2 without an order, gst_mode timing).
 Never edit 0001–0007; schema changes need a new 0008+ migration (Rule 9), then `pnpm db:codegen`. Slice 2 purge must delete refresh tokens by `created_at` (BD-45 note).

@@ -176,3 +176,16 @@ person's saved addresses and order history to anyone who types their number and 
 | Money integrity (DB-22) | **PASS** | Cash ledger amount comes from the settlement, never the caller; refunds ≤ captured, > 0, captured attempt of the same order only; settlement only for COD. |
 | SQL injection | **PASS** | All values are bind parameters; no `sql.raw` in the writers. |
 | Rollback safety | **PASS** | A rolled-back command leaves no outbox row, no print push, and no display-code gap. |
+
+### 2026-12-11 — Slice 1.10c command executor (auth-adjacent guards, secrets, SQL, money, concurrency) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Caller cannot assert DB facts | **PASS** | Guard data (statuses, amounts, attempts, rider, cash expected) is read from locked rows; caller facts are allow-listed per machine and default to refusing values. Mutants making the amount check or rider-is-self always true were caught. |
+| Rider identity (IDOR) | **PASS** | A rider acting on another rider's assignment → `FORBIDDEN_ROLE NOT_ASSIGNED_RIDER`; a revoked rider → `ASSIGNMENT_REVOKED`. |
+| Handover PIN / COD OTP at rest | **PASS** | Keyed HMAC-SHA256 (HKDF sub-keys), bound to salt and row id; a stolen hash cannot be checked without the key (test). PIN ciphertext sealed for RT-19. Plaintext only in the sealed outbox param. |
+| COD OTP brute force | **PASS** | A guess spends an attempt before comparison in one UPDATE; refusals are committed; 8 parallel guesses → attempts = 3; the right code after 3 misses is refused. |
+| Money | **PASS** | Webhook amount must equal the attempt (Invariant 4); refunds = captured amount of the order's captured attempt; cash must equal `expected_paise` (RT-04) and a typo never rolls recorded cash back; integer tax split. |
+| Concurrency | **PASS** | Duplicate webhooks → one order; double dispatch → one assignment; bag cap holds under a race; every command runs under the BD-07b tracker. |
+| SQL injection | **PASS** | Bind parameters throughout; `sql.raw` only on constant table/key names. |
+| Open | NOTE | `cod_verification_otps` lock has no BD-07b rank yet (BD-49 m1, owner). |

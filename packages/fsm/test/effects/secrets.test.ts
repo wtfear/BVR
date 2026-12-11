@@ -1,7 +1,7 @@
 // Slice 1.10b — BD-24 secret sealing (AES-256-GCM, key id "v1:") and BD-36/BD-48 derived status tokens.
 import { describe, it, expect } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { parseSecretKey, secretKeys, seal, open, isSealed, issueStatusToken, hashStatusToken, regenerateStatusToken, SecretKeyError } from '../../src/effects/secrets.js';
+import { parseSecretKey, secretKeys, seal, open, isSealed, issueStatusToken, hashStatusToken, regenerateStatusToken, SecretKeyError, newCode, newSalt, hashCode, verifyCode } from '../../src/effects/secrets.js';
 
 const hex = () => randomBytes(32).toString('hex');
 const K1 = `v1:${hex()}`;
@@ -95,5 +95,43 @@ describe('status token (BD-36 + BD-48: derived, never stored)', () => {
   });
   it('refuses a non-UUID order id', () => {
     expect(() => issueStatusToken(keys, 'abc')).toThrow();
+  });
+});
+
+describe('handover PIN / COD OTP hashing (BD-49 D2; C1:L348 constant-time match, C1:L181 salted)', () => {
+  const A = '0190c8a0-0000-7000-8000-000000000001';
+  const salt = 'a'.repeat(32);
+  it('new codes are 4 (PIN) or 6 (OTP) digits, leading zeros kept, and vary', () => {
+    const pins = new Set(Array.from({ length: 200 }, () => newCode('handover_pin')));
+    for (const p of pins) expect(p).toMatch(/^\d{4}$/);
+    expect(pins.size).toBeGreaterThan(150);
+    expect(newCode('cod_otp')).toMatch(/^\d{6}$/);
+    expect(newSalt()).toMatch(/^[0-9a-f]{32}$/);
+    expect(newSalt()).not.toBe(newSalt());
+  });
+  it('verifies only the right code for the right row and salt; the stored hash is keyed (not a plain salted SHA-256)', async () => {
+    const h = hashCode(keys, 'handover_pin', A, salt, '0042');
+    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(verifyCode(keys, 'handover_pin', A, salt, '0042', h)).toBe(true);
+    expect(verifyCode(keys, 'handover_pin', A, salt, '0043', h)).toBe(false);
+    expect(verifyCode(keys, 'handover_pin', A.replace(/1$/, '2'), salt, '0042', h)).toBe(false);
+    expect(verifyCode(keys, 'handover_pin', A, 'b'.repeat(32), '0042', h)).toBe(false);
+    expect(verifyCode(keys, 'cod_otp', A, salt, '0042', h)).toBe(false);
+    const { createHash } = await import('node:crypto');
+    for (const plain of [salt + '0042', '0042' + salt, `${salt}:${A}:0042`]) expect(createHash('sha256').update(plain).digest('hex')).not.toBe(h);
+  });
+  it('a stolen hash without the key cannot be checked: another key gives a different hash for every PIN', () => {
+    const h = hashCode(keys, 'handover_pin', A, salt, '7777');
+    expect(verifyCode(secretKeys(K2), 'handover_pin', A, salt, '7777', h)).toBe(false);
+  });
+  it('still verifies after a key rotation via the previous key', () => {
+    const h = hashCode(keys, 'cod_otp', A, salt, '123456');
+    expect(verifyCode(secretKeys(K2, K1), 'cod_otp', A, salt, '123456', h)).toBe(true);
+  });
+  it('malformed input never matches and never throws', () => {
+    const h = hashCode(keys, 'handover_pin', A, salt, '1234');
+    for (const bad of ['123', '12345', '12a4', '', ' 1234']) expect(verifyCode(keys, 'handover_pin', A, salt, bad, h)).toBe(false);
+    expect(verifyCode(keys, 'handover_pin', A, salt, '1234', 'zz')).toBe(false);
+    expect(() => hashCode(keys, 'handover_pin', A, salt, '12345')).toThrow();
   });
 });
