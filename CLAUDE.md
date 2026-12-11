@@ -34,7 +34,7 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 |---|---|
 | DB / migrations | `docs/DECISIONS.md` (BD-06, BD-07b, BD-R06) · C1 §7.1 L601–959 (0001 DDL L605–958) · C2 §5.5 L310–394 (0002) · C2 §5.6 L395–460 (0004) · PRD §8 L390–512 (0003) · `packages/db/` |
 | FSM machine *n* | C1 §2 L41–66 (Invariants) · the machine's section: SM1 L129–188 · SM2 L189–236 · SM3 L237–298 · SM4 L299–362 · SM5 L363–404 · SM6 L405–437 · SM7 L438–460 · SM8 L461–529 · E-table L1000–1025 · `docs/DECISIONS.md` |
-| Gateway / locks / idempotency | C2 §5.2–5.4 L237–309 · BD-07a/b · `packages/fsm/src/gateway.ts` |
+| Gateway / locks / idempotency | C2 §5.2–5.4 L237–309 · BD-07a/b · `packages/fsm/src/gateway/` (locks.ts, cas.ts, transaction.ts) · `packages/fsm/src/executor/graph.ts` |
 | Pricing / GST / fees | PRD §2 L29–115 · BD-05, BD-R28/R29 · `packages/fsm/src/pure/pricing.ts` |
 | Menu / import / variants | PRD §3 L116–264 · BD-06 |
 | API routes / DTOs / errors | `docs/ROUTE_MANIFEST.md` · API §1.1 L15–34 · §3 L63–128 · §4 L129–232 · §5 L233–283 · BD-08 |
@@ -55,7 +55,7 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 - No PG17/18 features (no native `uuidv7()`, `JSON_TABLE`, `MERGE … RETURNING`). UUIDv7 is generated in the app; UUIDv5 for seeds.
 - Migrations 0001–0004 are FROZEN, extracted verbatim and checksum-locked: never edit. 0005+ are additive and hand-reviewed (BD-06).
 - Every state change goes through `fsm` `runTransition` (version CAS + `order_state_events` append). No raw status UPDATEs.
-- Lock order (BD-07b, ascending only, ascending PK within a rank): 0 `idempotency_keys` · 1 `checkout_sessions` · 2 `orders` · 2b `print_jobs` · 3 `payment_attempts` · 4 `delivery_assignments` · 5 `cod_settlements` · 5b `cash_handover_ledger` · 6 `refund_ledger` · 7 `customers`/`display_code_sequences`/`store_*`/`staff_users` · 8 `notification_outbox` · 9 advisory `bvr:event_seq` → event insert (always last, BD-07a).
+- Lock order (BD-07b, ascending only, ascending PK within a rank): 0 `idempotency_keys` · 1 `checkout_sessions` · 1b `cod_verification_otps` (BD-49(m)(1)) · 2 `orders` · 2b `print_jobs` · 3 `payment_attempts` · 4 `delivery_assignments` · 5 `cod_settlements` · 5b `cash_handover_ledger` · 6 `refund_ledger` · 7 `customers`/`display_code_sequences`/`store_*`/`staff_users` · 8 `notification_outbox` · 9 advisory `bvr:event_seq` → event insert (always last, BD-07a).
 - Webhooks: unlocked pre-lookup first. Sweeps: `FOR UPDATE SKIP LOCKED LIMIT 25`, one txn per row.
 - No PII in `order_state_events.metadata_json`. `app_runtime` has no UPDATE/DELETE on `order_state_events`.
 
@@ -81,13 +81,14 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 pnpm install --frozen-lockfile
 pnpm verify:slice0            # verify:docs, verify:eol, typecheck, lint, lint:dag, lint:dag:selftest, test:unit
 pnpm verify:fast              # per-commit: typecheck, lint, lint:dag, test:unit
+pnpm verify:slice1            # full gate (needs pnpm db:up): verify:slice0 + frozen checksums + test:pg16 + codegen drift + dev ledger
 pnpm build:web ; pnpm measure:web
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict
 ```
-- Stubs (`test:pg16`, `db:*`, `dev`, `check:bundle-budget`) exit 1 until their slice lands. A stub is never a passing gate.
+- `test:pg16` and `db:*` are real since Slice 1 (`db:reset` wipes the dev DB volume: owner OK first). Stubs still exiting 1 until their slice lands: `dev`, `check:bundle-budget`. A stub is never a passing gate.
 - Use `curl.exe`, not `curl`. Local dev Postgres: `BVR_PG_PORT=5433`, because native PG holds 5432 on the dev box (BD-20).
 - Go (Slice 3+): `go vet ./...` ; `go test ./...` ; `govulncheck ./...`
 
 ## 10. Git
-- One numbered sub-task = one Conventional Commit on the slice branch. Never commit to `main`. Push or open a PR only with owner approval (BD-10).
+- One numbered sub-task = one Conventional Commit. Solo workflow (owner, 2026-12-11): committing directly on `main` is allowed; a feature branch is optional. Every commit on `main` must pass `pnpm verify:slice1` locally first, and `main` must stay green in GitHub CI. Push (fast-forward only, never force) or open a PR only with owner approval (BD-10).
 - Pure moves/renames and EOL changes get their own commits. Commit bodies cite doc lines / `BD-xx` and end with the Co-Authored-By trailer.
