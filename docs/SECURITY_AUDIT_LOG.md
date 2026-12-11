@@ -284,3 +284,19 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Session kill | **PASS** | Deactivation (token_version++) kills access and refresh at once; change-pin bumps the version, revokes every RT row (M9, after adding a row-level assertion) and issues a fresh session after commit. |
 | Forced PIN change | **PASS** | Seeded accounts reach only #23–#25 until they change PIN (403 `PIN_CHANGE_REQUIRED`); weak/same/malformed new PINs → 400 (M8 caught). |
 | For P1 review | OPEN | (1) Per-phone lockout lets anyone who knows a staff number block that login for 5 min (C2's design; Counter can still use a logged-in device). (2) Lock state is in-process and lost on restart; an LRU spray of 10 000 phones could evict a lock (needs many IPs past the 10/m/IP tier and Cloudflare). (3) An access JWT stays valid up to 15 min after logout on a copied cookie; token_version is the kill switch. (4) `Secure` cookies in dev rely on browsers treating http://localhost as a secure context. (5) The "uniform 15ms jitter" reading in BD-62(e). |
+
+### 2026-12-11 — P1 auth red-team review (Slice 2.3) — owner decision
+
+| Item | Decision |
+|---|---|
+| Slice 2.3 entry, OPEN items 1–5 (per-phone lockout DoS, in-process lock state, 15 min access token after logout, `Secure` cookies on http://localhost in dev, BD-62(e) timing reading) | **ACCEPTED by the owner** ("Accept, start 2.4"). Routes that trust the staff JWT may proceed. Items 1–2 are revisited if the api ever runs more than one process. |
+
+### 2026-12-11 — Slice 2.4 command bridge, Class A/B idempotency (BD-63) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Idempotency-Key input | **PASS** | Class A/B routes refuse a missing, empty, non-UUID, UUIDv7, braced or over-long key with 400 before parsing the body; other routes ignore it (`bridge.test.ts`; M2 caught). |
+| Replay confusion | **PASS** | The hash binds route, actor, path params and canonical body: another route, order id, actor or body → 422 `IDEMPOTENCY_HASH_MISMATCH` (M1, M9 caught). |
+| Secrets at rest | **PASS** | Session tokens are never written to `idempotency_keys.response_json`; only the session row ref (M4 caught); a replay mints a fresh token (M3). |
+| Atomicity | **PASS** | Key + command + cookie rows in one transaction; a failing command or a missing minter leaves no key and no row; 5 concurrent duplicates → one commit (M8 caught). |
+| Class B | **PASS** | No open transaction during the external call; client disconnect mid-call still completes Txn 2; ambiguous → 503 Retry-After 2 with the lease released; failed → key deleted. |

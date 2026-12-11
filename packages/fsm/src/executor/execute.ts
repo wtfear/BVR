@@ -671,7 +671,21 @@ function emptyResult(m: ExecMachine): ExecResult {
 }
 
 async function once(db: Kysely<DB>, ports: GatewayPorts, deps: ExecutorDeps, cmd: Command): Promise<ExecResult> {
-  return runTransition(db, ports, async (tx) => {
+  return runTransition(db, ports, (tx) => runInTx(db, tx, deps, cmd));
+}
+
+/**
+ * Runs one command inside a transaction the caller owns (BD-63): the api claims a Class A idempotency key (rank 0)
+ * first, then the command locks its graph (rank 1+) in the same transaction. Throws `GraphChanged` when the rows
+ * moved between discovery and locking: the caller must roll back and rerun the whole unit (`executeCommand` does).
+ */
+export async function executeCommandInTx(db: Kysely<DB>, tx: TxCtx, deps: ExecutorDeps, cmd: Command): Promise<ExecResult> {
+  assertIds(cmd);
+  return runInTx(db, tx, deps, cmd);
+}
+
+async function runInTx(db: Kysely<DB>, tx: TxCtx, deps: ExecutorDeps, cmd: Command): Promise<ExecResult> {
+  {
     const now = (await sql<{ now: Date }>`SELECT now() AS now`.execute(tx.trx)).rows[0]?.now ?? new Date();
     const data = cmd.data ?? {};
     const start = cmd.id !== null ? { machine: cmd.machine, id: cmd.id }
@@ -694,7 +708,7 @@ async function once(db: Kysely<DB>, ports: GatewayPorts, deps: ExecutorDeps, cmd
     run.result.status = fin.status;
     run.result.version = fin.version;
     return run.result;
-  });
+  }
 }
 
 /** QR_SCANNED (new session) and ADMIN_DISCRETIONARY_REFUND (new refund obligation on an order). */

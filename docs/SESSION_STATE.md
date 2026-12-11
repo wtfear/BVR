@@ -1,9 +1,9 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **2 — IN PROGRESS** (plan `docs/plans/SLICE_2_PLAN.md` owner-approved 2026-12-11: A1–A5, D1–D6 → BD-30 amendment, BD-54…BD-62, N-30, N-31). Done: 2.0–2.3. **Now: pause P1** — owner auth red-team review of 2.3 (SECURITY_AUDIT_LOG entry "Slice 2.3 staff auth", OPEN items 1–5) before any route that trusts a JWT. **Next after P1: 2.4** per the plan. **Slice 1 CLOSED 2026-12-11** (1.1–1.13, BD-38…BD-53).
+- **Active slice:** **2 — IN PROGRESS** (plan `docs/plans/SLICE_2_PLAN.md` owner-approved 2026-12-11: A1–A5, D1–D6 → BD-30 amendment, BD-54…BD-63, N-30, N-31). Done: 2.0–2.3. **P1 passed 2026-12-11** (owner accepted OPEN items 1–5). Done: 2.4 (BD-63). **Next: 2.5** Cashfree, Turnstile and WhatsApp adapters, mock + real (`adapters/{cashfree,turnstile,whatsapp}.ts`; undici `MockAgent` tests, 5 s timeouts → `unknown`). Next pause: P2 after 2.7. **Slice 1 CLOSED 2026-12-11** (1.1–1.13, BD-38…BD-53).
 - **Branch:** `main`, pushed to `origin/main` (`wtfear/BVR`). The owner chose a solo direct-to-main workflow on 2026-12-11 (CLAUDE.md §10): fast-forward pushes only, never force, each push needs `verify:slice1` (pre-push hook) and GitHub CI green. `feat/slice-1-domain` is merged and no longer used.
-- **Last verified commit:** Slice 2.3 on top of `74f5e4d` — `pnpm verify:slice1` result recorded in the 2.3 commit body. Not pushed: `origin/main` is at `fa0aa4f` (push needs owner approval, BD-10).
+- **Last verified commit:** Slice 2.4 on top of `1700709` — `pnpm verify:slice1` result recorded in the 2.4 commit body. Not pushed: `origin/main` is at `fa0aa4f` (push needs owner approval, BD-10).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
 
 ## Slice 2 progress
@@ -13,7 +13,8 @@
 | 2.0 | `e2acbf0` | api dependencies (exact approved versions, no install scripts); pg-boss 12 on the boss pool, `pgboss` schema, 5 `stately` queues; BD-27 TEMP check closed (8 pg16 tests, 2 mutants caught) |
 | 2.1 | `bcf15b7` | `config.ts` (DX §4.2; production refuses dev values), `app.ts` factory (UUIDv7 request ids, 64 KiB JSON only, C2:L579 redaction + query-value redaction), error envelope for all 47 codes (BD-60: 500 / 400 / 415, no pg text), #85/#86 health; 97 unit + 2 pg16 tests, 6 mutants caught |
 | 2.2 | `74f5e4d` | Manifest-driven registry (all 86 routes register; method/path/roles/CSRF/limits from `ROUTES`), staff guard (401/403, #12/#16 optional), CSRF Origin + media type before parsing, per-tier rate limits (IP → global → user/phone), trusted-peer `X-Real-IP`, contracts `freeText`/`PhoneInSchema`/`UuidSchema` (BD-61, N-31); 130 new tests, 9 mutants caught |
-| 2.3 | (this commit) | Staff auth #21–#25: Argon2id behind `Semaphore(2)`, per-phone lockout, uniform-time rejects, HS256 JWT with key rotation and token_version kill, rotating SHA-256-stored refresh tokens with 10 s grace and family revoke, forced first PIN change, cookie attributes per C2:L576 (BD-62; RT-08/RT-09 API part); 12 mutants caught. **P1 pause follows.** |
+| 2.3 | `1700709` | Staff auth #21–#25: Argon2id behind `Semaphore(2)`, per-phone lockout, uniform-time rejects, HS256 JWT with key rotation and token_version kill, rotating SHA-256-stored refresh tokens with 10 s grace and family revoke, forced first PIN change, cookie attributes per C2:L576 (BD-62; RT-08/RT-09 API part); 12 mutants caught. **P1 pause follows.** |
+| 2.4 | (this commit) | Command bridge: `executeCommandInTx` (fsm) so a Class A key and its command share one transaction; Idempotency-Key gate (UUIDv4); hash over route + actor + path params + body; ExecResult → HTTP; session cookies minted in-txn with refs only stored; Class B wrapper (no txn across the call, disconnect-safe); 32 MiB CacheStore; never-throwing job port (BD-63); 9 mutants caught. P1 accepted by the owner before this. |
 
 ## Completed milestones (Slice 0)
 | # | Commit | Milestone |

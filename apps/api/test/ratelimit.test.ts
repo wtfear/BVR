@@ -2,6 +2,7 @@
 // 429 RATE_LIMITED + Retry-After (API:L124). The client IP is X-Real-IP only from a trusted (private/loopback)
 // peer, i.e. Caddy (C2:L552-L559); from anyone else the header is ignored.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { testApp, stubStaffAuth, jsonHeaders, type TestApp } from './support/app.js';
 
 let t: TestApp;
@@ -19,7 +20,7 @@ const avail = (o: { ip?: string; peer?: string } = {}) => t.app.inject({
   method: 'GET', url: '/api/store/availability', ...(o.peer ? { remoteAddress: o.peer } : {}), headers: o.ip ? { 'x-real-ip': o.ip } : {},
 });
 const cod = (ip: string, phone: string) => t.app.inject({
-  method: 'POST', url: '/api/checkout/sessions/019b0000-0000-7000-8000-000000000001/cod', headers: { ...jsonHeaders, 'x-real-ip': ip }, payload: { phone, menu_version: 1 },
+  method: 'POST', url: '/api/checkout/sessions/019b0000-0000-7000-8000-000000000001/cod', headers: { ...jsonHeaders, 'x-real-ip': ip, 'idempotency-key': randomUUID() }, payload: { phone, menu_version: 1 }, // #9 is Class A
 });
 
 describe('IP tier (#1 120/m/IP)', () => {
@@ -85,7 +86,7 @@ describe('three tiers on #9 COD (3/h/phone, 5/h/IP, 80/h global; RT-07, C2:L577)
 
 describe('user tier (#64 5/h/user)', () => {
   it('the 6th bulk import in an hour for one user is 429; another user is unaffected', async () => {
-    const cp = (id: string) => t.app.inject({ method: 'POST', url: '/api/admin/menu/bulk-import', headers: { ...jsonHeaders, 'x-test-staff': `ADMIN:${id}` }, payload: {} });
+    const cp = (id: string) => t.app.inject({ method: 'POST', url: '/api/admin/menu/bulk-import', headers: { ...jsonHeaders, 'x-test-staff': `ADMIN:${id}`, 'idempotency-key': randomUUID() }, payload: {} }); // #64 is Class A
     for (let i = 0; i < 5; i++) expect((await cp('u1')).statusCode).toBe(200);
     expect((await cp('u1')).statusCode).toBe(429);
     expect((await cp('u2')).statusCode).toBe(200);

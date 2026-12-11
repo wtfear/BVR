@@ -12,6 +12,10 @@ import { createRegistry, type AuthenticateStaff } from './registry.js';
 import { clientIp } from './plugins/clientIp.js';
 import { createStaffAuth } from './plugins/auth.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
+import { CacheStore } from './cache/store.js';
+import { buildPorts } from './ports.js';
+import type { BridgeDeps } from './bridge.js';
 
 export interface AppDeps {
   config: ApiConfig;
@@ -24,8 +28,16 @@ export interface AppDeps {
   now?: () => number;
   /** Test hook: how a login that skips Argon2 waits. */
   authDelay?: (ms: number) => Promise<void>;
+  /** pg-boss enqueuer (server.ts, 2.16); absent = jobs dropped (the outbox sweep recovers). */
+  jobs?: JobEnqueuer;
+  /** SSE/print hubs (2.9, 2.12); absent = no realtime. */
+  rt?: RealtimePublisher;
   /** Tests capture log lines here; production writes to stdout. */
   logStream?: { write(line: string): void };
+}
+
+declare module 'fastify' {
+  interface FastifyInstance { commandDeps: BridgeDeps; cache: CacheStore }
 }
 
 /** Exactly C2:L579. Fastify's default request serializer logs no headers; these are defence in depth. */
@@ -45,6 +57,9 @@ export function redactUrl(url: string): string {
   const names = url.slice(q + 1).split('&').filter(Boolean).map((p) => `${p.split('=')[0]}=[REDACTED]`);
   return `${url.slice(0, q)}?${names.join('&')}`;
 }
+
+/** Until the ESC/POS renderers land (2.9): a slip that names the job and order only, never customer data. */
+export const placeholderSlip = (jobType: string, v: PrintView): string => `${jobType} ${v.displayCode}`;
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
@@ -74,10 +89,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(rateLimit, { global: false });
   await app.register(cookie); // parses Cookie in onRequest, before the registry's per-route hooks
   app.decorateRequest('staff', null);
+  app.decorateRequest('idempotencyKey', null);
   const staffAuth = createStaffAuth({ db: deps.db, config: deps.config, now: deps.now ?? Date.now, ...(deps.authDelay ? { delay: deps.authDelay } : {}) });
   app.decorate('staffAuth', staffAuth);
   app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? staffAuth.authenticate }));
   registerAuthRoutes(app.bvrRoutes, staffAuth);
+  const cache = new CacheStore();
+  app.decorate('cache', cache);
+  app.decorate('commandDeps', {
+    db: deps.db,
+    ports: buildPorts({ cache, log: app.log, ...(deps.jobs ? { jobs: deps.jobs } : {}), ...(deps.rt ? { rt: deps.rt } : {}) }),
+    exec: { keys: secretKeys(deps.config.OTP_ENC_KEY, deps.config.OTP_ENC_KEY_PREV ?? null), render: placeholderSlip },
+    minters: {}, // ngr_order_sess / ngr_cust_sess minters arrive with their routes (2.6, 2.8)
+  });
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   return app;
 }

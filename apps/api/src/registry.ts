@@ -28,7 +28,11 @@ export interface StaffPrincipal {
 export type AuthenticateStaff = (req: FastifyRequest) => Promise<StaffPrincipal | null>;
 
 declare module 'fastify' {
-  interface FastifyRequest { staff: StaffPrincipal | null }
+  interface FastifyRequest {
+    staff: StaffPrincipal | null;
+    /** The validated, lower-cased Idempotency-Key on Class A/B routes; null elsewhere. */
+    idempotencyKey: string | null;
+  }
   interface FastifyInstance { bvrRoutes: Registry }
   interface FastifyContextConfig { bvrRoute?: number }
 }
@@ -58,6 +62,8 @@ export function parseRateLimit(cell: string): RatePolicy {
 }
 
 const WEBHOOKS = new Set([80, 81, 82]);
+/** API:L43: a UUIDv4. */
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function routePolicy(n: number): RoutePolicy {
   const def = ROUTES.find((r) => r.n === n);
@@ -117,6 +123,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
       const onRequest = [
         async (req: FastifyRequest) => {
           req.staff = null;
+          req.idempotencyKey = null;
           if (p.csrf === 'NONE') return;
           if (req.headers.origin !== origin) throw new ApiError('CSRF_ORIGIN_MISMATCH');
           const want = p.csrf === 'JSON' ? 'application/json' : 'multipart/form-data';
@@ -137,6 +144,13 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
           if (who.mustChangePin && !PIN_CHANGE_ALLOWED_ROUTES.includes(n)) throw new ApiError('FORBIDDEN_ROLE', { details: { reason: 'PIN_CHANGE_REQUIRED' } });
           req.staff = who;
           for (const l of userTiers) await check(req, l, `#${n}:user:${who.id}`);
+        },
+        async (req: FastifyRequest) => {
+          // After the guard (an unauthenticated caller learns nothing), before the body is parsed.
+          if (p.def.idempotency !== 'CLASS_A' && p.def.idempotency !== 'CLASS_B') return;
+          const k = req.headers['idempotency-key'];
+          if (typeof k !== 'string' || !UUID_V4.test(k)) throw new ApiError('VALIDATION_ERROR', { details: { fields: ['Idempotency-Key'] } });
+          req.idempotencyKey = k.toLowerCase();
         },
       ];
       const preHandler = phoneTiers.length === 0 ? [] : [
