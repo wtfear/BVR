@@ -132,6 +132,16 @@ its DTO **before** any code; it is listed here only once defined.
 | A-10 | GET | `/api/customer/me` | `ngr_cust_sess` | **DEFINED: BD-08.1** |
 | A-11 | GET | `/api/customer/orders` | `ngr_cust_sess` (own orders only) | **DEFINED: BD-08.2** |
 | A-12 | POST | `/api/customer/logout` | `ngr_cust_sess` (optional; idempotent) | **DEFINED: BD-08.3** |
+| A-13 | POST | `/api/auth/staff/login/verify` (Admin OTP or recovery code) | Public (challenge) | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-14 | POST | `/api/auth/staff/login/resend` | Public (challenge) | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-15 | POST | `/api/auth/device/pair` | Public (pairing code) | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-16 | GET | `/api/admin/devices` | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-17 | POST | `/api/admin/devices` | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-18 | PATCH | `/api/admin/devices/:id` | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-19 | POST | `/api/admin/devices/:id/pairing-code` | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-20 | POST | `/api/admin/devices/:id/revoke` | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-21 | POST | `/api/admin/security/recovery-codes` (OTP step-up) | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
+| A-22 | POST | `/api/admin/security/recovery-codes/confirm` | ADMIN | PENDING (BD-64; DTOs locked, becomes BD-08.4 when registered in 2.3b) |
 | A-9 | * | `/api/dev/*` (mock WA ring buffer, `simulate-131042`, …) — **only when `NODE_ENV !== 'production'`** | dev | PENDING |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.
