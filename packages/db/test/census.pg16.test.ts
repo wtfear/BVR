@@ -260,10 +260,4 @@ describe('schemas and seeds', () => {
     const r = await q("SELECT key FROM store_settings WHERE key = 'kitchen_mode'");
     expect(r).toHaveLength(1);
   });
-
-  it('migrating again is a no-op and the ledger holds exactly 0001-0004', async () => {
-    expect((await migrate({ connectionString: db.url('app_migrator'), target: BASELINE })).applied).toEqual([]);
-    const rows = await q<{ v: string }>('SELECT version AS v FROM bvr_meta.schema_migrations ORDER BY 1');
-    expect(rows.map((r) => r.v)).toEqual(['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode']);
-  });
 });

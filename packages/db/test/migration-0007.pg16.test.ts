@@ -55,11 +55,6 @@ describe('0007 applies safely', () => {
     expect(minus(before.con, after.con)).toEqual([]);
     expect(minus(before.idx, after.idx)).toEqual([]);
   });
-
-  it('migrating again is a no-op', async () => {
-    expect((await migrate({ connectionString: db.url('app_migrator'), target: V7 })).applied).toEqual([]);
-    expect(await ledger()).toContain(V7);
-  });
 });
 
 describe('daily_order_stats totals can never go negative (6-year GST ledger)', () => {

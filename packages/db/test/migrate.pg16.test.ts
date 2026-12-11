@@ -110,19 +110,6 @@ describe('migrate() on PG16', () => {
 });
 
 describe('pools and BIGINT (C2 §3.2, BD-07a event_seq)', () => {
-  it('api pool connects as app_runtime with the C2:L234 session timeouts', async () => {
-    await migrate({ connectionString: db.url('app_migrator') });
-    const pool = createPool('api', db.url('app_runtime'));
-    try {
-      const r = await pool.query<{ u: string; st: string; lt: string; it: string; app: string }>(
-        "SELECT current_user AS u, current_setting('statement_timeout') AS st, current_setting('lock_timeout') AS lt, current_setting('idle_in_transaction_session_timeout') AS it, current_setting('application_name') AS app",
-      );
-      expect(r.rows[0]).toEqual({ u: 'app_runtime', st: '8s', lt: '3s', it: '10s', app: 'bvr-api' });
-    } finally {
-      await pool.end();
-    }
-  });
-
   it('BIGINT values above 2^53 stay exact strings through pg and Kysely', async () => {
     const big = '9007199254740993'; // 2^53 + 1, not representable as a JS number
     const k = createKysely('api', db.url('app_runtime'));

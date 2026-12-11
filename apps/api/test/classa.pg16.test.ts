@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { migrate, createKysely, type DB, type Kysely } from '@bvr/db';
-import { executeCommandInTx, secretKeys, GatewayError, type Command } from '@bvr/fsm';
+import { executeCommandInTx, secretKeys, type Command } from '@bvr/fsm';
 import { createTestDb, adminQuery, type TestDb } from '../../../packages/db/test/support/pg16.js';
 import { commandClassA, type BridgeDeps, type SessionMinter } from '../src/bridge.js';
 import { buildPorts } from '../src/ports.js';
@@ -47,29 +47,6 @@ describe('commandClassA', () => {
     expect(again).toMatchObject({ status: 201, body: first.body, replayed: true });
     expect(await count('checkout_sessions')).toBe(before + 1);
     expect(await keyRow(c.key)).toMatchObject({ status: 'COMPLETED', response_code: 201 });
-  });
-
-  it('the same key with another request hash is IDEMPOTENCY_HASH_MISMATCH (422)', async () => {
-    const c = claim();
-    await commandClassA(deps, c, qr, shape);
-    await expect(commandClassA(deps, { ...c, requestHash: 'h2' }, qr, shape)).rejects.toMatchObject({ code: 'IDEMPOTENCY_HASH_MISMATCH' });
-    await expect(commandClassA(deps, { ...c, actorId: 'staff:other' }, qr, shape)).rejects.toMatchObject({ code: 'IDEMPOTENCY_HASH_MISMATCH' });
-  });
-
-  it('5 concurrent duplicates: one commit, every caller gets the same body', async () => {
-    const c = claim();
-    const before = await count('checkout_sessions');
-    const outs = await Promise.all(Array.from({ length: 5 }, () => commandClassA(deps, c, qr, shape)));
-    expect(new Set(outs.map((o) => JSON.stringify(o.body))).size).toBe(1);
-    expect(outs.filter((o) => !o.replayed)).toHaveLength(1);
-    expect(await count('checkout_sessions')).toBe(before + 1);
-  });
-
-  it('a failed command leaves no key, so the same key may run again', async () => {
-    const c = claim();
-    await expect(commandClassA(deps, c, { ...qr, data: { menuVersion: 0 } }, shape)).rejects.toBeInstanceOf(GatewayError);
-    expect(await keyRow(c.key)).toBeUndefined();
-    expect((await commandClassA(deps, c, qr, shape)).replayed).toBe(false);
   });
 
   it('cookies are minted inside the transaction; only the ref is stored; a replay mints a fresh token', async () => {

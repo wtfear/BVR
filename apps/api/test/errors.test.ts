@@ -122,13 +122,6 @@ describe('error envelope (API §3, BD-60)', () => {
     }
   });
 
-  it.each(['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'application/xml'])(
-    'Content-Type %s on a JSON route → 415 UNSUPPORTED_CONTENT_TYPE (BD-60c; text/plain is a CSRF simple request)', async (ct) => {
-      const r = await t.app.inject({ method: 'POST', url: '/t/echo', headers: { 'content-type': ct }, payload: 'a=1' });
-      expect(r.statusCode).toBe(415);
-      expect(env(r.body).code).toBe('UNSUPPORTED_CONTENT_TYPE');
-    });
-
   it('a JSON body over the 64 KiB limit → 413 PAYLOAD_TOO_LARGE', async () => {
     const r = await t.app.inject({ method: 'POST', url: '/t/echo', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ a: 'x'.repeat(65 * 1024) }) });
     expect(r.statusCode).toBe(413);

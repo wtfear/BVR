@@ -37,10 +37,10 @@ describe('pool server timeouts (C2:L234)', () => {
     }
   });
 
-  it.each(['api', 'boss'] as const)('a %s pool connection is app_runtime with 8 s statement, 3 s lock, 10 s idle-in-transaction', async (kind) => {
-    const r = await sql<{ u: string; st: string; lt: string; it: string }>`SELECT current_user AS u, current_setting('statement_timeout') AS st,
-      current_setting('lock_timeout') AS lt, current_setting('idle_in_transaction_session_timeout') AS it`.execute(runtime(kind));
-    expect(r.rows[0]).toEqual({ u: 'app_runtime', st: '8s', lt: '3s', it: '10s' });
+  it.each(['api', 'boss'] as const)('a %s pool connection is app_runtime with 8 s statement, 3 s lock, 10 s idle-in-transaction, application_name bvr-%s', async (kind) => {
+    const r = await sql<{ u: string; st: string; lt: string; it: string; app: string }>`SELECT current_user AS u, current_setting('statement_timeout') AS st,
+      current_setting('lock_timeout') AS lt, current_setting('idle_in_transaction_session_timeout') AS it, current_setting('application_name') AS app`.execute(runtime(kind));
+    expect(r.rows[0]).toEqual({ u: 'app_runtime', st: '8s', lt: '3s', it: '10s', app: `bvr-${kind}` });
   });
 
   it('lock_timeout fires: waiting on a held lock fails with 55P03 after about 3 s, not forever', async () => {

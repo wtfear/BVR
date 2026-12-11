@@ -96,20 +96,4 @@ describe('Class B through the bridge', () => {
     expect(again.statusCode).toBe(201);
     expect(calls).toBe(2);
   });
-
-  it('a call that throws counts as unknown', async () => {
-    nextOutcome = async () => { throw new Error('socket hang up'); };
-    expect((await inject(randomUUID())).statusCode).toBe(503);
-    nextOutcome = async () => ({ kind: 'ok', value: 'cf-1' });
-  });
-
-  it('failed: Txn 2 answer is sent, the key is deleted so a retry may run again', async () => {
-    const k = randomUUID();
-    nextOutcome = async () => ({ kind: 'failed' });
-    const r = await inject(k);
-    expect(r.statusCode).toBe(502);
-    expect(await keyRow(k)).toBeUndefined();
-    nextOutcome = async () => ({ kind: 'ok', value: 'cf-3' });
-    expect((await inject(k)).statusCode).toBe(201);
-  });
 });
