@@ -33,7 +33,49 @@ jobs:
           pnpm build:web
           pnpm measure:web
 
-  # pg16: enabled in Slice 1 (postgres:16-alpine service; migrations 0001-0005; pnpm test:pg16).
+  # BD-34 (A4): the full Slice 1 gate against a real PostgreSQL 16, as on a dev box. The test harness makes its
+  # own throwaway databases (BD-31); the dev DB is bootstrapped with the same two files as docker-compose.dev.yml.
+  # The passwords are the local-only dev values of docker-compose.dev.yml / init-roles.sql (DX:L77, L122, L179);
+  # the service is reachable only from this job.
+  pg16:
+    name: verify:slice1 (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: nagaraju_bvr
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dev_super_pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nagaraju_bvr"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      BVR_PG_PORT: '5432'
+      MIGRATOR_DATABASE_URL: postgres://app_migrator:dev_migrator_pw@127.0.0.1:5432/nagaraju_bvr?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Bootstrap roles and the dev DB (infra/dev, BD-31)
+        env:
+          PGPASSWORD: dev_super_pw
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f infra/dev/init-roles.sql
+          psql -h 127.0.0.1 -U postgres -d nagaraju_bvr -v ON_ERROR_STOP=1 -f infra/dev/init-db.sql
+      - name: Migrate twice (the second run must apply nothing)
+        run: |
+          pnpm db:migrate
+          pnpm db:migrate | tee migrate2.log
+          grep -q 'OK (0 applied)' migrate2.log
+      - run: pnpm verify:slice1
 
   gitleaks:
     name: secret scan (gitleaks)

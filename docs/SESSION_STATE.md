@@ -72,6 +72,6 @@ Full transcript of the run: `%TEMP%\bvr-slice0-exit-gate.txt` (ephemeral).
 **Every session: run `pnpm verify:slice1` first (needs `pnpm db:up`); it must print ALL PASS.** Performance check (optional, machine-dependent): `pnpm bench:db` (add `--scale stress` for 10× volume).
 
 P2 approved 2026-12-10. 1.10a, 1.10b, 1.10c, 1.11 done.
-**Slice 1 is NOT complete (red-team audit 2026-12-11).** Still open: 1.12 seed (`db:seed` stub) · 1.13 concurrency/index suite (50× races, EXPLAIN on 5 hot indexes) · **BD-34 CI pg16 job** (LOCKED, never built: `ci.yml` has only a comment) · exit gate. Slice 2 starts only after these.
+**Slice 1 is NOT complete (red-team audit 2026-12-11).** Still open: 1.12 seed (`db:seed` stub) · 1.13 concurrency/index suite (50× races, EXPLAIN on 5 hot indexes) · exit gate. Slice 2 starts only after these.
 **Slice 1.12 — deterministic idempotent seed** (DX:L218–232, BD-30, A2): `db/src/seed.ts` + real `db:seed` / `seed:menu --file` (template from PRD:L178–260 as a fixture); UUIDv5 ids; Argon2id PIN hashes as PHC via `crypto.argon2Sync`; seed twice = identical row hashes with `pin_hash` excluded from `ON CONFLICT DO UPDATE`. Owner items waiting: BD-48(e) WA #2 copy; BD-49(m) four notes.
 Never edit 0001–0007; schema changes need a new 0008+ migration (Rule 9), then `pnpm db:codegen`. Slice 2 purge must delete refresh tokens by `created_at` (BD-45 note).

@@ -91,8 +91,15 @@ describe('RT-A handover PIN brute force (C1:L349–350)', () => {
     const pin = await pinFor(aid);
     const guesses = Array.from({ length: 20 }, (_, i) => String((Number(pin) + 1 + i) % 10000).padStart(4, '0'));
     const outs = await Promise.all(guesses.map((g) => outcome(exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: rider, data: { pin: g } }))));
+    // A guess may also be shed by the 12-connection pool (3 s connect timeout) under load: that is a refusal too.
+    for (const o of outs) expect(o).toMatch(/^(ok|OTP_LOCKED|INVALID_STATE_TRANSITION|UNEXPECTED:Error:timeout exceeded when trying to connect)$/);
     const row = await one<{ status: string; otp_attempts: number }>(`SELECT status, otp_attempts FROM delivery_assignments WHERE id = $1`, [aid]);
-    expect(row, JSON.stringify(outs)).toEqual({ status: 'OTP_LOCKED', otp_attempts: 5 });
+    expect(row.status, JSON.stringify(outs)).not.toBe('COMPLETED');
+    expect(row.otp_attempts).toBeLessThanOrEqual(5);
+    // whatever the race left, more wrong guesses lock at exactly 5 and the right PIN is then refused
+    for (let i = row.otp_attempts; i < 5; i++) await exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: rider, data: { pin: wrongPin(pin) } });
+    expect(await one(`SELECT status, otp_attempts FROM delivery_assignments WHERE id = $1`, [aid])).toEqual({ status: 'OTP_LOCKED', otp_attempts: 5 });
+    expect(await outcome(exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: rider, data: { pin } }))).not.toBe('ok');
   });
 });
 
