@@ -219,3 +219,14 @@ Completeness audit: Slice 1 sub-tasks 1.1–1.10c verified against the plan's te
 | Gapless replay (AT-01, RT-01) | **PASS** | An uncommitted lower seq holds the watermark; after it commits, both rows arrive, union exact, no loss (mutants M1, M11 caught). First-connect / FULL_RESYNC head is MVCC-safe too (M10). |
 | Input | **PASS** | Last-Event-ID digits-only ≤ 2^63−1, rider UUID, channel allow-list; bound parameters only. |
 | Availability | NOTE | Cluster-wide `snap_xmin`: a long transaction anywhere delays watermarks (bounded by 8 s / 10 s pool timeouts; BD-50 e1). |
+
+### 2026-12-11 — Slice 1.12 dev seed (staff credentials, inputs, SQL) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Dev PIN can never reach production | **PASS** | CLI refuses non-loopback hosts and `NODE_ENV=production` before creating a pool (tested; mutants S9/S10 caught; live: `db.example.com` and production both refused with exit 1). |
+| PIN storage | **PASS** | Argon2id m=19456 t=2 p=1 (C2:L576), 16-byte random salt per account, PHC string; 5/5 seeded hashes verify 123456 and reject a wrong PIN; re-seed never re-hashes or resets a changed PIN (S1 caught). |
+| PHC parsing | **PASS** | Only the C2 parameters are accepted; a tampered `m`/`t`/`p` or algorithm is refused without computing (S11 caught). Constant-time compare. |
+| Menu file input | **PASS** | Strict schema (unknown fields, fractional/negative/huge paise, path-like image keys, duplicate keys, default-variant rule all refused); validated before any write; whole import is one transaction (S8, S15, C1–C5 caught). |
+| SQL | **PASS** | Bound parameters only. |
+| NOTE | OPEN | Slice 2 must cross-check the PHC strings with the `argon2` package (BD-30) and force a PIN change on first login for seeded accounts. |

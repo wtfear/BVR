@@ -76,6 +76,10 @@ jobs:
           pnpm db:migrate | tee migrate2.log
           grep -q 'OK (0 applied)' migrate2.log
       - run: pnpm verify:slice1
+      - name: Dev seed twice (BD-51; must succeed and stay idempotent)
+        run: |
+          pnpm db:seed
+          pnpm db:seed
 
   gitleaks:
     name: secret scan (gitleaks)

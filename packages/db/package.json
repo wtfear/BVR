@@ -9,6 +9,10 @@
       "import": "./dist/index.js"
     }
   },
+  "scripts": {
+    "seed": "tsc -b . && node --env-file-if-exists=.env dist/cli/seed.js",
+    "seed:menu": "tsc -b . && node --env-file-if-exists=.env dist/cli/seed.js menu"
+  },
   "dependencies": {
     "@bvr/contracts": "workspace:*",
     "kysely": "^0.29.9",

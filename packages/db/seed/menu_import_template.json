@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "restaurant_code": "NLG-NAGARAJU",
+  "categories": [
+    {
+      "slug": "biryanis",
+      "name": "Biryanis",
+      "name_te": "బిర్యానీలు",
+      "sort_order": 1,
+      "is_available": true,
+      "items": [
+        {
+          "sku": "BRY-CHK-DUM",
+          "name": "Chicken Dum Biryani",
+          "name_te": "చికెన్ దమ్ బిర్యానీ",
+          "description": "Slow-cooked Hyderabadi style basmati rice with spiced bone-in chicken, served with mirchi ka salan and raita.",
+          "description_te": "హైదరాబాదీ స్టైల్ చికెన్ దమ్ బిర్యానీ, మిర్చి కా సాలన్ మరియు రైతాతో.",
+          "diet_type": "NON_VEG",
+          "prep_time_min": 20,
+          "packaging_fee_paise": 0,
+          "allergens": ["DAIRY"],
+          "sort_order": 1,
+          "is_available": true,
+          "image_key": "menu/bry-chk-dum.webp",
+          "variants": [
+            {
+              "sku_suffix": "SGL",
+              "label": "Single",
+              "label_te": "సింగిల్",
+              "price_paise": 22000,
+              "is_default": true,
+              "sort_order": 1,
+              "is_available": true
+            },
+            {
+              "sku_suffix": "FULL",
+              "label": "Full",
+              "label_te": "ఫుల్",
+              "price_paise": 34000,
+              "is_default": false,
+              "sort_order": 2,
+              "is_available": true
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "label_te": "ఫ్యామిలీ ప్యాక్",
+              "price_paise": 62000,
+              "is_default": false,
+              "sort_order": 3,
+              "is_available": true
+            }
+          ]
+        },
+        {
+          "sku": "BRD-BTR-NAAN",
+          "name": "Butter Naan",
+          "name_te": "బటర్ నాన్",
+          "description": "Soft tandoor-baked flatbread brushed with butter.",
+          "description_te": "వెన్న రాసిన మృదువైన తందూరీ నాన్.",
+          "diet_type": "VEG",
+          "prep_time_min": 10,
+          "packaging_fee_paise": 0,
+          "allergens": ["GLUTEN", "DAIRY"],
+          "sort_order": 2,
+          "is_available": true,
+          "image_key": "menu/brd-btr-naan.webp",
+          "variants": [
+            {
+              "sku_suffix": "STD",
+              "label": "Standard",
+              "label_te": "స్టాండర్డ్",
+              "price_paise": 4500,
+              "is_default": true,
+              "sort_order": 1,
+              "is_available": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

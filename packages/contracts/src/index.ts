@@ -9,3 +9,4 @@ export * from './rest.js';
 export * from './sse.js';
 export * from './wss.js';
 export * from './dto.js';
+export * from './menu.js';
