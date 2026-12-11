@@ -1,0 +1,4 @@
+# False positives only. Each line is one exact finding (commit:file:rule:line), never a whole file or rule.
+# packages/db/test/migrate.pg16.test.ts:14 lists migration file names; generic-api-key matched '0006_bvr_integrity_hardening'.
+8f1ba5425f7422cc4f5bf324a556e95335131541:packages/db/test/migrate.pg16.test.ts:generic-api-key:14
+b168fcb368d5d1b7c3b6492a2ff549a6992afe6b:packages/db/test/migrate.pg16.test.ts:generic-api-key:14
