@@ -1,6 +1,7 @@
-// Error catalog (Slice 1.7): the 44 codes of API §3.1 (API:L82-L125) verbatim + INVALID_STATE_TRANSITION
-// (BD-07d, C1:L297). Zod-free values (BD-33); the envelope schema lives in dto.ts. Messages are the API's exact
-// user-facing English copy. Generated from the doc table, then reviewed; errors.test.ts re-parses the doc.
+// Error catalog: the 44 codes of API §3.1 (API:L82-L125) verbatim + INVALID_STATE_TRANSITION (BD-07d, C1:L297;
+// Slice 1.7) + INTERNAL_ERROR and UNSUPPORTED_CONTENT_TYPE (BD-60; Slice 2.1). Zod-free values (BD-33); the envelope
+// schema lives in dto.ts. Messages are the API's exact user-facing English copy (the 3 added codes: ours, for owner review).
+// Generated from the doc table, then reviewed; errors.test.ts re-parses the doc.
 
 export const ERROR_CATALOG = {
   VALIDATION_ERROR: { http: 400, retryable: false, message: "Please check the highlighted fields." },
@@ -49,6 +50,10 @@ export const ERROR_CATALOG = {
   SERVICE_UNAVAILABLE: { http: 503, retryable: true, message: "Service temporarily unavailable. Please try again shortly." },
   // BD-07d. Copy for this code is not in API §3.1; BD-41 records this wording for owner review.
   INVALID_STATE_TRANSITION: { http: 409, retryable: false, message: "This action isn't allowed in the order's current state." },
+  // BD-60 (owner D4, 2026-12-11): an unexpected error never echoes a PostgreSQL message, detail or stack.
+  INTERNAL_ERROR: { http: 500, retryable: false, message: "Something went wrong on our side. Please try again." },
+  // BD-60: a JSON route called with another Content-Type (UNSUPPORTED_MEDIA_TYPE keeps its WebP copy for #63).
+  UNSUPPORTED_CONTENT_TYPE: { http: 415, retryable: false, message: "Requests must be sent as JSON." },
 } as const satisfies Record<string, { http: number; retryable: boolean; message: string }>;
 
 export type ErrorCode = keyof typeof ERROR_CATALOG;

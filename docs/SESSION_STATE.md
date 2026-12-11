@@ -1,10 +1,17 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **2 — NEXT, not started** (first step: write and get owner approval for `docs/plans/SLICE_2_PLAN.md`). **Slice 1 CLOSED 2026-12-11**: 1.1–1.13, the clean-slate exit gate and the exit-audit fixes are done (BD-38…BD-53). Slice 1 history: 1.1–1.6 done; **P1 approved 2026-12-10**: migrations 0001–0006 applied to the dev DB `nagaraju_bvr` (127.0.0.1:5433), schema identical to the tested reference. BD-38/BD-39 LOCKED. **1.6b done** (generated schema + drift check + IST DATE fix, BD-40). **1.7 done** (contracts: enums, errors, REST registry, SSE/WSS frames, zod-free types entry + web guard, BD-41). **1.8 done** (fsm pure core: pricing/GST, IST store availability, phone, sanitize, display code, public stage, ETA; BD-42). **1.9 done** (fsm 8 machines as transition tables, 90 C1 rows + BD-02/03/R10 rows; BD-43). **P2 approved 2026-12-10** (BD-43 a–l and the BD-02/03/04/07c encodings LOCKED). **1.10a done** (gateway core: lock ranks, CAS, event log, Class A/B idempotency, BD-26(a); BD-44). **Slice 1 verification gate** `pnpm verify:slice1` + git hooks + schema-hygiene suite (BD-46). **Migration 0007** (BD-45, owner-approved 2026-12-11; applied to the dev DB) + `pnpm bench:db` (BD-47). **1.10b done** (effect writers, BD-48). **1.10c done** (command executor; BD-49). **1.11 done** (SSE replay; BD-50). **1.12 done** (dev seed + seed:menu; dev DB seeded; BD-51). **1.13 done** (50× races per lock path, 0 deadlocks; 5 hot indexes verified; BD-52). **Next: Slice 1 exit gate.**
+- **Active slice:** **2 — IN PROGRESS** (plan `docs/plans/SLICE_2_PLAN.md` owner-approved 2026-12-11: A1–A5, D1–D6 → BD-30 amendment, BD-54…BD-60, N-30). Done: 2.0, 2.1. **Next: 2.2** route registry + role guards + CSRF `Origin` + rate limits + input rules (`apps/api/src/plugins/{guards,csrf}.ts`, registry, `packages/contracts/src/input.ts`; tests `registry.test.ts`, `guards.test.ts`, `csrf.test.ts`, `ratelimit.test.ts`, `input.test.ts`). **Slice 1 CLOSED 2026-12-11** (1.1–1.13, BD-38…BD-53).
 - **Branch:** `main`, pushed to `origin/main` (`wtfear/BVR`). The owner chose a solo direct-to-main workflow on 2026-12-11 (CLAUDE.md §10): fast-forward pushes only, never force, each push needs `verify:slice1` (pre-push hook) and GitHub CI green. `feat/slice-1-domain` is merged and no longer used.
-- **Last verified commit:** security-audit fixes on top of `d75cdde` — `pnpm verify:slice1` **ALL PASS** (verify:slice0 442 tests / 30 files; test:pg16 331/331 / 19 files; codegen OK; 0 leftover test DBs; dev ledger 7/7). GitHub CI green at `d75cdde` (verify:slice0, PG16 job, gitleaks). Not yet pushed.
+- **Last verified commit:** Slice 2.1 on top of `e2acbf0` — `pnpm verify:slice1` **ALL PASS** (verify:slice0 539 tests / 34 files; test:pg16 341/341 / 21 files; codegen OK; 0 leftover test DBs; dev ledger 7/7). Not pushed: `origin/main` is at `fa0aa4f` (push needs owner approval, BD-10).
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").
+
+## Slice 2 progress
+| # | Commit | Milestone |
+|---|---|---|
+| plan | `518dcd4` | `SLICE_2_PLAN.md` approved; A1–A5, D1–D6 recorded (BD-30 amendment, BD-54…BD-60, N-30) |
+| 2.0 | `e2acbf0` | api dependencies (exact approved versions, no install scripts); pg-boss 12 on the boss pool, `pgboss` schema, 5 `stately` queues; BD-27 TEMP check closed (8 pg16 tests, 2 mutants caught) |
+| 2.1 | (this commit) | `config.ts` (DX §4.2; production refuses dev values), `app.ts` factory (UUIDv7 request ids, 64 KiB JSON only, C2:L579 redaction + query-value redaction), error envelope for all 47 codes (BD-60: 500 / 400 / 415, no pg text), #85/#86 health; 97 unit + 2 pg16 tests, 6 mutants caught |
 
 ## Completed milestones (Slice 0)
 | # | Commit | Milestone |

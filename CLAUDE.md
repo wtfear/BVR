@@ -69,7 +69,7 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 - G2: `?t=` receipt/status = zero PII, zero PIN. Full PII only via `ngr_order_sess` / `ngr_cust_sess` / COUNTER|ADMIN JWT. KOT gets zero PII everywhere (BD-R22/R23).
 - G4: `ADMIN_DISCRETIONARY_REFUND` is ADMIN-only on `/api/orders/:id/transition`. INSTANT refunds are ADMIN-only (body-level check, BD-R24).
 - PRINTER_KOT cancel requires `verbal_kitchen_stop_confirmed === true` (else `422 VERBAL_KITCHEN_STOP_REQUIRED`), then E25 per BD-07c.
-- Error catalog = 44 + `INVALID_STATE_TRANSITION` (BD-07d). Routes = 86 + approved BD-08 addendum; `/api/dev/*` only when `NODE_ENV !== 'production'`.
+- Error catalog = 44 + `INVALID_STATE_TRANSITION` (BD-07d) + `INTERNAL_ERROR` 500, `UNSUPPORTED_CONTENT_TYPE` 415 (BD-60). Routes = 86 + approved BD-08 addendum; `/api/dev/*` only when `NODE_ENV !== 'production'`.
 - Never commit or paste secrets. Dev uses `CASHFREE_ADAPTER=mock`, `WA_ADAPTER=mock` and Turnstile test keys.
 
 ## 8. Frontend

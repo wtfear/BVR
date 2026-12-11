@@ -1,0 +1,63 @@
+// The Fastify app factory (C2 §4.1 L196). Everything the app touches is injected, so tests build it over a
+// throwaway database with captured logs, and server.ts (2.16) builds it over the real pools.
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { uuidv7 } from 'uuidv7';
+import type { DB, Kysely } from '@bvr/db';
+import type { ApiConfig } from './config.js';
+import { registerErrorHandling } from './plugins/errorHandler.js';
+import { registerHealthRoutes } from './routes/health.js';
+
+export interface AppDeps {
+  config: ApiConfig;
+  db: Kysely<DB>;
+  /** Flipped by the SIGTERM drain (C2:L474); readyz answers 503 from then on. */
+  isShuttingDown?: () => boolean;
+  /** Tests capture log lines here; production writes to stdout. */
+  logStream?: { write(line: string): void };
+}
+
+/** Exactly C2:L579. Fastify's default request serializer logs no headers; these are defence in depth. */
+export const REDACT_PATHS = ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', '*.pin', '*.delivery_pin', '*.otp',
+  '*.otp_ciphertext', '*.token_hash', '*.password', '*.utr', '*.customer_phone_e164', '*.phone_e164', '*.recipient_phone', '*.delivery_address_json'];
+
+/**
+ * JSON bodies are small (the largest documented one, the #64 menu import, gets its own limit in 2.14); 64 KiB
+ * bounds parse cost per request. Recorded in BD-60.
+ */
+export const JSON_BODY_LIMIT = 64 * 1024;
+
+/** `?t=<status_token>` is a bearer secret (G2) and other query values may be personal: log names, not values. */
+export function redactUrl(url: string): string {
+  const q = url.indexOf('?');
+  if (q < 0) return url;
+  const names = url.slice(q + 1).split('&').filter(Boolean).map((p) => `${p.split('=')[0]}=[REDACTED]`);
+  return `${url.slice(0, q)}?${names.join('&')}`;
+}
+
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: {
+      level: deps.config.LOG_LEVEL,
+      redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+      serializers: {
+        req: (req: FastifyRequest) => ({ method: req.method, url: redactUrl(req.url), remoteAddress: req.ip }),
+      },
+      ...(deps.logStream ? { stream: deps.logStream } : {}),
+    },
+    genReqId: () => uuidv7(),
+    requestIdHeader: false, // never trust a client-chosen id (log/trace injection)
+    bodyLimit: JSON_BODY_LIMIT,
+    onProtoPoisoning: 'error',
+    onConstructorPoisoning: 'error',
+  });
+
+  // Only application/json is parsed. Fastify also parses text/plain by default, which a cross-site form can send
+  // without a CORS preflight; removing it turns that into 415 UNSUPPORTED_CONTENT_TYPE (BD-60c). Multipart (#63)
+  // and the raw-body webhook parsers are registered on their own routes later.
+  app.removeContentTypeParser('text/plain');
+
+  app.addHook('onRequest', async (req, reply) => { void reply.header('x-request-id', req.id); });
+  registerErrorHandling(app);
+  registerHealthRoutes(app, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
+  return app;
+}

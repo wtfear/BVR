@@ -246,3 +246,15 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | NOTE (P2, by design) | OPEN | `app_runtime` owns `pgboss` (errata #1) so it can create tables/functions there, and may `ALTER ROLE` itself (PostgreSQL). Pinned by tests. |
 | NOTE (Slice 4) | OPEN | Dev cluster: `app_runtime` may CONNECT + TEMP in `postgres` and CONNECT `template1` (PUBLIC defaults); no role-level timeouts; ssl off. The production bootstrap (BD-27) must revoke and set these. |
 | NOTE (Slice 2) | OPEN | `sanitizeFreeText` is not on the executor write path and the address JSON is unchecked: a NUL becomes a raw `22P05`. Slice 2 schemas must reject control characters. The KOT PII guard matches substrings, so a customer name inside a menu item name (e.g. "Pal" / "Palak Paneer") would block KOT enqueue. The API error handler must never echo PostgreSQL error detail. `seed-isolation` misses dynamic `import()`. |
+
+### 2026-12-11 — Slice 2.1 app factory: error envelope, logging, config, health — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Error leakage | **PASS** | Every catalog code (47) yields the exact API §3 envelope. A pg `23505` / `22P05` / `22P02`, an `InvariantViolation` and a thrown string all become 500 `INTERNAL_ERROR` with no PostgreSQL text, value, internal name or stack; lower-case gateway details (table names) are not sent (`apps/api/test/errors.test.ts`; mutants M4, M6 caught). |
+| Log redaction (C2:L579, G2) | **PASS** | Exactly the C2:L579 paths; cookies, authorization, PIN, OTP, ciphertext, token hash, UTR, phones and address never appear; query values are `[REDACTED]` so a `?t=` status token is never logged (`logging.test.ts`; mutant M2 caught). Unexpected pg errors are logged by SQLSTATE/constraint/table only, never message/detail (M3 caught). |
+| Input / CSRF | **PASS** | Only `application/json` is parsed; `text/plain`, form-urlencoded, multipart and XML on a JSON route → 415 (M1 caught); malformed, empty or prototype-poisoning JSON → 400; > 64 KiB → 413. |
+| Request id | **PASS** | Server-generated UUIDv7 in the envelope and `x-request-id`; client-sent `request-id` / `x-request-id` ignored (no log or trace injection). |
+| Config | **PASS** | Production refuses mock adapters, Cloudflare Turnstile test secrets, `dev_*` placeholders, a plain-http origin and debug/trace logging; malformed secrets and equal current/previous keys are refused; a config error names variables, never values (`config.test.ts`; M5 caught). |
+| Readiness | **PASS** | readyz 503 from the start of the drain without touching the DB, and 503 with no driver/host text when the DB is unreachable; 200 against live PG16 (`health.test.ts`, `health.pg16.test.ts`). |
+| NOTE (2.2) | OPEN | Rate limits, CSRF `Origin` check, role guards and the manifest-driven registry are 2.2; health routes move into the registry then. |
