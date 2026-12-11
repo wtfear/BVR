@@ -8,7 +8,8 @@ export interface PostCommitEffects {
   events: Array<{ eventSeq: string; aggregate: string; aggregateId: string; orderId: string | null; toStatus: string; payload: unknown }>;
   invalidateCacheKeys: string[];
   bossJobs: Array<{ queue: string; data: Record<string, unknown>; opts?: { singletonKey?: string; startAfter?: number } }>;
-  printJobId?: string;
+  /** C2 §5.3 shows one printJobId; a command can queue several (bill + KOT), so this is a list (BD-48). */
+  printJobIds: string[];
 }
 
 export interface RealtimePublisher {
@@ -28,11 +29,11 @@ export interface TxCtx {
 }
 
 export async function runTransition<T>(db: Kysely<DB>, ports: GatewayPorts, fn: (tx: TxCtx) => Promise<T>, opts?: TxOptions): Promise<T> {
-  const effects: PostCommitEffects = { events: [], invalidateCacheKeys: [], bossJobs: [] };
+  const effects: PostCommitEffects = { events: [], invalidateCacheKeys: [], bossJobs: [], printJobIds: [] };
   const result = await inTx(db, (trx) => fn({ trx, locks: new LockTracker(), effects }), opts);
   for (const key of effects.invalidateCacheKeys) ports.cache.del(key);
   if (effects.events.length > 0) ports.rt.emitEvents(effects.events);
-  if (effects.printJobId) ports.rt.pushPrintJob(effects.printJobId);
+  for (const id of effects.printJobIds) ports.rt.pushPrintJob(id);
   for (const job of effects.bossJobs) {
     // Best-effort fast path; the outbox reconciliation sweep guarantees durability if send fails (C2:L291-293).
     await ports.jobs.send(job.queue, job.data, job.opts).catch(() => undefined);

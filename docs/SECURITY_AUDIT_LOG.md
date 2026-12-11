@@ -164,3 +164,15 @@ person's saved addresses and order history to anyone who types their number and 
 | Retention purge (availability) | **PASS** | Token purge is no longer quadratic: 28.8 s → 0.77 s at 40k tokens; without the fix it would exceed the 120 s statement timeout and leave expired refresh tokens in place. Mutant with a wrong partial predicate caught. |
 | Ledger integrity | **PASS** | `daily_order_stats` totals can never be negative (7 columns, each tested). |
 | Bench tool | **PASS** | Loopback-only; creates/drops only a generated `bvr_t_<hex>` DB; dev passwords from `infra/dev/init-roles.sql` only; never touches the dev DB. |
+
+### 2026-12-11 — Slice 1.10b effect writers (crypto, PII, SQL, money) — branch `feat/slice-1-domain`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Secrets at rest (BD-24) | **PASS** | Handover PIN and COD OTP are AES-256-GCM sealed before insert; tests grep the stored row for the digits. Tamper / wrong key / wrong purpose / unknown key id all throw. Random IV (mutant with a fixed IV caught). |
+| Bearer token at rest (BD-36/48) | **PASS** | `orders.status_token` holds SHA-256(token); the outbox stores only a `STATUS_LINK` marker; a lookup by the raw token finds nothing. Token sub-key is HKDF-separated from the encryption key (mutant using the raw key caught). |
+| Key handling | **PASS** | fsm reads no env vars; keys arrive as strings via the api. Parse errors never echo key material; the placeholder in `.env.example` is refused. |
+| PII on kitchen slips (BD-R22/R23) | **PASS** | KOT/KOT_REPRINT/KOT_CANCEL_SLIP payloads with the customer name, any address value or the phone (even spaced) are refused, on both printers. |
+| Money integrity (DB-22) | **PASS** | Cash ledger amount comes from the settlement, never the caller; refunds ≤ captured, > 0, captured attempt of the same order only; settlement only for COD. |
+| SQL injection | **PASS** | All values are bind parameters; no `sql.raw` in the writers. |
+| Rollback safety | **PASS** | A rolled-back command leaves no outbox row, no print push, and no display-code gap. |

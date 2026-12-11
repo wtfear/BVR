@@ -7,3 +7,4 @@ export const DEPENDS_ON = [CONTRACTS, DB] as const;
 export * from './pure/index.js';
 export * from './machines/index.js';
 export * from './gateway/index.js';
+export * from './effects/index.js';

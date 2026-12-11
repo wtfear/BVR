@@ -25,14 +25,14 @@ describe('runTransition (C2 §5.3)', () => {
     const sid = await insertSession(env.db);
     const out = await runTransition(env.db, ports, async (tx) => {
       tx.effects.invalidateCacheKeys.push('config:store');
-      tx.effects.printJobId = 'pj-1';
+      tx.effects.printJobIds.push('pj-1', 'pj-2');
       tx.effects.bossJobs.push({ queue: 'cf-recon', data: { sid } });
       await appendEvent(tx, { aggregate: 'checkout', aggregateId: sid, orderId: null, fromStatus: 'PAYMENT_METHOD', toStatus: 'AWAITING_PAYMENT', actorRole: 'CUSTOMER', actorId: null });
       expect(ports.log).toEqual([]); // nothing leaks before commit
       return 42;
     });
     expect(out).toBe(42);
-    expect(ports.log).toEqual(['cache:config:store', 'events:checkout:AWAITING_PAYMENT', 'print:pj-1', 'job:cf-recon']);
+    expect(ports.log).toEqual(['cache:config:store', 'events:checkout:AWAITING_PAYMENT', 'print:pj-1', 'print:pj-2', 'job:cf-recon']);
   });
 
   it('a rolled-back transaction leaks nothing: no ports called, no rows written', async () => {
