@@ -10,7 +10,7 @@ beforeEach(async () => {
   t.app.bvrRoutes.register(1, { handler: async () => ({ ok: 1 }) });
   t.app.bvrRoutes.register(9, { handler: async () => ({ ok: 9 }), phoneField: 'phone' });
   t.app.bvrRoutes.register(15, { handler: async () => ({ ok: 15 }), phoneField: 'phone' });
-  t.app.bvrRoutes.register(24, { handler: async () => ({ ok: 24 }) });
+  t.app.bvrRoutes.register(64, { handler: async () => ({ ok: 64 }) });
   await t.app.ready();
 });
 afterEach(async () => { vi.useRealTimers(); await t.app.close(); });
@@ -83,9 +83,9 @@ describe('three tiers on #9 COD (3/h/phone, 5/h/IP, 80/h global; RT-07, C2:L577)
   });
 });
 
-describe('user tier (#24 5/h/user)', () => {
-  it('the 6th change-pin in an hour for one user is 429; another user is unaffected', async () => {
-    const cp = (id: string) => t.app.inject({ method: 'POST', url: '/api/auth/staff/change-pin', headers: { ...jsonHeaders, 'x-test-staff': `COUNTER:${id}` }, payload: {} });
+describe('user tier (#64 5/h/user)', () => {
+  it('the 6th bulk import in an hour for one user is 429; another user is unaffected', async () => {
+    const cp = (id: string) => t.app.inject({ method: 'POST', url: '/api/admin/menu/bulk-import', headers: { ...jsonHeaders, 'x-test-staff': `ADMIN:${id}` }, payload: {} });
     for (let i = 0; i < 5; i++) expect((await cp('u1')).statusCode).toBe(200);
     expect((await cp('u1')).statusCode).toBe(429);
     expect((await cp('u2')).statusCode).toBe(200);

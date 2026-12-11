@@ -1,6 +1,7 @@
 // The Fastify app factory (C2 §4.1 L196). Everything the app touches is injected, so tests build it over a
 // throwaway database with captured logs, and server.ts (2.16) builds it over the real pools.
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { uuidv7 } from 'uuidv7';
 import type { DB, Kysely } from '@bvr/db';
@@ -9,14 +10,20 @@ import { registerErrorHandling } from './plugins/errorHandler.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { createRegistry, type AuthenticateStaff } from './registry.js';
 import { clientIp } from './plugins/clientIp.js';
+import { createStaffAuth } from './plugins/auth.js';
+import { registerAuthRoutes } from './routes/auth.js';
 
 export interface AppDeps {
   config: ApiConfig;
   db: Kysely<DB>;
   /** Flipped by the SIGTERM drain (C2:L474); readyz answers 503 from then on. */
   isShuttingDown?: () => boolean;
-  /** Verifies the staff credential (2.3: the ngr_staff_at JWT). Until then nobody is staff. */
+  /** Test override of the staff credential check; default: the ngr_staff_at JWT (plugins/auth.ts). */
   authenticateStaff?: AuthenticateStaff;
+  /** Business clock in epoch ms (JWT expiry, refresh grace, login lockout). Default Date.now. */
+  now?: () => number;
+  /** Test hook: how a login that skips Argon2 waits. */
+  authDelay?: (ms: number) => Promise<void>;
   /** Tests capture log lines here; production writes to stdout. */
   logStream?: { write(line: string): void };
 }
@@ -65,8 +72,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerErrorHandling(app);
   // Rate limits are per route, built by the registry from the manifest cells (global: false).
   await app.register(rateLimit, { global: false });
+  await app.register(cookie); // parses Cookie in onRequest, before the registry's per-route hooks
   app.decorateRequest('staff', null);
-  app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? (async () => null) }));
+  const staffAuth = createStaffAuth({ db: deps.db, config: deps.config, now: deps.now ?? Date.now, ...(deps.authDelay ? { delay: deps.authDelay } : {}) });
+  app.decorate('staffAuth', staffAuth);
+  app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? staffAuth.authenticate }));
+  registerAuthRoutes(app.bvrRoutes, staffAuth);
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   return app;
 }

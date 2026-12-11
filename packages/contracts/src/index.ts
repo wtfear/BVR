@@ -12,3 +12,4 @@ export * from './dto.js';
 export * from './menu.js';
 export * from './zone.js';
 export * from './input.js';
+export * from './auth.js';

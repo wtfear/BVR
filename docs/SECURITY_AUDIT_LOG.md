@@ -270,3 +270,17 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Input | **PASS** | NUL, ESC, BEL, DEL, C1 (U+009B, U+0085), lone surrogates and over-length text refused; Telugu and emoji kept; phones per PRD §4.2 → `INVALID_PHONE_NUMBER` without echoing the value (`input.test.ts`, `errors.test.ts`; M7 caught). |
 | NOTE (Slice 4) | OPEN | N-31: C2's Caddyfile copies the raw `CF-Connecting-IP` header into `X-Real-IP`; origin firewalling + Caddy's trusted client IP needed at deploy. |
 | NOTE (2.3) | OPEN | `authenticateStaff` is null-only until the JWT verifier lands; RT-09 lockout and the forced first PIN change are 2.3. |
+
+### 2026-12-11 — Slice 2.3 staff auth #21–#25 (RT-08, RT-09, BD-55, BD-62) — branch `main` — awaiting P1 review
+
+| Check | Result | Evidence |
+|---|---|---|
+| PIN storage | **PASS** | Argon2id m=19456,t=2,p=1 PHC; Node `crypto.argon2` matches the RFC 9106 §5.3 vector; api and seed hashes verify each other; a stored hash with other parameters is refused without computing (no memory-exhaustion lever) (`auth.test.ts`). |
+| Brute force (RT-09) | **PASS** | 5 failures in 5 min → 429 `AUTH_LOCKED_COOLDOWN` with Retry-After, even for the right PIN, checked before the semaphore; unknown phones lock alike; `Semaphore(2)`/4/1500 ms → 429 Retry-After 2; a 40-request flood never stalls a good login past 2 s (mutant M5 caught). |
+| Enumeration | **PASS** | Wrong PIN, unknown/malformed phone, malformed PIN and an inactive account return a byte-identical 401 body; paths that skip Argon2 wait the verify estimate + U(0,15) ms (M6 caught). |
+| JWT (BD-55) | **PASS** | HS256 allow-list: `alg:none`, HS512 with the same key, a tampered payload, missing/ill-typed claims and expiry at exactly 15 min refused; `JWT_SECRET_PREV` accepted only while configured; token_version/role/active checked against the DB on every request (M1, M4 caught). |
+| Refresh (RT-08, AT-08) | **PASS** | SHA-256 at rest (M12); rotation links the old row to the new one; 2 concurrent refreshes both succeed, one rotates (M3); +9 s grace, +11 s replay revokes the family incl. deeper chain links (M2, M10); no grace once the replacement is revoked (M11); expired/unknown/missing → 401. |
+| Cookies | **PASS** | `ngr_staff_at` HttpOnly Secure SameSite=Lax Path=/api Max-Age 900; `ngr_staff_rt` HttpOnly Secure SameSite=Strict Path=/api/auth/staff/refresh Max-Age 604800 (C2:L576, M7); logout clears both on their own paths. |
+| Session kill | **PASS** | Deactivation (token_version++) kills access and refresh at once; change-pin bumps the version, revokes every RT row (M9, after adding a row-level assertion) and issues a fresh session after commit. |
+| Forced PIN change | **PASS** | Seeded accounts reach only #23–#25 until they change PIN (403 `PIN_CHANGE_REQUIRED`); weak/same/malformed new PINs → 400 (M8 caught). |
+| For P1 review | OPEN | (1) Per-phone lockout lets anyone who knows a staff number block that login for 5 min (C2's design; Counter can still use a logged-in device). (2) Lock state is in-process and lost on restart; an LRU spray of 10 000 phones could evict a lock (needs many IPs past the 10/m/IP tier and Cloudflare). (3) An access JWT stays valid up to 15 min after logout on a copied cookie; token_version is the kill switch. (4) `Secure` cookies in dev rely on browsers treating http://localhost as a secure context. (5) The "uniform 15ms jitter" reading in BD-62(e). |

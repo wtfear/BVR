@@ -69,8 +69,8 @@ export async function testApp(deps: Partial<AppDeps> = {}): Promise<TestApp> {
 export const stubStaffAuth: NonNullable<AppDeps['authenticateStaff']> = async (req) => {
   const h = req.headers['x-test-staff'];
   if (typeof h !== 'string') return null;
-  const [role, id] = h.split(':');
-  return { id: id ?? 'u', role: role as 'COUNTER' | 'KOT' | 'DELIVERY_BOY' | 'ADMIN', tokenVersion: 1 };
+  const [role, id, flag] = h.split(':');
+  return { id: id ?? 'u', role: role as 'COUNTER' | 'KOT' | 'DELIVERY_BOY' | 'ADMIN', tokenVersion: 1, sessionId: 'test', mustChangePin: flag === 'mustchange' };
 };
 
 export const ORIGIN = 'http://localhost:5173';

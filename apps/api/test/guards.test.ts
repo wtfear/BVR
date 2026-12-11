@@ -11,7 +11,7 @@ const PHONE_ROUTES = new Set([9, 15]);
 beforeAll(async () => {
   t = await testApp({ authenticateStaff: stubStaffAuth });
   for (const r of ROUTES) {
-    if (r.n === 85 || r.n === 86) continue; // registered by buildApp
+    if (t.app.bvrRoutes.registered().includes(r.n)) continue; // registered by buildApp (#21-#25, #85, #86)
     t.app.bvrRoutes.register(r.n, {
       handler: async (req) => ({ n: r.n, staff: req.staff?.role ?? null }),
       ...(PHONE_ROUTES.has(r.n) ? { phoneField: 'phone' } : {}),
@@ -52,6 +52,15 @@ describe('role guards from the manifest (G3)', () => {
         expect(r.json().error.code).toBe('FORBIDDEN_ROLE');
       }
     }
+  });
+
+  it('a principal that must change its PIN reaches only #23-#25 (BD-62); on #12/#16 it counts as no staff', async () => {
+    const h = (n: number) => ({ 'x-test-staff': `COUNTER:c${n}:mustchange` });
+    const r = await t.app.inject({ method: 'GET', url: '/api/orders', headers: h(26) });
+    expect(r.statusCode).toBe(403);
+    expect(r.json().error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { reason: 'PIN_CHANGE_REQUIRED' } });
+    expect((await t.app.inject({ method: 'GET', url: concrete('/api/orders/:id/receipt'), headers: h(16) })).json()).toEqual({ n: 16, staff: null });
+    expect((await t.app.inject({ method: 'GET', url: '/api/auth/staff/me', headers: h(25) })).statusCode).not.toBe(403);
   });
 
   it('#52/#53 store overrides admit COUNTER (no blanket /api/admin hook, DX:L19)', async () => {

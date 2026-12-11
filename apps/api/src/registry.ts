@@ -6,7 +6,7 @@
 // Everything in onRequest runs before the body is parsed: a cross-site, unauthenticated or rate-limited request
 // never costs a parse.
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
-import { ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
+import { PIN_CHANGE_ALLOWED_ROUTES, ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
 import { ApiError } from './plugins/errorHandler.js';
 import { clientIp } from './plugins/clientIp.js';
 
@@ -16,7 +16,15 @@ export interface RateTier { scope: 'ip' | 'user' | 'phone' | 'global'; max: numb
 export interface RatePolicy { tiers: RateTier[]; maxConnections?: number; loginLockout?: boolean }
 export interface RoutePolicy { def: RouteDef; access: AccessMode; csrf: CsrfMode; rate: RatePolicy }
 
-export interface StaffPrincipal { id: string; role: StaffRole; tokenVersion: number }
+export interface StaffPrincipal {
+  id: string;
+  role: StaffRole;
+  tokenVersion: number;
+  /** The refresh-token row this access token belongs to (logout revokes it). */
+  sessionId: string;
+  /** pin_changed_at IS NULL: only #23-#25 until the PIN is changed (BD-62). */
+  mustChangePin: boolean;
+}
 export type AuthenticateStaff = (req: FastifyRequest) => Promise<StaffPrincipal | null>;
 
 declare module 'fastify' {
@@ -123,9 +131,10 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
           if (p.access === 'PUBLIC') return;
           const who = await deps.authenticateStaff(req);
           const allowed = who !== null && p.def.roles.includes(who.role);
-          if (p.access === 'STAFF_OPTIONAL') { req.staff = allowed ? who : null; return; }
+          if (p.access === 'STAFF_OPTIONAL') { req.staff = allowed && !who.mustChangePin ? who : null; return; }
           if (who === null) throw new ApiError('UNAUTHENTICATED');
           if (!allowed) throw new ApiError('FORBIDDEN_ROLE');
+          if (who.mustChangePin && !PIN_CHANGE_ALLOWED_ROUTES.includes(n)) throw new ApiError('FORBIDDEN_ROLE', { details: { reason: 'PIN_CHANGE_REQUIRED' } });
           req.staff = who;
           for (const l of userTiers) await check(req, l, `#${n}:user:${who.id}`);
         },

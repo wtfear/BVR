@@ -70,13 +70,13 @@ describe('registry', () => {
     expect(() => t.app.bvrRoutes.register(3, h)).toThrow(/already registered/);
     expect(() => t.app.bvrRoutes.register(9, h)).toThrow(/phoneField/);
     expect(() => t.app.bvrRoutes.register(15, h)).toThrow(/phoneField/);
-    expect(t.app.bvrRoutes.registered()).toEqual([3, 85, 86]);
+    expect(t.app.bvrRoutes.registered()).toEqual([3, 21, 22, 23, 24, 25, 85, 86]);
     await t.app.close();
   });
 
-  it('health routes (#85, #86) are registered through the manifest', async () => {
+  it('staff auth (#21-#25) and health (#85, #86) are registered through the manifest', async () => {
     const t = await testApp();
-    expect(t.app.bvrRoutes.registered()).toEqual([85, 86]);
+    expect(t.app.bvrRoutes.registered()).toEqual([21, 22, 23, 24, 25, 85, 86]);
     await t.app.close();
   });
 });
