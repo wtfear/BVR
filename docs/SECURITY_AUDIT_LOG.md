@@ -523,3 +523,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Found in this pass | **FIXED** | (1) The kitchen alarm went quiet when the unprinted slip was skipped as stale. (2) An INSTANT refund could never be recorded if the Admin's role had changed. (3) #33 answered 409 for a refund Cashfree confirmed during the click. Each had a failing test first. |
 | Mutants | **PASS** | 37 mutants: 31 killed at once, 2 after stronger scenarios (a row that moves under the webhook, an override cleared early), 4 equivalent (a timer pre-filter loosened, where the FSM guard refuses the same rows). |
 | Unbuilt | **OPEN** | Workers start with the server, and the 12 s drain, in 2.16; Cashfree sandbox check of the refund calls before launch. |
+
+### 2026-12-12 — Slice 2.14a admin menu, photo upload, import, zones (BD-82) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization | **PASS** | All 15 routes answer 401 without a session and 403 to the Counter (`admin-menu.pg16`). The upload checks the role before it reads the body. |
+| Upload (RT-18b, AT-11) | **PASS** | 2 MiB passes, one byte more is 413. PNG, wrong RIFF size, a script or an unknown chunk behind the image, no image data, a cut-off file and an empty file are 415. Two files, another field, no file and a broken body are 400. Nothing is written in any of these cases. The stored name never comes from the client (`../../evil.php` is ignored). |
+| Serving photos | **PASS** | Development only: `image/webp` and `nosniff`; path tricks answer 404. |
+| S3 CSRF | **PASS** | JSON routes still need the JSON content type and our origin; multipart is accepted on #63 only. |
+| S4 SQL | **PASS** | Values are bound. Column names in an edit come from the strict schema; table names from constants. |
+| Input | **PASS** | NUL, printer control codes and blank names are refused in edits and in the import file; prices are whole paise up to ₹5,000. |
+| S6 replay and races | **PASS** | The same import click twice answers the stored result and changes nothing. Eight rounds of six simultaneous edits never leave two defaults or no portion. Three imports at once end as one whole file. |
+| Found in this pass | **FIXED** | (1) An import met a hand-made default portion with a 500. (2) An import without a photo name wiped the uploaded photo's name. (3) A NUL in an import file was a 500. (4) A category name already in use was a 500. (5) `DELETE` without a body was a 400 on every route. (6) A long wait for a row was a 500. (7) The import held the menu for seconds, and three at once failed on a busy machine (found by the first full gate); it now takes one statement per level. |
+| Mutants | **PASS** | 39 mutants: 35 killed at once, 3 after stronger scenarios (two edits held at the same row, crumbs behind an image, who edited a zone). 1 not reproduced by a test: the key order of dishes inside one import statement, kept as a guard against two imports that share dishes but no category. |
+| Unbuilt | **OPEN** | Cloudflare R2 storage for photos (Slice 4); until then production uploads answer 503. |

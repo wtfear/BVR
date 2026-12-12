@@ -4,6 +4,7 @@ import { MockAgent } from 'undici';
 import { buildAdapters } from '../src/adapters/index.js';
 import { MockCashfree } from '../src/adapters/cashfree.js';
 import { MockWhatsApp, META_GRAPH_VERSION } from '../src/adapters/whatsapp.js';
+import { LocalMedia } from '../src/adapters/media.js';
 import { devConfig, testApp } from './support/app.js';
 
 let agent: MockAgent | undefined;
@@ -14,6 +15,13 @@ describe('buildAdapters', () => {
     const a = buildAdapters(devConfig());
     expect(a.cashfree).toBeInstanceOf(MockCashfree);
     expect(a.whatsapp).toBeInstanceOf(MockWhatsApp);
+  });
+
+  it('photos: production refuses an upload until R2 exists, and no key leads out of the directory (BD-56, RT-18b)', async () => {
+    const prod = buildAdapters({ ...devConfig(), NODE_ENV: 'production', MEDIA_PUBLIC_BASE_URL: 'https://media.example.com/' }).media;
+    await expect(prod.put('menu/a.webp', Buffer.alloc(1), 'image/webp')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(prod.publicUrl('menu/a.webp')).toBe('https://media.example.com/menu/a.webp');
+    for (const key of ['../a.webp', 'menu/../../a.webp', 'menu/a.webp/../b', 'C:/a.webp']) await expect(new LocalMedia('x', 'http://x').put(key, Buffer.alloc(1)), key).rejects.toThrow();
   });
 
   it('real adapters use the configured sandbox, API version, credentials and phone number id', async () => {

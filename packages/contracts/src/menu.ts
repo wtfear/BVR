@@ -4,34 +4,46 @@
 // Limits that PRD does not state are DB-safe ceilings, named here once.
 import { z } from 'zod';
 import { DIET_TYPES } from './enums.js';
+import { freeText } from './input.js';
 
 const MAX_PRICE_PAISE = 500_000; // pricing_defaults.max_order_value_paise (0005, PRD:L33–65): no single portion above an order cap
 const paise = z.number().int().nonnegative().max(MAX_PRICE_PAISE);
-const text = (max: number) => z.string().trim().min(1).max(max);
+/** One line of menu text: white space collapsed, not blank, no control characters (PostgreSQL refuses a NUL, a printer obeys the rest). */
+export const menuText = (max: number) => z.string().transform((s) => s.replace(/\s+/g, ' ').trim()).pipe(freeText(max).min(1));
+const text = menuText;
 
-export const MenuVariantImportSchema = z.strictObject({
-  sku_suffix: z.string().regex(/^[A-Z0-9]{1,8}$/),
+/** The limits a menu file and the Admin editor share. */
+export const MenuVariantFields = {
   label: text(30),
-  label_te: text(60).optional(),
   price_paise: paise.positive(),
   is_default: z.boolean(),
   sort_order: z.number().int().min(0).max(999),
   is_available: z.boolean(),
-});
-
-export const MenuItemImportSchema = z.strictObject({
-  sku: z.string().regex(/^[A-Z0-9]+(-[A-Z0-9]+)*$/).max(32),
+};
+export const MenuItemFields = {
   name: text(80),
-  name_te: text(160).optional(),
-  description: text(300).optional(),
-  description_te: text(600).optional(),
   diet_type: z.enum(DIET_TYPES),
   prep_time_min: z.number().int().min(1).max(180),
   packaging_fee_paise: paise,
   allergens: z.array(z.string().regex(/^[A-Z_]{2,24}$/)).max(14),
   sort_order: z.number().int().min(0).max(999),
+};
+export const MenuImageKeySchema = z.string().regex(/^menu\/[a-z0-9][a-z0-9-]{0,80}\.(webp|jpg|png)$/);
+
+export const MenuVariantImportSchema = z.strictObject({
+  ...MenuVariantFields,
+  sku_suffix: z.string().regex(/^[A-Z0-9]{1,8}$/),
+  label_te: text(60).optional(),
+});
+
+export const MenuItemImportSchema = z.strictObject({
+  ...MenuItemFields,
+  sku: z.string().regex(/^[A-Z0-9]+(-[A-Z0-9]+)*$/).max(32),
+  name_te: text(160).optional(),
+  description: text(300).optional(),
+  description_te: text(600).optional(),
   is_available: z.boolean(),
-  image_key: z.string().regex(/^menu\/[a-z0-9][a-z0-9-]{0,80}\.(webp|jpg|png)$/).optional(),
+  image_key: MenuImageKeySchema.optional(),
   variants: z.array(MenuVariantImportSchema).min(1).max(12),
 }).superRefine((item, ctx) => {
   if (item.variants.filter((v) => v.is_default).length !== 1) ctx.addIssue({ code: 'custom', message: `${item.sku}: exactly one default variant`, path: ['variants'] });

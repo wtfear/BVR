@@ -56,6 +56,9 @@ export function mapError(err: unknown, requestId: string): Mapped {
   if (typeof code === 'string' && code.startsWith('FST_ERR_') && FASTIFY_CODES[code]) return build(FASTIFY_CODES[code]);
   // Prototype-poisoning bodies: Fastify's secure-json-parse throws a plain 400 SyntaxError.
   if (err instanceof SyntaxError && (err as Partial<FastifyError>).statusCode === 400) return build('VALIDATION_ERROR');
+  // Another transaction held the rows too long (or a deadlock was broken): all of this one is rolled back, so the same
+  // request can simply be sent again. Still logged: it should be rare (BD-82).
+  if (code === '55P03' || code === '40P01') return build('SERVICE_UNAVAILABLE', undefined, 2, true);
   return build('INTERNAL_ERROR', undefined, undefined, true);
 }
 

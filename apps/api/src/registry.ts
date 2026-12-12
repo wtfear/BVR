@@ -168,6 +168,9 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
           if (req.headers.origin !== origin) throw new ApiError('CSRF_ORIGIN_MISMATCH');
           const want = p.csrf === 'JSON' ? 'application/json' : 'multipart/form-data';
           if (mediaType(req.headers['content-type']) !== want) throw new ApiError('UNSUPPORTED_CONTENT_TYPE');
+          // A DELETE names its target in the path and has no body; the type has done its CSRF work, and Fastify's JSON
+          // parser would refuse the empty body.
+          if (p.def.method === 'DELETE' && req.headers['transfer-encoding'] === undefined && Number(req.headers['content-length'] ?? 0) === 0) delete req.headers['content-type'];
         },
         async (req: FastifyRequest) => {
           const ip = clientIp(req);

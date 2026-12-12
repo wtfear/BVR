@@ -125,8 +125,8 @@ its DTO **before** any code; it is listed here only once defined.
 | A-2 | GET | `/api/admin/store/date-overrides` | ADMIN | PENDING |
 | A-3 | GET | `/api/admin/store/overrides` (active) | COUNTER, ADMIN | PENDING |
 | A-4 | GET | `/api/admin/device-tokens` | ADMIN | PENDING |
-| A-5 | GET | `/api/admin/menu` (incl. archived/unavailable) | ADMIN | PENDING |
-| A-6 | GET | `/api/admin/zones` (with GeoJSON, `is_active`) | ADMIN | PENDING |
+| A-5 | GET | `/api/admin/menu` | ADMIN (incl. archived/unavailable) | **DEFINED: BD-08.11** |
+| A-6 | GET | `/api/admin/zones` | ADMIN (with GeoJSON, `is_active`) | **DEFINED: BD-08.11** |
 | A-7 | GET | `/api/refunds` (list, for Counter refund ids) | COUNTER, ADMIN | PENDING |
 | A-8 | GET / POST | `/api/admin/customers` lookup · block/unblock | ADMIN | PENDING |
 | A-10 | GET | `/api/customer/me` | `ngr_cust_sess` | **DEFINED: BD-08.1** |

@@ -2,12 +2,13 @@
 // throwaway database with captured logs, and server.ts (2.16) builds it over the real pools.
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { uuidv7 } from 'uuidv7';
 import type { DB, Kysely } from '@bvr/db';
 import type { ApiConfig } from './config.js';
-import { errorKind, registerErrorHandling } from './plugins/errorHandler.js';
+import { ApiError, errorKind, registerErrorHandling } from './plugins/errorHandler.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { createRegistry, routePolicy, type AuthenticateStaff } from './registry.js';
 import { clientIp } from './plugins/clientIp.js';
@@ -27,6 +28,9 @@ import { registerRiderRoutes } from './routes/riders.js';
 import { registerAssignmentRoutes } from './routes/assignments.js';
 import { registerRefundRoutes } from './routes/refunds.js';
 import { registerMenuAvailabilityRoutes } from './routes/menuAvailability.js';
+import { registerAdminMenuRoutes } from './routes/adminMenu.js';
+import { registerAdminZoneRoutes } from './routes/adminZones.js';
+import { LocalMedia } from './adapters/media.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
 import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
 import type { StaffEventSink } from './realtime/staffEvents.js';
@@ -98,7 +102,7 @@ export const REDACT_PATHS = ['req.headers.authorization', 'req.headers.cookie', 
   '*.otp_ciphertext', '*.token_hash', '*.password', '*.utr', '*.customer_phone_e164', '*.phone_e164', '*.recipient_phone', '*.delivery_address_json'];
 
 /**
- * JSON bodies are small (the largest documented one, the #64 menu import, gets its own limit in 2.14); 64 KiB
+ * JSON bodies are small (the largest one, the #64 menu import, has its own limit); 64 KiB
  * bounds parse cost per request. Recorded in BD-60.
  */
 export const JSON_BODY_LIMIT = 64 * 1024;
@@ -109,6 +113,15 @@ export function redactUrl(url: string): string {
   if (q < 0) return url;
   const names = url.slice(q + 1).split('&').filter(Boolean).map((p) => `${p.split('=')[0]}=[REDACTED]`);
   return `${url.slice(0, q)}?${names.join('&')}`;
+}
+
+/** Development only: the photos LocalMedia stored, where MEDIA_PUBLIC_BASE_URL points (DX:L80). R2 serves them in production. */
+function serveDevMedia(app: FastifyInstance, media: LocalMedia): void {
+  app.get<{ Params: { file: string } }>('/dev-media/menu/:file', async (req, reply) => {
+    const bytes = req.params.file.endsWith('.webp') ? await media.read(`menu/${req.params.file}`) : null;
+    if (bytes === null) throw new ApiError('NOT_FOUND');
+    return reply.type('image/webp').header('x-content-type-options', 'nosniff').send(bytes);
+  });
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -129,14 +142,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // Only application/json is parsed. Fastify also parses text/plain by default, which a cross-site form can send
-  // without a CORS preflight; removing it turns that into 415 UNSUPPORTED_CONTENT_TYPE (BD-60c). Multipart (#63)
-  // and the raw-body webhook parsers are registered on their own routes later.
+  // without a CORS preflight; removing it turns that into 415 UNSUPPORTED_CONTENT_TYPE (BD-60c). Multipart is
+  // parsed only when a handler asks (#63), and the registry refuses it on every other route before that.
   app.removeContentTypeParser('text/plain');
 
   app.addHook('onRequest', async (req, reply) => { void reply.header('x-request-id', req.id); });
   registerErrorHandling(app);
   // Rate limits are per route, built by the registry from the manifest cells (global: false).
   await app.register(rateLimit, { global: false });
+  await app.register(multipart);
   await app.register(cookie); // parses Cookie in onRequest, before the registry's per-route hooks
   // permessage-deflate stays off (ws default): frames are small and a compressed bomb is one less thing to bound
   await app.register(websocket, {
@@ -197,6 +211,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerAssignmentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id),
       qrMode: deps.config.CASHFREE_DOORSTEP_QR_MODE, appOrigin: deps.config.APP_ORIGIN });
     registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
+    registerAdminMenuRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents, media: app.adapters.media });
+    registerAdminZoneRoutes(app.bvrRoutes, { db: deps.db });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerStreamRoute(app.bvrRoutes, sseHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, events: staffEvents, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });
@@ -205,6 +221,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       events: staffEvents, now: deps.now ?? Date.now, log: app.log,
     });
     if (deps.config.NODE_ENV !== 'production' && app.adapters.whatsapp instanceof MockWhatsApp) registerDevRoutes(app.bvrRoutes, app.adapters.whatsapp);
+    if (deps.config.NODE_ENV !== 'production' && app.adapters.media instanceof LocalMedia) serveDevMedia(app, app.adapters.media);
   }
   return app;
 }

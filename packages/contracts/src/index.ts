@@ -18,3 +18,4 @@ export * from './tracking.js';
 export * from './settings.js';
 export * from './staff.js';
 export * from './delivery.js';
+export * from './admin.js';

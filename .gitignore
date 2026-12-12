@@ -8,5 +8,6 @@ coverage/
 !.env.example
 .vite/
 *.log
+dev-media/
 .DS_Store
 Thumbs.db
