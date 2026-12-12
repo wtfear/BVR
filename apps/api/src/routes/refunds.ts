@@ -7,20 +7,15 @@ import { ApiError } from '../plugins/errorHandler.js';
 import { claimFor, classB, commandClassA, sendOut, type BridgeDeps } from '../bridge.js';
 import type { Adapters } from '../adapters/index.js';
 import type { CfRefund } from '../adapters/cashfree.js';
+import { refundAlert, refundFailureText, refundRow } from '../refunds/refundMoves.js';
+import type { StaffEventSink } from '../realtime/staffEvents.js';
 
 const OPEN = ['REFUND_DUE', 'REFUND_FAILED'];
 const recovery = (refundId: string) => ({ queue: 'cf-refund', data: { refundId }, opts: { singletonKey: `refund:${refundId}`, startAfter: 60 } });
 interface Intent { refundId: string; gatewayOrderId: string; amountPaise: number; speed: RefundSpeed }
 const answer = (refundId: string, cf: string | null) => ({ refund_id: refundId, cf_refund_id: cf, status: 'REFUND_INITIATED' });
 
-/** Cashfree's error, short and safe for a column the Counter reads: CASHFREE_400_REFUND_AMOUNT_INVALID. */
-function failureText(v: unknown): string {
-  const o = (v !== null && typeof v === 'object' ? v : {}) as { status?: unknown; code?: unknown };
-  const code = typeof o.code === 'string' ? o.code.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 80) : '';
-  return ['CASHFREE', typeof o.status === 'number' ? String(o.status) : '', code].filter(Boolean).join('_');
-}
-
-export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters }): void {
+export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; events: StaffEventSink; now: () => number }): void {
   const { db, bridge, adapters } = deps;
 
   routes.register(33, { handler: async (req, reply) => {
@@ -29,7 +24,7 @@ export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; b
     const staff = req.staff!;
     if (speed === 'INSTANT' && staff.role !== 'ADMIN') throw new ApiError('FORBIDDEN_ROLE', { details: { reason: 'INSTANT_REFUND_ADMIN_ONLY' } }); // BD-R24
 
-    let sent: string | null = null;
+    let sent: string | null = null, refused = false;
     const out = await classB<Intent, CfRefund>(bridge, claimFor(req), {
       txn1: async (tx) => {
         const row = (await lockRows(tx, 'refund_ledger', [rid])).get(rid.toLowerCase());
@@ -51,7 +46,8 @@ export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; b
         }
         sent = i.refundId;
         const cf = o.kind === 'ok' ? o.value.cfRefundId : null;
-        return settle(tx, rid, staff, o.kind === 'ok' ? { ok: true, cf, refundId: i.refundId } : { ok: false, why: failureText(o.value) });
+        refused = o.kind === 'failed';
+        return settle(tx, rid, staff, o.kind === 'ok' ? { ok: true, cf, refundId: i.refundId } : { ok: false, why: refundFailureText(o.value) });
       },
     }).catch(async (e: unknown) => {
       if (!(e instanceof GraphChanged) || sent === null) throw e;
@@ -60,6 +56,10 @@ export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; b
       await bridge.ports.jobs.send(j.queue, j.data, j.opts).catch(() => undefined);
       throw new GatewayError('GATEWAY_TIMEOUT_RETRY', { retryAfterS: 2, detail: 'ROWS_CHANGED_WHILE_LOCKING' });
     });
+    if (refused && sent !== null) { // the other screens must know too (C1:L433)
+      const r = await refundRow(db, sent).catch(() => null);
+      if (r?.status === 'REFUND_FAILED') refundAlert(deps, 'REFUND_FAILED', r, deps.now());
+    }
     // Cashfree refused: the row says REFUND_FAILED and why; the same or a new key may try again (the old one is released)
     return sendOut(reply, out.status === 503 ? { ...out, error: { code: 'GATEWAY_TIMEOUT_RETRY', details: { reason: 'REFUND_FAILED' } } } : out);
   } });
@@ -69,8 +69,8 @@ export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; b
     // The command below locks the order's whole graph from rank 1, so this first look takes no lock; a row that moves
     // after it is refused by the machine itself (its version CAS under the lock).
     const now = (await sql<{ status: string; cf: string | null }>`SELECT status, cf_refund_id AS cf FROM refund_ledger WHERE id = ${rid}::uuid`.execute(tx.trx)).rows[0]!;
-    if (!OPEN.includes(now.status)) { // another click, or the job, finished it while we were calling
-      if (o.ok && now.status === 'REFUND_INITIATED') return { code: 200, body: answer(o.refundId, now.cf ?? o.cf) };
+    if (!OPEN.includes(now.status)) { // another click, the job or Cashfree's webhook finished it while we were calling
+      if (o.ok && (now.status === 'REFUND_INITIATED' || now.status === 'REFUND_CONFIRMED')) return { code: 200, body: answer(o.refundId, now.cf ?? o.cf) };
       throw new GatewayError('VERSION_CONFLICT', { detail: now.status });
     }
     const run = (event: string, actor: 'COUNTER' | 'ADMIN' | 'SYSTEM', facts: NonNullable<Command['facts']>) =>

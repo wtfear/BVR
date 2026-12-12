@@ -1,6 +1,7 @@
 // Cashfree PG adapter (C2 §7.2 L502-L505; C1:L431; RT-14; G1; BD-65). Shapes: Cashfree PG API reference,
 // x-api-version 2026-01-01 (read 2026-12-11). Outcomes feed runClassB: ok / failed / unknown. A 200 whose body we
 // cannot read is `unknown`, never `ok`: money decisions only follow a state we understood.
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ExternalOutcome } from '@bvr/fsm';
 import type { PaymentRail } from '@bvr/contracts';
@@ -14,6 +15,10 @@ export type CfOrderStatus = (typeof CF_ORDER_STATUSES)[number];
 export interface CfOrder { cfOrderId: string | null; orderId: string; status: CfOrderStatus; paymentSessionId: string | null; /** ISO 8601, when Cashfree named it. */ expiresAt?: string }
 export interface CfUpiQr { /** PNG data URL. */ qrPayload: string }
 export interface CfRefund { cfRefundId: string | null; refundId: string; status: string | null; duplicate: boolean }
+export const CF_REFUND_STATUSES = ['SUCCESS', 'PENDING', 'PENDING_APPROVAL', 'CANCELLED', 'ONHOLD', 'REJECTED'] as const;
+export type CfRefundStatus = (typeof CF_REFUND_STATUSES)[number];
+/** GET /pg/orders/{id}/refunds/{refund_id}, reduced to what the refund worker needs. */
+export interface CfRefundState { refundId: string; cfRefundId: string | null; status: CfRefundStatus; arn: string | null }
 export interface CfFailure { status: number; code: string | null }
 /** One entry of GET /pg/orders/{id}/payments (PaymentEntity), reduced to what recon needs. */
 export interface CfPayment { cfPaymentId: string; status: string; amountPaise: number; bankReference: string | null; group: string | null }
@@ -37,6 +42,7 @@ export interface CashfreePort {
   getOrder(gatewayOrderId: string): Promise<ExternalOutcome<CfOrder>>;
   getPayments(gatewayOrderId: string): Promise<ExternalOutcome<CfPayment[]>>;
   createRefund(i: RefundInput): Promise<ExternalOutcome<CfRefund>>;
+  getRefund(gatewayOrderId: string, refundId: string): Promise<ExternalOutcome<CfRefundState>>;
   /** Order Pay, channel qrcode: one dynamic UPI QR for the order (BD-77). Needs server-to-server access on the account. */
   createUpiQr(paymentSessionId: string): Promise<ExternalOutcome<CfUpiQr>>;
 }
@@ -149,6 +155,9 @@ const toPayments = (json: unknown): CfPayment[] | null => {
   }
   return out;
 };
+const RefundSchema = z.object({
+  refund_id: z.string().min(1), refund_status: z.enum(CF_REFUND_STATUSES), cf_refund_id: z.union([z.string(), z.number().int()]).nullish(), refund_arn: z.string().nullish(),
+});
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 const QrSchema = z.object({ data: z.object({ payload: z.object({ qrcode: z.string().max(200_000).regex(PNG_DATA_URL) }) }) });
 const failure = (status: number, json: unknown): ExternalOutcome<never> => ({ kind: 'failed', value: { status, code: isObj(json) ? str(json.code) : null } satisfies CfFailure });
@@ -244,6 +253,16 @@ export function createCashfree(c: CashfreeConfig, deps: HttpDeps & { now?: () =>
       if (r.status >= 200 && r.status < 300) return { kind: 'unknown' };
       return failure(r.status, r.json);
     },
+
+    async getRefund(gatewayOrderId, refundId) {
+      refundIdempotencyKey(refundId); // our own id format only: it becomes part of the path
+      const r = await callJson(`${orderUrl(gatewayOrderId)}/refunds/${refundId}`, { method: 'GET', headers: headers() }, deps);
+      if (!r || transient(r.status)) return { kind: 'unknown' };
+      if (r.status < 200 || r.status >= 300) return failure(r.status, r.json);
+      const p = RefundSchema.safeParse(r.json);
+      if (!p.success || p.data.refund_id !== refundId) return { kind: 'unknown' };
+      return { kind: 'ok', value: { refundId, cfRefundId: p.data.cf_refund_id == null ? null : String(p.data.cf_refund_id), status: p.data.refund_status, arn: p.data.refund_arn || null } };
+    },
   };
 }
 
@@ -256,7 +275,7 @@ export class MockCashfree implements CashfreePort {
   private readonly orders = new Map<string, CfOrder>();
   private readonly amounts = new Map<string, number>();
   private readonly paid = new Map<string, CfPayment>();
-  private readonly refunds = new Set<string>();
+  private readonly refunds = new Map<string, CfRefundState>();
   private readonly scripted: Partial<Record<Op, Array<ExternalOutcome<unknown>>>> = {};
 
   next(op: Op, outcome: ExternalOutcome<unknown>): void { (this.scripted[op] ??= []).push(outcome); }
@@ -269,6 +288,10 @@ export class MockCashfree implements CashfreePort {
       amountPaise: amountPaise ?? this.amounts.get(gatewayOrderId) ?? 0, bankReference: `41${String(this.paid.size + 1).padStart(10, '0')}`, group: 'upi' });
   }
   setStatus(gatewayOrderId: string, status: CfOrderStatus): void { const o = this.orders.get(gatewayOrderId); if (o) o.status = status; }
+  setRefundStatus(refundId: string, status: CfRefundStatus): void {
+    const r = this.refunds.get(refundId);
+    if (r) Object.assign(r, { status, arn: status === 'SUCCESS' ? `mockarn${refundId.slice(-8)}` : null });
+  }
   /** Cashfree never received the create (an ambiguous create that did not land). */
   forget(gatewayOrderId: string): void { this.orders.delete(gatewayOrderId); this.paid.delete(gatewayOrderId); }
 
@@ -310,7 +333,13 @@ export class MockCashfree implements CashfreePort {
     const s = this.take<CfRefund>('createRefund'); if (s) return s;
     refundIdempotencyKey(i.refundId);
     if (this.refunds.has(i.refundId)) return { kind: 'ok', value: { cfRefundId: null, refundId: i.refundId, status: null, duplicate: true } };
-    this.refunds.add(i.refundId);
-    return { kind: 'ok', value: { cfRefundId: `mock_rf_${this.refunds.size}`, refundId: i.refundId, status: 'PENDING', duplicate: false } };
+    const cfRefundId = `mock_rf_${randomUUID()}`; // UNIQUE in refund_ledger: a counter would repeat after a restart
+    this.refunds.set(i.refundId, { refundId: i.refundId, cfRefundId, status: 'PENDING', arn: null });
+    return { kind: 'ok', value: { cfRefundId, refundId: i.refundId, status: 'PENDING', duplicate: false } };
+  }
+  async getRefund(_gatewayOrderId: string, refundId: string): Promise<ExternalOutcome<CfRefundState>> {
+    const s = this.take<CfRefundState>('getRefund'); if (s) return s;
+    const r = this.refunds.get(refundId);
+    return r ? { kind: 'ok', value: { ...r } } : { kind: 'failed', value: { status: 404, code: 'refund_not_found' } };
   }
 }

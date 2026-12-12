@@ -508,3 +508,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Found in this pass | **FIXED** | The mock reused message ids after a restart, and the UNIQUE column refused the next message. |
 | Mutants | **PASS** | 26 mutants: 21 killed at once, 4 after stronger scenarios (a stalled worker's late answer, two billing failures with the flag row present, `read` without `delivered`, a message the adapter refuses to build). The 26th, without the `webhook_events` row, is equivalent: the C1 state table already refuses a repeat. |
 | Unbuilt | **OPEN** | Re-queue of a `PENDING` row whose job was lost (2.13b); workers start with the server in 2.16; a real Meta test number before launch. |
+
+### 2026-12-12 — Slice 2.13b refund worker, refund webhook, timers, Counter PC alarm (BD-81) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S6 no double refund | **PASS** | One `refund_id` per payment is sent on every try; `409` counts as accepted. Three copies of the webhook and a look at the same moment confirm once (`cf-refund.pg16`). |
+| S6 forged or replayed refund news | **PASS** | The #80 signature check covers it (401). A wrong order or amount, or an unknown refund, changes nothing. Older than 5 min: Cashfree's live record decides; a replay of a handled event costs no Cashfree call. A closed refund cannot be re-opened. |
+| S6 timers vs payments | **PASS** | 50 races of two timer rounds and recon against the capture webhook: no deadlock, no lock timeout, every payment makes the order or is refunded once, and both sides won some (`sla-timers.pg16`, BD-52(b)). |
+| S1 authorization | **PASS** | INSTANT is recorded only for a refund an Admin clicked (#33 checks it). Timers act as `SCHEDULER` through the C1 rows only; no status is written directly. |
+| S2 PII | **PASS** | `STAFF_ALERT`, `KOT_PRINT_ALERT` and `OVERLAY_SYNC` carry ids, codes and counts only. |
+| S4 SQL | **PASS** | Parameterised; the one dynamic table name comes from constants in the file. |
+| S7 secrets | **PASS** | Only Cashfree's error code is stored or logged, cut to letters and digits. |
+| Found in this pass | **FIXED** | (1) The kitchen alarm went quiet when the unprinted slip was skipped as stale. (2) An INSTANT refund could never be recorded if the Admin's role had changed. (3) #33 answered 409 for a refund Cashfree confirmed during the click. Each had a failing test first. |
+| Mutants | **PASS** | 37 mutants: 31 killed at once, 2 after stronger scenarios (a row that moves under the webhook, an override cleared early), 4 equivalent (a timer pre-filter loosened, where the FSM guard refuses the same rows). |
+| Unbuilt | **OPEN** | Workers start with the server, and the 12 s drain, in 2.16; Cashfree sandbox check of the refund calls before launch. |

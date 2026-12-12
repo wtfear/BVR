@@ -421,9 +421,12 @@ async function apply(run: Run, m: ExecMachine, id: string, ctx: AnyCtx, e: Effec
       return;
     case 'EXTERNAL': {
       if (e.call === 'CF_REFUND') {
-        if (run.env.facts.cfRefundSent === true) return;
         const refundId = m === 'refund' ? (await sql<{ refund_id: string }>`SELECT refund_id FROM refund_ledger WHERE id = ${id}::uuid`.execute(tx.trx)).rows[0]?.refund_id : local.refund?.refundId;
         if (refundId === undefined) throw new InvariantViolation('CF_REFUND_WITHOUT_REFUND');
+        if (run.env.facts.cfRefundSent === true) { // already asked: look later, in case Cashfree's webhook never comes (BD-81)
+          for (const s of [3600, 86_400]) tx.effects.bossJobs.push({ queue: 'cf-refund', data: { refundId, look: true }, opts: { singletonKey: `refund:${refundId}:look:${s}`, startAfter: s } });
+          return;
+        }
         if (!tx.effects.bossJobs.some((j) => j.opts?.singletonKey === `refund:${refundId}`)) {
           tx.effects.bossJobs.push({ queue: 'cf-refund', data: { refundId }, opts: { singletonKey: `refund:${refundId}` } });
         }

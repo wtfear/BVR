@@ -48,8 +48,12 @@ describe('pg-boss 12 as app_runtime (BD-27, BD-54)', () => {
     // pg-boss 12 also keeps its own internal queues (prefix `__pgboss__`, e.g. the scheduler's send-it).
     const ours = async () => (await boss.getQueues()).map((q) => q.name).filter((n) => !n.startsWith('__pgboss__')).sort();
     expect(await ours()).toEqual([...QUEUE_NAMES].sort());
+    await boss.updateQueue('sla-timers', { expireInSeconds: 900 }); // a queue made before BD-81
     await ensureQueues(boss); // idempotent on restart
     expect(await ours()).toEqual([...QUEUE_NAMES].sort());
+    // a job left `active` by a crash blocks its key until it expires: the timers must not stand still for 15 minutes
+    const expiry = Object.fromEntries((await boss.getQueues()).map((q) => [q.name, q.expireInSeconds]));
+    expect(expiry).toMatchObject({ 'wa-dispatch': 60, 'cf-recon': 60, 'cf-refund': 60, 'sla-timers': 120, 'maintenance-sweep': 900 });
   });
 
   it('maps C2 teamSize/Poll to the v12 names localConcurrency/pollingIntervalSeconds (C2:L496-L499)', () => {

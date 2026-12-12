@@ -19,6 +19,8 @@ export interface PrintHubDeps {
   events: StaffEventSink;
   log: { info(o: unknown, m?: string): void; warn(o: unknown, m?: string): void; error(o: unknown, m?: string): void };
   maxConnections: number;
+  /** The alert pill on the Counter PC (realtime/overlay.ts). */
+  overlay?: { sync(): void; connected(): void };
   timings?: PrintHubTimings;
 }
 export interface AgentDevice { id: string; name: string }
@@ -27,6 +29,9 @@ export interface PrintHub {
   authorize(authorization: string | undefined): Promise<AgentDevice>;
   attach(socket: WebSocket, device: AgentDevice): void;
   pushPrintJob(jobId: string): void;
+  /** Sends a frame to every connected agent; false when there is none. */
+  broadcast(f: ServerToAgentFrame): boolean;
+  online(): boolean;
   close(): void;
   /** Resolves when no claim or frame is in progress (tests, shutdown). */
   idle(): Promise<void>;
@@ -100,6 +105,7 @@ export function createPrintHub(d: PrintHubDeps): PrintHub {
     const r = await settlePrintJob(d.db, d.ports(), c.device.id, { event: f.type, jobId: f.jobId, printerRole: f.printerRole });
     if (r.kind === 'IGNORED') { d.log.info({ job_id: f.jobId, frame: f.type }, 'print answer ignored'); return; }
     for (const x of conns) { clearTimeout(x.inFlight.get(r.job.jobId)); x.inFlight.delete(r.job.jobId); }
+    d.overlay?.sync(); // a printed slip may end an alarm
     if (r.status !== 'FAILED') return;
     d.log.warn({ job_id: f.jobId, printer_role: f.printerRole, error_code: f.type === 'PRINT_FAIL' ? f.errorCode : null }, 'print job failed');
     // The kitchen did not get its slip: tell the Counter now, with the job to reprint on its own printer (E26).
@@ -159,9 +165,16 @@ export function createPrintHub(d: PrintHubDeps): PrintHub {
       });
       d.log.info({ device_id: device.id }, 'print agent connected');
       drain();
+      d.overlay?.connected();
     },
 
     pushPrintJob(jobId) { if (!closed && target()) run('push', () => deliver(jobId)); },
+    online: () => !closed && target() !== undefined,
+    broadcast(f) {
+      const to = closed ? [] : conns.filter(live);
+      for (const c of to) c.ws.send(JSON.stringify(f));
+      return to.length > 0;
+    },
 
     close() {
       closed = true;

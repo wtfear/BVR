@@ -5,7 +5,7 @@ import { sql, type DB, type Kysely } from '@bvr/db';
 import { RadiusZoneGeojsonSchema, type CartLine, type MenuResponse, type OverrideMode } from '@bvr/contracts';
 import {
   computeEta, computePricing, evaluateStoreAvailability, istClock,
-  type Availability, type DateOverride, type PricingResult, type Shift, type ShiftTimes,
+  type Availability, type DateOverride, type PricingResult, type Shift, type ShiftTimes, type StoreScheduleConfig,
 } from '@bvr/fsm';
 
 type Exec = Kysely<DB>;
@@ -17,8 +17,9 @@ export interface StoreNow extends Availability { override?: { mode: OverrideMode
 interface ShiftRow { open_time_ist: string; close_time_ist: string; last_order_cutoff_min: number }
 const shift = (r: ShiftRow): ShiftTimes => ({ openTimeIst: r.open_time_ist, closeTimeIst: r.close_time_ist, lastOrderCutoffMin: r.last_order_cutoff_min });
 
-/** SM8 over the live rows at business time `nowMs` (C1:L489–527). The newest uncleared, unexpired override wins. */
-export async function storeNow(db: Exec, nowMs: number): Promise<StoreNow> {
+type Calendar = Pick<StoreScheduleConfig, 'weekly' | 'dateOverrides'>;
+/** Weekly shifts, and date overrides from the IST day before `nowMs` to a week after it. */
+async function calendar(db: Exec, nowMs: number): Promise<Calendar> {
   const weekly = (await sql<ShiftRow & { day_of_week: number; is_active: boolean }>`
     SELECT day_of_week, open_time_ist::text AS open_time_ist, close_time_ist::text AS close_time_ist, last_order_cutoff_min, is_active
       FROM store_schedules`.execute(db)).rows.map((r): Shift => ({ ...shift(r), dayOfWeek: r.day_of_week, isActive: r.is_active }));
@@ -30,13 +31,42 @@ export async function storeNow(db: Exec, nowMs: number): Promise<StoreNow> {
     const shifts = Array.isArray(r.custom_shifts_json) ? (r.custom_shifts_json as ShiftRow[]).map(shift) : null; // BD-42: column shape
     dateOverrides[r.d] = { isClosed: r.is_closed, customShifts: shifts };
   }
+  return { weekly, dateOverrides };
+}
+
+/** SM8 over the live rows at business time `nowMs` (C1:L489–527). The newest uncleared, unexpired override wins. */
+export async function storeNow(db: Exec, nowMs: number): Promise<StoreNow> {
+  const cal = await calendar(db, nowMs);
   const o = (await sql<{ mode: OverrideMode; expires_at: Date }>`
     SELECT mode, expires_at FROM store_manual_overrides WHERE cleared_at IS NULL AND expires_at > ${new Date(nowMs)}
      ORDER BY created_at DESC, id DESC LIMIT 1`.execute(db)).rows[0];
   const a = evaluateStoreAvailability(istClock(nowMs), {
-    weekly, dateOverrides, ...(o ? { activeManualOverride: { mode: o.mode, expiresAtMs: o.expires_at.getTime() } } : {}),
+    ...cal, ...(o ? { activeManualOverride: { mode: o.mode, expiresAtMs: o.expires_at.getTime() } } : {}),
   });
   return o && (a.state === 'FORCE_OPEN' || a.state === 'FORCE_CLOSED') ? { ...a, override: { mode: o.mode, expiresAt: o.expires_at } } : a;
+}
+
+/** BD-04's clock: long enough to prove 90 minutes closed. */
+const CLOSED_LOOKBACK_MIN = 95;
+/**
+ * When the store last stopped being open (minute precision, at most 95 minutes back), or null while it is open.
+ * Walks back one minute at a time through the shifts and the manual overrides as they stood at that minute.
+ */
+export async function storeClosedSince(db: Exec, nowMs: number): Promise<number | null> {
+  const from = nowMs - CLOSED_LOOKBACK_MIN * 60_000;
+  const cal = await calendar(db, from);
+  const overrides = (await sql<{ mode: OverrideMode; start: number; stop: number }>`
+    SELECT mode, (extract(epoch FROM created_at) * 1000)::float8 AS start, (extract(epoch FROM LEAST(expires_at, COALESCE(cleared_at, expires_at))) * 1000)::float8 AS stop
+      FROM store_manual_overrides WHERE created_at <= ${new Date(nowMs)} AND expires_at > ${new Date(from)} AND (cleared_at IS NULL OR cleared_at > ${new Date(from)})
+     ORDER BY created_at DESC, id DESC`.execute(db)).rows;
+  let since: number | null = null;
+  for (let t = nowMs; t >= from; t -= 60_000) {
+    const o = overrides.find((x) => x.start <= t && x.stop > t);
+    const { state } = evaluateStoreAvailability(istClock(Math.trunc(t)), { ...cal, ...(o ? { activeManualOverride: { mode: o.mode, expiresAtMs: o.stop } } : {}) });
+    if (state === 'OPEN' || state === 'FORCE_OPEN' || state === 'CLOSING_SOON') break;
+    since = t;
+  }
+  return since;
 }
 
 // ------------------------------------------------------------------------------------------------ settings

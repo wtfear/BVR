@@ -21,24 +21,26 @@ export async function captureFacts(db: Kysely<DB>, attemptId: string, nowMs: num
   return { store: (await storeNow(db, nowMs)).state, stockValid, gstMode: GST_MODE };
 }
 
+/** Runs a gateway transaction again from the start when the rows it needs changed while it was locking them. */
+export async function retryGraph<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await fn(); } catch (e) {
+      if (!(e instanceof GraphChanged)) throw e;
+      if (attempt >= MAX_GRAPH_RETRIES) throw new GatewayError('VERSION_CONFLICT', { detail: 'ROWS_CHANGED_WHILE_LOCKING' });
+    }
+  }
+}
+
 /**
  * One gateway transaction: `before` runs first (it may answer instead of the command, e.g. a webhook duplicate),
  * then the command. A graph that changed while locking is retried from the start, as executeCommand does.
  */
-export async function runCommand<T>(d: BridgeDeps, db: Kysely<DB>, cmd: Command, before?: (tx: TxCtx) => Promise<T | undefined>): Promise<ExecResult | T> {
+export function runCommand<T>(d: BridgeDeps, db: Kysely<DB>, cmd: Command, before?: (tx: TxCtx) => Promise<T | undefined>): Promise<ExecResult | T> {
   const execInTx = d.execInTx ?? executeCommandInTx;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await runTransition(db, d.ports, async (tx) => {
-        const early = before ? await before(tx) : undefined;
-        return early !== undefined ? early : execInTx(db, tx, d.exec, cmd);
-      });
-    } catch (e) {
-      if (e instanceof GraphChanged && attempt < MAX_GRAPH_RETRIES) continue;
-      if (e instanceof GraphChanged) throw new GatewayError('VERSION_CONFLICT', { detail: 'ROWS_CHANGED_WHILE_LOCKING' });
-      throw e;
-    }
-  }
+  return retryGraph(() => runTransition(db, d.ports, async (tx) => {
+    const early = before ? await before(tx) : undefined;
+    return early !== undefined ? early : execInTx(db, tx, d.exec, cmd);
+  }));
 }
 
 /** A deterministic refusal (a guard said no): retrying the same event can only be refused again. */

@@ -351,6 +351,7 @@ describe('end to end with tools/mock-printer: which printer gets what (BD-75)', 
       const a = await open((await device()).token);
       a.ws.on('message', (d) => {
         const f = JSON.parse(String(d)) as PrintJob;
+        if (f.type !== 'PRINT_JOB') return; // OVERLAY_SYNC is for the screen
         const s = tcp(ports[f.printerRole]!, '127.0.0.1', () => s.end(Buffer.from(f.payloadEscposB64, 'base64'), () => a.ack(f)));
       });
       const printed = () => lines.filter((l) => l['event'] === 'SLIP') as unknown as Printed[];

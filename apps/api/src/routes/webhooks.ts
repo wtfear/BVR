@@ -20,6 +20,7 @@ import type { StaffEventSink } from '../realtime/staffEvents.js';
 import type { Adapters } from '../adapters/index.js';
 import { railOf, rupeesToPaise } from '../adapters/cashfree.js';
 import { ApiError } from '../plugins/errorHandler.js';
+import { moveRefund, refundNews, refundRow } from '../refunds/refundMoves.js';
 import { captureFacts, isDeterministicRefusal, isUniqueViolation, runCommand } from '../checkout/capture.js';
 
 /** C2:L508: older (or newer) than this, the webhook is re-checked against Cashfree before it changes anything. */
@@ -46,6 +47,12 @@ const WebhookSchema = z.object({
   }),
 });
 
+/** Cashfree refund webhook (refunds/webhooks reference, read 2026-12-12): ids arrive as a string or a number. */
+const RefundHookSchema = z.object({ data: z.object({ refund: z.object({
+  refund_id: z.string().min(1).max(64), order_id: z.string().min(1).max(64), refund_status: z.string().min(1).max(32), refund_amount: z.number(),
+  cf_refund_id: z.union([z.string().min(1).max(64), z.number().int()]).nullish(), refund_arn: z.string().max(64).nullish(),
+}) }) });
+
 const header = (req: FastifyRequest, name: string): string | null => {
   const v = req.headers[name];
   return typeof v === 'string' ? v : null;
@@ -61,6 +68,33 @@ export function cashfreeSignatureOk(secret: string, ts: string | null, sig: stri
 export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; clientSecret: string; now: () => number; /** hosted doorstep checkout (BD-78) */ closeFailedDoorstep: boolean; events: StaffEventSink }): void {
   const { db, bridge, adapters } = deps;
 
+  /**
+   * C1:L432-L433. The event id is ours (refund id and status), as for payments. A refund we did not make, or whose
+   * order or amount differs, changes nothing.
+   */
+  async function refundStatus(req: FastifyRequest): Promise<void> {
+    const p = RefundHookSchema.safeParse(req.body);
+    if (!p.success) throw new ApiError('VALIDATION_ERROR');
+    const w = p.data.data.refund;
+    const eventId = `REFUND_STATUS_WEBHOOK:${w.refund_id}:${w.refund_status}`;
+    if ((await sql`SELECT 1 FROM webhook_events WHERE provider = 'CASHFREE' AND event_id = ${eventId}`.execute(db)).rows.length > 0) return;
+    const r = await refundRow(db, w.refund_id);
+    if (!r) { req.log.warn({ gid: w.order_id }, 'cashfree webhook for an unknown refund'); return; }
+    if (r.gatewayOrderId !== w.order_id || rupeesToPaise(w.refund_amount) !== r.amountPaise) {
+      req.log.error({ refund_id: w.refund_id, gid: w.order_id }, 'cashfree refund webhook does not match our refund');
+      return;
+    }
+    let news = refundNews(w.refund_status, w.cf_refund_id == null ? null : String(w.cf_refund_id), w.refund_arn || null);
+    if (news && Math.abs(deps.now() - Number(header(req, 'x-webhook-timestamp'))) > WEBHOOK_STALE_MS) {
+      const g = await adapters.cashfree.getRefund(r.gatewayOrderId, r.refundId);
+      if (g.kind !== 'ok') throw new ApiError('SERVICE_UNAVAILABLE');
+      news = g.value.status === w.refund_status ? refundNews(g.value.status, g.value.cfRefundId, g.value.arn) : null;
+    }
+    if (!news) { req.log.info({ refund_id: w.refund_id, status: w.refund_status }, 'cashfree refund status changes nothing'); return; }
+    await moveRefund(deps, w.refund_id, news, async (tx) => (await sql`INSERT INTO webhook_events (provider, event_id, event_type)
+      VALUES ('CASHFREE', ${eventId}, 'REFUND_STATUS_WEBHOOK') ON CONFLICT DO NOTHING RETURNING 1`.execute(tx.trx)).rows.length > 0);
+  }
+
   routes.register(80, {
     rawBody: {
       verify(raw, req) {
@@ -72,6 +106,9 @@ export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       // numeric) is acknowledged without being validated, so its shape can never make Cashfree retry it forever.
       const t = (req.body as { type?: unknown } | null)?.type;
       if (typeof t !== 'string') throw new ApiError('VALIDATION_ERROR');
+      if (t === 'REFUND_STATUS_WEBHOOK') { await refundStatus(req); return { ok: true }; }
+      // BD-R16: Cashfree gave money back on its own. Nothing in C1 consumes it; a person must look.
+      if (t === 'AUTO_REFUND_STATUS_WEBHOOK') req.log.error({ type: t }, 'cashfree made an auto refund');
       if (!Object.hasOwn(HANDLED, t)) return { ok: true };
       const p = WebhookSchema.safeParse(req.body);
       if (!p.success) throw new ApiError('VALIDATION_ERROR');

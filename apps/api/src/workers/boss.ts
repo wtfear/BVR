@@ -30,6 +30,12 @@ export const WORKER_OPTIONS: Record<QueueName, Required<Pick<WorkOptions, 'local
  */
 const QUEUE_POLICY = 'stately';
 
+/**
+ * How long a job may stay `active`. A crash leaves it active, and under `stately` that blocks its key, so this is also
+ * how long a crash can hold up one refund, one message or the timers. Well above the longest call each worker makes.
+ */
+const EXPIRE_S: Record<QueueName, number> = { 'wa-dispatch': 60, 'cf-recon': 60, 'cf-refund': 60, 'sla-timers': 120, 'maintenance-sweep': 900 };
+
 /** The slice of PgBoss a worker uses (pg-boss 12 `work(name, options, handler)`, the handler gets a job batch). */
 export interface BossWorker {
   work(name: string, options: object, handler: (jobs: Array<{ data: unknown }>) => Promise<unknown>): Promise<string>;
@@ -50,7 +56,8 @@ export function createBoss(connectionString: string, onError: (err: Error) => vo
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   const existing = new Set((await boss.getQueues()).map((q) => q.name));
   for (const name of QUEUE_NAMES) {
-    if (!existing.has(name)) await boss.createQueue(name, { policy: QUEUE_POLICY });
+    if (existing.has(name)) await boss.updateQueue(name, { expireInSeconds: EXPIRE_S[name] });
+    else await boss.createQueue(name, { policy: QUEUE_POLICY, expireInSeconds: EXPIRE_S[name] });
   }
 }
 

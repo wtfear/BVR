@@ -312,7 +312,7 @@ describe('#33 / #34 refunds (BD-R11, BD-R24, AT-11)', () => {
   const run = (who: string, rid: string, speed = 'STANDARD', key?: string) => call(who, 'POST', `/api/refunds/${rid}/execute`, { refund_speed: speed }, key);
   const row = async (rid: string) => (await h.q<{ status: string; speed: string; cf: string | null; by: string | null; why: string | null }>(
     'SELECT status, refund_speed AS speed, cf_refund_id AS cf, initiated_by AS by, failure_reason AS why FROM refund_ledger WHERE id = $1', [rid])).rows[0]!;
-  const queued = () => h.jobs.filter((j) => j.queue === 'cf-refund');
+  const queued = () => h.jobs.filter((j) => j.queue === 'cf-refund' && !j.data['look']); // a later look at Cashfree sends nothing (BD-81)
 
   it('INSTANT is Admin-only; a refund is sent once, replayed by key, never queued again, and two clicks at once initiate it once', async () => {
     const a = await due();
@@ -334,6 +334,17 @@ describe('#33 / #34 refunds (BD-R11, BD-R24, AT-11)', () => {
     expect(rs.some((r) => r.statusCode === 200)).toBe(true);
     expect((await row(b.rid)).status).toBe('REFUND_INITIATED');
     expect((await h.q(`SELECT 1 FROM order_state_events WHERE aggregate_id = $1 AND to_status = 'REFUND_INITIATED'`, [b.rid])).rows).toHaveLength(1);
+
+    const c = await due(); // Cashfree pays it back, and we hear of it, while this click is still waiting for the answer
+    const real = cf.createRefund.bind(cf);
+    cf.createRefund = async (i) => {
+      cf.createRefund = real;
+      const r = await real(i);
+      cf.setRefundStatus(c.refundId, 'SUCCESS');
+      expect(await h.t.app.runRefundJob({ refundId: c.refundId })).toBe('REFUND_CONFIRMED');
+      return r;
+    };
+    expect((await run(COUNTER, c.rid)).statusCode).toBe(200);
   });
 
   it.each([

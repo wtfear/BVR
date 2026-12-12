@@ -88,6 +88,21 @@ export function settlePrintJob(db: Kysely<DB>, ports: GatewayPorts, deviceId: st
   });
 }
 
+/**
+ * E22b (C1:L456): a kitchen slip still unprinted after 90 s. Marks the job once and returns it for the alarm; null when
+ * it is not due, or when a later copy already printed (the kitchen has the order, so nobody needs to run).
+ */
+export function alertKotSla(db: Kysely<DB>, ports: GatewayPorts, jobId: string): Promise<PrintJobRef | null> {
+  return runTransition<PrintJobRef | null>(db, ports, async (tx) => {
+    const j = await lockJob(tx, jobId);
+    if (!j || next(j, 'KOT_PRINT_SLA_ALERT', 'SCHEDULER') === null) return null;
+    await sql`UPDATE print_jobs SET alerted_at = now() WHERE id = ${jobId}::uuid`.execute(tx.trx);
+    const copy = (await sql`SELECT 1 FROM print_jobs c JOIN print_jobs j ON j.id = ${jobId}::uuid
+       WHERE c.order_id = j.order_id AND c.job_type = ${j.ref.jobType === 'KOT_SLIP' ? 'KOT_REPRINT' : 'KOT_CANCEL_SLIP'} AND c.id <> j.id AND c.status = 'PRINTED' AND c.printed_at > j.created_at`.execute(tx.trx)).rows.length > 0;
+    return copy ? null : j.ref;
+  });
+}
+
 /** Jobs a (re)connected agent may still owe the restaurant, oldest first (idx_print_jobs_pending). */
 export async function openPrintJobs(db: Kysely<DB>): Promise<string[]> {
   return (await sql<{ id: string }>`

@@ -193,6 +193,21 @@ describe('getOrder and createRefund', () => {
     expect(await cf().createRefund(i)).toEqual({ kind: 'failed', value: { status: 400, code: 'refund_amount_invalid' } });
   });
 
+  it('GET refund: status, id and bank reference; another refund’s answer, an unknown status or no answer → unknown; 404 → failed', async () => {
+    const p = agent.get(BASE), id = 'rf_019b00000000700080000000000000aa';
+    const reply = (status: number, data: object) => p.intercept({ path: `/pg/orders/CS-ab12-ATT1/refunds/${id}`, method: 'GET' }).reply(status, data);
+    const look = () => cf().getRefund('CS-ab12-ATT1', id);
+    reply(200, { refund_id: id, cf_refund_id: 11325632, refund_status: 'SUCCESS', refund_arn: '205907014017' });
+    expect(await look()).toEqual({ kind: 'ok', value: { refundId: id, cfRefundId: '11325632', status: 'SUCCESS', arn: '205907014017' } });
+    reply(200, { refund_id: id, cf_refund_id: null, refund_status: 'PENDING', refund_arn: null });
+    expect(await look()).toEqual({ kind: 'ok', value: { refundId: id, cfRefundId: null, status: 'PENDING', arn: null } });
+    for (const bad of [{ refund_id: 'rf_other', refund_status: 'SUCCESS' }, { refund_id: id, refund_status: 'NEW_WORD' }, {}]) { reply(200, bad); expect(await look()).toEqual({ kind: 'unknown' }); }
+    reply(500, {});
+    expect(await look()).toEqual({ kind: 'unknown' });
+    reply(404, { code: 'refund_not_found' });
+    expect(await look()).toEqual({ kind: 'failed', value: { status: 404, code: 'refund_not_found' } });
+  });
+
   it('a refund note shorter than Cashfree’s 3 characters is padded, longer than 100 is cut', async () => {
     const bodies: string[] = [];
     const p = agent.get(BASE);

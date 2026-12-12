@@ -3,10 +3,10 @@
 // BD-48: links that carry ?t=<status_token> are stored as {"button":"STATUS_LINK"} only; the dispatcher re-issues
 // the token from the order id at send time, so no bearer token is ever written to the outbox either.
 // Dedup keys are deterministic, so a retried command never queues the same message twice (ON CONFLICT DO NOTHING).
-import { sql } from '@bvr/db';
+import { sql, type DB, type Kysely } from '@bvr/db';
 import { uuidv7 } from 'uuidv7';
 import type { PaymentMode } from '@bvr/contracts/types';
-import type { TxCtx } from '../gateway/transaction.js';
+import { runTransition, type GatewayPorts, type TxCtx } from '../gateway/transaction.js';
 import { seal, type Sealed, type SecretKeys } from './secrets.js';
 import { E164_IN, InvariantViolation, UUID_RE, requireParentLock, rupees } from './common.js';
 
@@ -113,4 +113,21 @@ export async function enqueueWa(tx: TxCtx, keys: SecretKeys, i: WaInput): Promis
   const existing = (await sql<{ id: string }>`SELECT id FROM notification_outbox WHERE dedup_key = ${b.dedupKey}`.execute(tx.trx)).rows[0];
   if (!existing) throw new InvariantViolation('OUTBOX_DEDUP', 'conflicting row not visible');
   return { id: existing.id, inserted: false };
+}
+
+/**
+ * WA #7 counter_offline_alert (E19; LAUNCH:L56) to every active Admin: {{1}} = seconds without a heartbeat. `bucket`
+ * numbers the repeat window, so a restarted server cannot send the same alert twice in it.
+ */
+export function enqueueCounterOffline(db: Kysely<DB>, ports: GatewayPorts, a: { deviceId: string; silentSeconds: number; bucket: number }): Promise<void> {
+  return runTransition(db, ports, async (tx) => {
+    const to = (await sql<{ id: string; phone: string }>`SELECT id::text AS id, phone_e164 AS phone FROM staff_users WHERE role = 'ADMIN' AND is_active ORDER BY id`.execute(tx.trx)).rows;
+    for (const s of to) {
+      const id = uuidv7();
+      const r = await sql`INSERT INTO notification_outbox (id, dedup_key, recipient_phone, template_name, template_vars_json, status)
+        VALUES (${id}::uuid, ${`counter_offline:${a.deviceId}:${a.bucket}:${s.id}`}, ${s.phone}, 'counter_offline_alert', ${JSON.stringify({ body: [String(a.silentSeconds)] } satisfies TemplateVars)}::jsonb, 'PENDING')
+        ON CONFLICT (dedup_key) DO NOTHING RETURNING 1`.execute(tx.trx);
+      if (r.rows.length > 0) tx.effects.bossJobs.push({ queue: 'wa-dispatch', data: { outboxId: id }, opts: { singletonKey: `outbox:${id}` } });
+    }
+  });
 }

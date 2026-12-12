@@ -35,6 +35,9 @@ import { registerStreamRoute } from './routes/stream.js';
 import { createReauthStore } from './customer/reauthStore.js';
 import { createReconciler, type ReconResult } from './workers/cfRecon.js';
 import { createWaDispatcher } from './workers/waDispatch.js';
+import { createRefundWorker, type RefundJob } from './workers/cfRefund.js';
+import { createSlaTimers } from './workers/slaTimers.js';
+import { createOverlay, type Overlay } from './realtime/overlay.js';
 import { MockWhatsApp } from './adapters/whatsapp.js';
 import type { OutboxStatus } from '@bvr/contracts';
 import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
@@ -82,6 +85,11 @@ declare module 'fastify' {
     reconcileAttempt(attemptId: string): Promise<ReconResult>;
     /** wa-dispatch for one outbox row (BD-80). */
     dispatchWa(outboxId: string): Promise<OutboxStatus | 'NONE'>;
+    /** cf-refund for one refund; returns its status, or NONE (BD-81). */
+    runRefundJob(job: RefundJob): Promise<string>;
+    /** One round of sla-timers (BD-81). */
+    slaTick(): Promise<void>;
+    overlay: Overlay;
   }
 }
 
@@ -153,12 +161,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('sseHub', sseHub);
   app.addHook('preClose', async () => { sseHub.close(); });
   const staffEvents = deps.staffEvents ?? sseHub;
-  const printHub = createPrintHub({
+  const overlay = createOverlay({ db: deps.db, send: (f) => printHub.broadcast(f), online: () => printHub.online(), now: deps.now ?? Date.now, log: app.log });
+  app.decorate('overlay', overlay);
+  app.addHook('onClose', () => overlay.idle());
+  const printHub: PrintHub = createPrintHub({
+    overlay,
     db: deps.db, ports: () => app.commandDeps.ports, events: staffEvents, log: app.log, maxConnections: routePolicy(84).rate.maxConnections!,
     ...(deps.printHub ? { timings: deps.printHub } : {}),
   });
   app.decorate('printHub', printHub);
-  const rt: RealtimePublisher = { emitEvents: (e) => sseHub.emitEvents(e), pushPrintJob: (id) => printHub.pushPrintJob(id) };
+  const rt: RealtimePublisher = { emitEvents: (e) => { sseHub.emitEvents(e); overlay.sync(); }, pushPrintJob: (id) => printHub.pushPrintJob(id) };
   app.decorate('commandDeps', {
     db: deps.db,
     ports: buildPorts({ cache, log: app.log, rt, ...(deps.jobs ? { jobs: deps.jobs } : {}) }),
@@ -169,6 +181,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('dispatchWa', createWaDispatcher({
     db: deps.db, ports: app.commandDeps.ports, keys: app.commandDeps.exec.keys, whatsapp: app.adapters.whatsapp, events: staffEvents, now: deps.now ?? Date.now, log: app.log,
   }));
+  const refundDeps = { db: deps.db, bridge: app.commandDeps, events: staffEvents, now: deps.now ?? Date.now };
+  app.decorate('runRefundJob', createRefundWorker({ ...refundDeps, cashfree: app.adapters.cashfree, log: app.log }));
+  app.decorate('slaTick', createSlaTimers({ ...refundDeps, overlay, log: app.log }));
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   if (deps.businessRoutes !== false) {
     registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });
@@ -178,7 +193,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerCustomerRoutes(app.bvrRoutes, { db: deps.db, adapters: app.adapters, reauth: createReauthStore({ keys: app.commandDeps.exec.keys, now: deps.now ?? Date.now }) });
     registerStaffOrderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRiderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
-    registerRefundRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters });
+    registerRefundRoutes(app.bvrRoutes, { ...refundDeps, adapters: app.adapters });
     registerAssignmentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id),
       qrMode: deps.config.CASHFREE_DOORSTEP_QR_MODE, appOrigin: deps.config.APP_ORIGIN });
     registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
