@@ -4,6 +4,7 @@
 import { roundHalfUp, toThermalAscii, type BillView, type KotJobType, type KotView, type SlipRenderer } from '@bvr/fsm';
 import { COLUMNS, EscPos, wrap } from './escpos.js';
 
+const TITLE = 30; // characters between the stars of the KOT header
 const LEFT = 29; // where the second column of the header rows starts
 const t = toThermalAscii;
 const centre = (s: string) => ' '.repeat(Math.max(0, Math.floor((COLUMNS - s.length) / 2))) + s;
@@ -30,6 +31,7 @@ function ist(ms: number): { day: string; month: string; time: string } {
 const phoneText = (e164: string) => { const m = /^\+91(\d{5})(\d{5})$/.exec(e164); return m ? `+91 ${m[1]} ${m[2]}` : t(e164); };
 /** Only the first five digits, as the frozen sample prints it: paper slips get lost; the rider's app has the number. */
 const phoneMasked = (e164: string) => { const m = /^\+91(\d{5})\d{5}$/.exec(e164); return m ? `+91 ${m[1]} XXXXX` : 'XXXXX'; };
+/** A single-portion item prints without its variant on every slip (PRD:L123, BD-R26). */
 const isStandard = (variant: string) => variant === '' || /^standard$/i.test(variant);
 
 /** The rate text ("5", "2.5") if the live rate explains this order's frozen tax, else null (the rate was changed since). */
@@ -44,8 +46,13 @@ const percent = (bps: number) => String(bps / 100);
 function bill(v: BillView, supportHost: string): string {
   const taxInvoice = v.gstMode === 'INCLUSIVE' || v.gstMode === 'EXCLUSIVE';
   const m = v.merchant;
+  const c = v.template ?? {};
+  const header = t(c.header_name ?? m.name);
   const p = new EscPos();
-  p.rule('=').lines(centred(m.name.toUpperCase()), { bold: true }).lines(centred(m.addressLine)).lines(centred(`Phone: ${phoneText(m.phone)}`));
+  p.rule('=').lines(centred(header.toUpperCase()), { bold: true });
+  // a tax invoice names the supplier, whatever the shop calls itself in the header
+  if (t(m.legalName) !== '' && t(m.legalName).toLowerCase() !== header.toLowerCase()) p.lines(centred(m.legalName));
+  p.lines(centred(c.address_line ?? m.addressLine)).lines(centred(c.phone_line ?? `Phone: ${phoneText(m.phone)}`));
   // Layout A always carries the GSTIN; Layout B only COMPOSITION, and only when set (NFR:L188)
   const gstin = t(m.gstin);
   if (taxInvoice || (v.gstMode === 'COMPOSITION' && gstin !== '')) p.lines(at(10, `GSTIN: ${gstin || 'NOT SET'}`));
@@ -67,8 +74,8 @@ function bill(v: BillView, supportHost: string): string {
   const house = t(v.houseNo);
   p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
   p.lines(field('Address  : ', `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}, ${t(v.colonyOrStreet)}`));
-  p.lines(field('Landmark : ', t(v.landmark)));
-  const note = v.note === null ? '' : t(v.note);
+  if (c.show_landmark !== false) p.lines(field('Landmark : ', t(v.landmark)));
+  const note = v.note === null || c.show_note === false ? '' : t(v.note);
   if (note !== '') p.lines(field('Note     : ', note));
 
   p.rule('-').line(amount('QTY ITEM', 'AMOUNT')).rule('-');
@@ -90,7 +97,9 @@ function bill(v: BillView, supportHost: string): string {
     total += rate === null ? ' (Incl. GST)' : ` (Incl. ${percent(rate)}% GST)`;
   }
   p.rule('=').line(amount(total, `RS. ${rupees(v.totalPaise)}`), { bold: true }).rule('=');
-  p.lines(at(7, 'Thank you for ordering direct!')).lines(at(4, `Support: ${t(supportHost)}`));
+  if (c.footer_lines) for (const l of c.footer_lines) p.lines(centred(l));
+  else p.lines(at(7, 'Thank you for ordering direct!'));
+  p.lines(at(4, `Support: ${t(c.support_url ?? supportHost)}`));
   return p.cut();
 }
 
@@ -111,20 +120,22 @@ function kot(type: KotJobType, v: KotView): string {
     p.lines(field('Reason: ', v.reason === null ? 'NOT GIVEN' : t(v.reason) || 'NOT GIVEN')).line('Verbal Counter Stop Confirmed: YES').rule('-');
     p.line('DO NOT COOK / DO NOT PACK THESE ITEMS:', { bold: true });
     for (const i of v.items) {
-      const l = wrap(`${itemName(i.name)} [${upper(i.variant) || 'STANDARD'}]`, COLUMNS - 5);
+      const l = wrap(`${itemName(i.name)}${isStandard(t(i.variant)) ? '' : ` [${upper(i.variant)}]`}`, COLUMNS - 5);
       p.lines(l.map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
     }
     return p.rule('=').line(stop, loud).rule('=').buzz(5, 3).cut();
   }
 
-  p.rule('=').line('*******    DIRECT DELIVERY KOT           *******', loud).rule('=').lines(order);
+  const c = v.template ?? {};
+  const title = upper(c.title ?? '').slice(0, TITLE) || 'DIRECT DELIVERY KOT';
+  p.rule('=').line(`*******    ${title.padEnd(TITLE)}*******`, loud).rule('=').lines(order);
   const area = `Area  : ${upper(v.areaTag)}`;
   if (v.copy === 'FALLBACK') p.lines(wrap(area, COLUMNS), { bold: true }).line(fallback, { bold: true });
   else p.lines(pair(area, `Copy: ${v.copy === 'REPRINT' ? 'REPRINT KOT' : 'ORIGINAL KOT'}`), { bold: true });
   p.rule('-').line('QTY  ITEM & PORTION VARIANT').rule('-');
   for (const i of v.items) {
     p.lines(wrap(itemName(i.name), COLUMNS - 5).map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
-    p.line(`     >>> [${upper(i.variant) || 'STANDARD'}] <<<`, { bold: true });
+    if (!isStandard(t(i.variant))) p.line(`     >>> [${upper(i.variant)}] <<<`, { bold: true });
   }
   p.rule('-');
   const note = v.note === null ? '' : t(v.note);
@@ -133,7 +144,9 @@ function kot(type: KotJobType, v: KotView): string {
     const row = (s: string) => `| ${s}`.padEnd(COLUMNS - 1) + '|';
     p.line(edge).line(row('SPECIAL NOTE:'), { bold: true }).lines(wrap(note, COLUMNS - 4).map(row), { bold: true }).line(edge);
   }
-  return p.rule('=').line('  NO PRICES / NO PHONE - DIRECT DELIVERY ONLY').rule('=').buzz(3, 2).cut();
+  p.rule('=').lines(centred(c.footer_line ?? 'NO PRICES / NO PHONE - DIRECT DELIVERY ONLY')).rule('=').buzz(c.buzzer?.beeps ?? 3, c.buzzer?.length ?? 2);
+  // extra copies travel in the same job, so they print or fail together; a reprint is always one
+  return p.cut().repeat(type === 'KOT_SLIP' ? (c.copies ?? 1) : 1);
 }
 
 export function createSlipRenderer(o: { supportHost: string }): SlipRenderer {

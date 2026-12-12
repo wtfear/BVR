@@ -97,7 +97,7 @@ export function createPrintHub(d: PrintHubDeps): PrintHub {
       drain();
       return;
     }
-    const r = await settlePrintJob(d.db, d.ports(), c.device.id, { event: f.type, jobId: f.jobId, printerRole: f.printerRole, ...(f.type === 'PRINT_FAIL' ? { errorCode: f.errorCode } : {}) });
+    const r = await settlePrintJob(d.db, d.ports(), c.device.id, { event: f.type, jobId: f.jobId, printerRole: f.printerRole });
     if (r.kind === 'IGNORED') { d.log.info({ job_id: f.jobId, frame: f.type }, 'print answer ignored'); return; }
     for (const x of conns) { clearTimeout(x.inFlight.get(r.job.jobId)); x.inFlight.delete(r.job.jobId); }
     if (r.status !== 'FAILED') return;

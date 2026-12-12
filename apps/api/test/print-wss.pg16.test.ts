@@ -145,7 +145,7 @@ describe('jobs (C1:L453-L457)', () => {
     await becomes(id, 'PRINTED');
     expect(await kotPrinted(p.order)).toBe(true);
     expect((await row(id)).printed).toBe(true);
-    expect(await events(id)).toEqual([{ from_status: 'PENDING', to_status: 'CLAIMED', actor_role: 'PRINT_HUB' }, { from_status: 'CLAIMED', to_status: 'PRINTED', actor_role: 'PRINT_AGENT' }]);
+    expect(await events(id)).toEqual([{ from_status: 'CLAIMED', to_status: 'PRINTED', actor_role: 'PRINT_AGENT' }]); // BD-R14: the only print hop that is logged
   });
 
   it('a bill ACK does not stamp the KOT; a repeated, unknown, wrong-printer or too-early ACK changes nothing', async () => {
@@ -165,7 +165,7 @@ describe('jobs (C1:L453-L457)', () => {
     a.ack({ jobId: early, printerRole: 'KITCHEN_KOT' });
     await sleep(300);
     expect([(await row(bill)).status, (await row(early)).status]).toEqual(['PRINTED', 'FAILED']);
-    expect(await events(bill)).toHaveLength(2);
+    expect(await events(bill)).toEqual([]);
     expect(a.closed).toBeNull();
   });
 
@@ -220,7 +220,7 @@ describe('reconnect (E23b, C1:L455)', () => {
     await h.t.app.printHub.idle();
     expect(a.jobs.map((j) => j.jobId)).toEqual([id.reprint, id.cancel29, id.bill14, id.kot14]);
     for (const k of ['bill16', 'kot15', 'cancel31'] as const) expect([k, (await row(id[k])).status]).toEqual([k, 'STALE_SKIPPED']);
-    expect(await events(id.kot15)).toEqual([{ from_status: 'PENDING', to_status: 'STALE_SKIPPED', actor_role: 'PRINT_HUB' }]);
+    expect(await events(id.kot15)).toEqual([]);
   });
 
   it('a job sent to an agent that died before answering is sent again with the same id (the agent drops repeats); an old one is not', async () => {
@@ -339,8 +339,10 @@ describe('heartbeat and socket health', () => {
   });
 });
 
-describe('end to end with tools/mock-printer', () => {
-  it('order accepted → KOT on the kitchen printer with 3 beeps; dispatched → bill on the counter printer', async () => {
+describe('end to end with tools/mock-printer: which printer gets what (BD-75)', () => {
+  interface Printed { role: string; text: string; beeps: number }
+  /** Two real TCP printers in their own process and an agent that forwards each frame to the printer it names. */
+  async function withPrinters(fn: (slips: (n: number) => Promise<Printed[]>, agent: Agent) => Promise<void>): Promise<void> {
     const child = spawn(process.execPath, ['tools/mock-printer/dist/cli.js', '--counter-port', '0', '--kitchen-port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
     try {
       const lines: Array<Record<string, unknown>> = [];
@@ -351,16 +353,98 @@ describe('end to end with tools/mock-printer', () => {
         const f = JSON.parse(String(d)) as PrintJob;
         const s = tcp(ports[f.printerRole]!, '127.0.0.1', () => s.end(Buffer.from(f.payloadEscposB64, 'base64'), () => a.ack(f)));
       });
+      const printed = () => lines.filter((l) => l['event'] === 'SLIP') as unknown as Printed[];
+      await fn(async (n) => {
+        await until(`${n} slips`, () => printed().length >= n);
+        await sleep(150); // room for one slip too many to show up
+        expect(printed()).toHaveLength(n);
+        return printed();
+      }, a);
+    } finally { child.kill(); }
+  }
+  const printedJob = async (order: string, type: string) => becomes(await jobId(order, type), 'PRINTED');
+  const cancel = (order: string, reason: string) => runCmd(h, { machine: 'order', id: order, event: 'COUNTER_CANCEL_OVERRIDE', actor: 'COUNTER', actorId: counter, facts: { reason, verbalKitchenStopConfirmed: true } });
+  const setting = (key: string, v: unknown) => h.q(`INSERT INTO store_settings (key, value_json) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json`, [key, JSON.stringify(v)]);
+
+  it('accept → the KOT on the kitchen printer only, 3 beeps; dispatch → the bill on the counter printer only', async () => {
+    await withPrinters(async (slips) => {
       const p = await placedOrder(h);
       await accept(p.order);
-      await becomes(await jobId(p.order, 'KOT_SLIP'), 'PRINTED');
+      await printedJob(p.order, 'KOT_SLIP');
+      const [kot] = await slips(1);
+      expect([kot!.role, kot!.beeps]).toEqual(['KITCHEN_KOT', 3]);
+      expect(kot!.text).toContain('CHICKEN DUM BIRYANI');
+      expect(kot!.text).not.toContain('STANDARD');
+      expect(kot!.text).not.toContain('Lakshmi');
       await assign(p.order);
-      await becomes(await jobId(p.order, 'ORDER_BILL'), 'PRINTED');
-      const slips = await until('both slips', () => { const s = lines.filter((l) => l['event'] === 'SLIP'); return s.length === 2 ? s : null; });
-      expect(slips.map((s) => [s['role'], s['beeps']])).toEqual([['KITCHEN_KOT', 3], ['COUNTER_BILL', 0]]);
-      expect(slips[0]!['text']).toContain('CHICKEN DUM BIRYANI');
-      expect(slips[0]!['text']).not.toContain('Lakshmi');
-      expect(slips[1]!['text']).toContain('DIRECT DELIVERY - TAX INVOICE');
-    } finally { child.kill(); }
+      await printedJob(p.order, 'ORDER_BILL');
+      const bill = (await slips(2))[1]!;
+      expect([bill.role, bill.beeps]).toEqual(['COUNTER_BILL', 0]);
+      expect(bill.text).toContain('DIRECT DELIVERY - TAX INVOICE');
+    });
+  });
+
+  it('cancel after the KOT printed → the cancel slip on the kitchen printer only, 5 beeps', async () => {
+    await withPrinters(async (slips) => {
+      const p = await placedOrder(h);
+      await accept(p.order);
+      await printedJob(p.order, 'KOT_SLIP');
+      await cancel(p.order, 'Customer called');
+      await printedJob(p.order, 'KOT_CANCEL_SLIP');
+      const s = await slips(2);
+      expect(s.map((x) => [x.role, x.beeps])).toEqual([['KITCHEN_KOT', 3], ['KITCHEN_KOT', 5]]);
+      expect(s[1]!.text).toMatch(/CANCELLED - STOP COOKING![\s\S]*Reason: Customer called/);
+    });
+  });
+
+  it('a saved FSSAI, GSTIN and slip template are on the very next KOT and bill; commands and customer data still cannot get in', async () => {
+    const before = (await h.q<{ v: unknown }>(`SELECT value_json AS v FROM store_settings WHERE key = 'merchant_legal'`)).rows[0]!.v as Record<string, unknown>;
+    try {
+      await withPrinters(async (slips) => {
+        const p1 = await placedOrder(h);
+        await accept(p1.order);
+        await printedJob(p1.order, 'KOT_SLIP');
+        await assign(p1.order);
+        await printedJob(p1.order, 'ORDER_BILL');
+        const [k1, b1] = await slips(2);
+        expect(k1!.text).toContain('DIRECT DELIVERY KOT');
+        expect(b1!.text).toContain('FSSAI Lic: NOT SET');
+
+        await setting('merchant_legal', { ...before, fssai_number: '13624012000123', gstin: '36ABCDE1234F1Z5', address_line: 'Clock Tower\u001B@, Nalgonda' });
+        await setting('print_slip_config', { bill: { header_name: 'Bangaru Vakili', footer_lines: ['Come again soon'] }, kot: { title: 'BANGARU KITCHEN', footer_line: 'CHECK SPICE LEVEL', buzzer: { beeps: 4, length: 2 } } });
+        const p2 = await placedOrder(h);
+        await h.q('UPDATE orders SET special_instructions = $2 WHERE id = $1', [p2.order, 'call Lakshmi Devi']);
+        await accept(p2.order);
+        await printedJob(p2.order, 'KOT_SLIP');
+        await assign(p2.order);
+        await printedJob(p2.order, 'ORDER_BILL');
+        const [, , k2, b2] = await slips(4);
+        expect([k2!.role, k2!.beeps, b2!.role]).toEqual(['KITCHEN_KOT', 4, 'COUNTER_BILL']);
+        for (const s of ['BANGARU KITCHEN', 'CHECK SPICE LEVEL', 'NOTE WITHHELD - ASK COUNTER']) expect(k2!.text).toContain(s);
+        expect(k2!.text).not.toMatch(/Lakshmi|\d\.\d\d/i);
+        expect(k2!.text).not.toContain(p2.phone.slice(3));
+        for (const s of ['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower@, Nalgonda', 'FSSAI Lic: 13624012000123', 'GSTIN: 36ABCDE1234F1Z5', 'Come again soon', 'DIRECT DELIVERY - TAX INVOICE']) expect(b2!.text).toContain(s);
+        expect(b2!.text).not.toContain('Thank you for ordering direct!');
+        // the web receipt reads the same live setting
+        const r = (await h.t.app.inject({ method: 'GET', url: `/api/orders/${p2.order}/receipt?t=${p2.token}`, headers: { 'x-real-ip': h.ip() } })).json() as { merchant: unknown };
+        expect(r.merchant).toMatchObject({ fssai_number: '13624012000123', gstin: '36ABCDE1234F1Z5', legal_name: 'Nagaraju Restaurant', trade_name: 'Nagaraju Restaurant', support_phone_e164: '+919000000000' });
+      });
+    } finally {
+      await setting('merchant_legal', before);
+      await h.q(`DELETE FROM store_settings WHERE key = 'print_slip_config'`);
+    }
+  });
+
+  it('a damaged template never stops an order: the bad fields fall back to the frozen layout', async () => {
+    try {
+      await setting('print_slip_config', { bill: 'x', kot: { title: 'CALL 9848012345', copies: 900, footer_line: 5 } });
+      const a = await open((await device()).token);
+      const p = await placedOrder(h);
+      await accept(p.order);
+      const raw = Buffer.from((await a.job(await jobId(p.order, 'KOT_SLIP'))).payloadEscposB64, 'base64').toString('latin1');
+      expect(raw).toContain('DIRECT DELIVERY KOT');
+      expect(raw).toContain('NO PRICES / NO PHONE');
+      expect(raw.split('\x1DVB\x00')).toHaveLength(2);
+    } finally { await h.q(`DELETE FROM store_settings WHERE key = 'print_slip_config'`); }
   });
 });

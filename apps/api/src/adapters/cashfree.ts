@@ -26,7 +26,6 @@ export interface CreateOrderInput {
   /** Checkout orders carry the G1 return URL; doorstep (rider QR) orders have none. */
   checkoutSessionId: string | null;
   attemptId: string;
-  expiresAt: Date;
 }
 export interface RefundInput { gatewayOrderId: string; refundId: string; amountPaise: number; speed: 'STANDARD' | 'INSTANT'; note: string }
 
@@ -37,6 +36,16 @@ export interface CashfreePort {
   getPayments(gatewayOrderId: string): Promise<ExternalOutcome<CfPayment[]>>;
   createRefund(i: RefundInput): Promise<ExternalOutcome<CfRefund>>;
 }
+
+/**
+ * Minutes a customer may start paying, counted from the call (C1:L225, C2:L504). Shorter than the attempt's own
+ * expires_at (22 / 17 min) on purpose: that buffer lets a payment begun in the last minute still arrive as CAPTURED.
+ * Cashfree documents a 5 min floor, so the doorstep value sits exactly on it (BD-75: sandbox check before launch).
+ */
+export const CF_ORDER_EXPIRY_MIN = { checkout: 10, doorstep: 5 } as const;
+/** Rounded up to the whole second the wire format carries, so the window is never shorter than promised. */
+const orderExpiry = (i: CreateOrderInput, nowMs: number) =>
+  istIso(new Date(Math.ceil((nowMs + (i.checkoutSessionId === null ? CF_ORDER_EXPIRY_MIN.doorstep : CF_ORDER_EXPIRY_MIN.checkout) * 60_000) / 1000) * 1000));
 
 export interface CashfreeConfig {
   env: 'sandbox' | 'production';
@@ -137,7 +146,7 @@ const failure = (status: number, json: unknown): ExternalOutcome<never> => ({ ki
 
 // ------------------------------------------------------------------------------------------------ real adapter
 
-export function createCashfree(c: CashfreeConfig, deps: HttpDeps = {}): CashfreePort {
+export function createCashfree(c: CashfreeConfig, deps: HttpDeps & { now?: () => number } = {}): CashfreePort {
   const base = c.env === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg';
   const headers = (): Record<string, string> => ({ 'x-api-version': c.apiVersion, 'x-client-id': c.clientId, 'x-client-secret': c.clientSecret, accept: 'application/json' });
   const orderUrl = (id: string) => {
@@ -181,7 +190,7 @@ export function createCashfree(c: CashfreeConfig, deps: HttpDeps = {}): Cashfree
         order_id: i.gatewayOrderId, order_currency: 'INR',
         customer_details: { customer_id: i.customerId, customer_phone: phone },
         order_meta: meta.return_url === undefined ? meta : { return_url: meta.return_url, payment_methods: meta.payment_methods },
-        order_expiry_time: istIso(i.expiresAt),
+        order_expiry_time: orderExpiry(i, (deps.now ?? Date.now)()),
       }, 'order_amount', i.amountPaise);
       const r = await callJson(`${base}/orders`, { method: 'POST', headers: headers(), body }, deps);
       if (!r || transient(r.status)) return { kind: 'unknown' };

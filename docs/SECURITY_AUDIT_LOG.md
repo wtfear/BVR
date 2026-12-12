@@ -424,3 +424,14 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | S8 resource limits | **PASS** | 16 KiB frames (1009), 100 unprocessed frames (1008), 2 devices, no compression, ping 20 s / pong 10 s. |
 | Owner review (P3) | **OPEN** | Phone masked on the bill; `NOT SET` for an empty FSSAI/GSTIN; BD-59 refinement: printed-anyway text is not treated as a leak. |
 | Unbuilt | **OPEN** | 90 s KOT alert and `OVERLAY_SYNC` (2.13); device-token provisioning (Slice 3); the live screens need the SSE hub (2.12). |
+
+### 2026-12-12 — P3 passed; Cashfree expiry and editable slip template (BD-75) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| P3 print + PII review (2.9) | **PASS** | Owner approved the masked phone on the bill and the BD-59 relaxation on 2026-12-12. The payment box uses `*` on every side, checked on the raw bytes (`slips.test`). |
+| Payment window | **FIXED** | Cashfree got 22 min; now 10 min (checkout) and 5 min (doorstep), while our attempt keeps 22 min (`cashfree.test`, `payment.pg16` through the real adapter). **Sandbox check of both values is still open.** |
+| S5 template text into ESC/POS | **PASS** | Refused on save unless printable ASCII; sanitised again when drawn (`settings.test`, `slips.test`). |
+| S2 KOT stays free of prices and customer data | **PASS** | Template text with a price or phone number is refused on save and ignored on print; the finished slip is still scanned (`settings.test`, `print-wss.pg16`). |
+| Statutory lines cannot be edited away | **PASS** | No switch exists, unknown keys are refused, and template text cannot repeat FSSAI, GSTIN, document type or payment instructions. |
+| Printer routing | **PASS** | On two real TCP printers: KOT and cancel slip on the kitchen printer only, bill on the counter printer only; wrong-printer mutants caught. |

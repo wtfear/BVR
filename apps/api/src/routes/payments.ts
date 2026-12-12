@@ -121,16 +121,16 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
 
   type Intent =
     | { kind: 'answer'; answer: HttpAnswer }
-    | { kind: 'create'; attemptId: string; gatewayOrderId: string; amountPaise: number; expiresAt: Date; phone: string; customerId: string; attemptNo: number; cookie: { value: string; ref: string } | null };
+    | { kind: 'create'; attemptId: string; gatewayOrderId: string; amountPaise: number; phone: string; customerId: string; attemptNo: number; cookie: { value: string; ref: string } | null };
 
   async function attemptIntent(tx: TxCtx, sid: string, attemptId: string, cookie: { value: string; ref: string } | null): Promise<Intent> {
-    const a = (await sql<{ gateway_order_id: string; amount_paise: number; expires_at: Date; phone: string; customer_id: string; n: number }>`
-      SELECT pa.gateway_order_id, pa.amount_paise, pa.expires_at, s.customer_phone_e164 AS phone, c.id::text AS customer_id,
+    const a = (await sql<{ gateway_order_id: string; amount_paise: number; phone: string; customer_id: string; n: number }>`
+      SELECT pa.gateway_order_id, pa.amount_paise, s.customer_phone_e164 AS phone, c.id::text AS customer_id,
              (SELECT count(*)::int FROM payment_attempts x WHERE x.checkout_session_id = s.id) AS n
         FROM payment_attempts pa JOIN checkout_sessions s ON s.id = pa.checkout_session_id JOIN customers c ON c.phone_e164 = s.customer_phone_e164
        WHERE pa.id = ${attemptId}::uuid AND s.id = ${sid}::uuid`.execute(tx.trx)).rows[0];
     if (!a) throw new Error('attempt vanished inside its own transaction');
-    return { kind: 'create', attemptId, gatewayOrderId: a.gateway_order_id, amountPaise: a.amount_paise, expiresAt: a.expires_at, phone: a.phone, customerId: a.customer_id, attemptNo: a.n, cookie };
+    return { kind: 'create', attemptId, gatewayOrderId: a.gateway_order_id, amountPaise: a.amount_paise, phone: a.phone, customerId: a.customer_id, attemptNo: a.n, cookie };
   }
 
   /** The session's attempt whose create was never confirmed (at most one: uq_one_inflight_checkout_attempt). */
@@ -189,7 +189,7 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
           if (i.kind === 'answer') return { kind: 'ok', value: null };
           const o = await adapters.cashfree.createOrder({
             gatewayOrderId: i.gatewayOrderId, amountPaise: i.amountPaise, customerId: `c${i.customerId.replaceAll('-', '')}`, phoneE164: i.phone,
-            checkoutSessionId: sid, attemptId: i.attemptId, expiresAt: i.expiresAt,
+            checkoutSessionId: sid, attemptId: i.attemptId,
           });
           // A resumed order Cashfree has already closed can never be paid: fail the attempt so #8 can open the next one.
           return o.kind === 'ok' && (o.value.status === 'EXPIRED' || o.value.status === 'TERMINATED') ? { kind: 'failed', value: o.value } : o;

@@ -133,7 +133,7 @@ describe('#7 POST …/prepaid (Class B, API:L141, C1:L176)', () => {
     expect(code(await post(`/api/checkout/sessions/${sid}/prepaid`, { menu_version: mv + 1 }, { key }))).toBe('IDEMPOTENCY_HASH_MISMATCH');
   });
 
-  it('G1: the real adapter sends return_url = ${APP_ORIGIN}/order/return?sid={sid}&aid={attempt_id}', async () => {
+  it('G1: the real adapter sends return_url = ${APP_ORIGIN}/order/return?sid={sid}&aid={attempt_id} and a 10 min expiry, while the attempt keeps 22 min', async () => {
     const agent = new MockAgent();
     agent.disableNetConnect();
     let body = '';
@@ -146,11 +146,19 @@ describe('#7 POST …/prepaid (Class B, API:L141, C1:L176)', () => {
     await h.restart();
     try {
       const { sid, mv } = await toPaymentMethod(newPhone());
+      const before = Date.now();
       const r = await prepaid(sid, mv);
       expect(r.statusCode).toBe(201);
       const aid = (r.json() as { attempt_id: string }).attempt_id;
       const meta = (JSON.parse(body) as { order_meta: { return_url: string } }).order_meta;
       expect(meta.return_url).toBe(`${h.config.APP_ORIGIN}/order/return?sid=${sid}&aid=${aid}`);
+      // C1:L225 (BD-75): Cashfree stops taking payments after 10 min; our own attempt stays open for the 22 min recon buffer
+      const sentFor = Date.parse((JSON.parse(body) as { order_expiry_time: string }).order_expiry_time) - before;
+      expect(sentFor).toBeGreaterThanOrEqual(600_000);
+      expect(sentFor).toBeLessThan(603_000);
+      const own = (await q1<{ s: number }>('SELECT extract(epoch FROM expires_at - now())::float8 AS s FROM payment_attempts WHERE id = $1', [aid])).s;
+      expect(own).toBeGreaterThan(21.9 * 60);
+      expect(own).toBeLessThanOrEqual(22 * 60);
     } finally { await agent.close(); }
   });
 

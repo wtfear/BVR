@@ -13,13 +13,12 @@ const ORIGIN = 'https://order.example.in';
 let agent: MockAgent;
 const cf = (timeoutMs = 200) => createCashfree({
   env: 'sandbox', apiVersion: '2026-01-01', clientId: 'cid', clientSecret: 'csecret', appOrigin: ORIGIN,
-}, { dispatcher: agent, timeoutMs });
+}, { dispatcher: agent, timeoutMs, now: () => Date.parse('2026-12-11T10:00:00.250Z') });
 const order = (status: string, extra: Record<string, unknown> = {}) =>
   ({ cf_order_id: '2149460581', order_id: 'CS-ab12-ATT1', order_status: status, payment_session_id: 'session_x', ...extra });
 const input = {
   gatewayOrderId: 'CS-ab12-ATT1', amountPaise: 42315, customerId: 'c0123456789abcdef', phoneE164: '+919876543210',
   checkoutSessionId: '019b0000-0000-7000-8000-000000000001', attemptId: '019b0000-0000-7000-8000-000000000002',
-  expiresAt: new Date('2026-12-11T10:00:00Z'),
 };
 
 beforeEach(() => { agent = new MockAgent(); agent.disableNetConnect(); });
@@ -63,14 +62,15 @@ describe('createOrder (POST /pg/orders)', () => {
       order_id: 'CS-ab12-ATT1', order_amount: 423.15, order_currency: 'INR',
       customer_details: { customer_id: 'c0123456789abcdef', customer_phone: '9876543210' },
       order_meta: { return_url: `${ORIGIN}/order/return?sid=${input.checkoutSessionId}&aid=${input.attemptId}`, payment_methods: 'upi' },
-      order_expiry_time: '2026-12-11T15:30:00+05:30',
+      order_expiry_time: '2026-12-11T15:40:01+05:30', // 10 min from the call, rounded up to the second (C1:L225)
     });
   });
 
-  it('a doorstep order (no checkout session) carries no return_url', async () => {
+  it('a doorstep order (no checkout session) carries no return_url and lives 5 minutes (C1:L225)', async () => {
     let body = '';
     agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('ACTIVE') }; });
     await cf().createOrder({ ...input, checkoutSessionId: null });
+    expect(JSON.parse(body)).toMatchObject({ order_meta: { payment_methods: 'upi' }, order_expiry_time: '2026-12-11T15:35:01+05:30' });
     expect((JSON.parse(body) as { order_meta: unknown }).order_meta).toEqual({ payment_methods: 'upi' });
   });
 

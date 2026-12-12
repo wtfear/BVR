@@ -6,6 +6,7 @@
 // Payloads are raw ESC/POS bytes from the api's renderer (2.9) and are stored as Base64 (C1:L452).
 import { sql } from '@bvr/db';
 import { uuidv7 } from 'uuidv7';
+import { readPrintSlipConfig } from '@bvr/contracts';
 import type { GstMode, PaymentMode, PrintJobType, PrinterRole } from '@bvr/contracts/types';
 import type { TxCtx } from '../gateway/transaction.js';
 import { GatewayError } from '../gateway/errors.js';
@@ -78,14 +79,15 @@ export async function queueSlip(tx: TxCtx, slips: SlipRenderer, r: SlipRequest):
   const { orderId, jobType, printerRole } = r;
   if (!isKotJob(jobType)) return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload: await renderBill(tx, slips, orderId) })), noteWithheld: false };
 
-  const o = (await sql<{ display_code: string; area_tag: string; items: unknown; note: string | null; at_ms: number }>`
-    SELECT display_code, area_tag, items_snapshot_json AS items, special_instructions AS note, (extract(epoch FROM now()) * 1000)::float8 AS at_ms
+  const o = (await sql<{ display_code: string; area_tag: string; items: unknown; note: string | null; at_ms: number; config: unknown }>`
+    SELECT display_code, area_tag, items_snapshot_json AS items, special_instructions AS note, (extract(epoch FROM now()) * 1000)::float8 AS at_ms,
+           (SELECT value_json FROM store_settings WHERE key = 'print_slip_config') AS config
       FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
   if (!o) throw new GatewayError('NOT_FOUND', { detail: 'orders' });
   const customer = await customerOf(tx, orderId);
   const cancel = jobType === 'KOT_CANCEL_SLIP';
   const base: KotView = {
-    displayCode: o.display_code, areaTag: o.area_tag, atMs: Math.trunc(o.at_ms), items: slipLines(o.items), note: null, reason: null,
+    displayCode: o.display_code, areaTag: o.area_tag, atMs: Math.trunc(o.at_ms), items: slipLines(o.items), note: null, reason: null, template: readPrintSlipConfig(o.config).kot,
     copy: printerRole === 'COUNTER_BILL' ? 'FALLBACK' : jobType === 'KOT_REPRINT' ? 'REPRINT' : 'ORIGINAL',
   };
   // the same slip with no free text: everything on it is the restaurant's own
@@ -112,12 +114,13 @@ async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string): Prom
   const o = (await sql<{
     display_code: string; area_tag: string; at_ms: number; payment_mode: PaymentMode; items: unknown; gst_mode: GstMode; note: string | null; customer_name: string;
     customer_phone_e164: string; address: unknown; subtotal_paise: number; packaging_fee_paise: number; delivery_fee_paise: number; taxable_value_paise: number;
-    cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number; legal: unknown; tax: unknown; rider: string | null;
+    cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number; legal: unknown; tax: unknown; config: unknown; rider: string | null;
   }>`
     SELECT display_code, area_tag, (extract(epoch FROM created_at) * 1000)::float8 AS at_ms, payment_mode, items_snapshot_json AS items, gst_mode, special_instructions AS note,
            customer_name, customer_phone_e164, delivery_address_json AS address, subtotal_paise, packaging_fee_paise, delivery_fee_paise, taxable_value_paise,
            cgst_paise, sgst_paise, round_off_paise, total_paise,
            (SELECT value_json FROM store_settings WHERE key = 'merchant_legal') AS legal, (SELECT value_json FROM store_settings WHERE key = 'tax_config') AS tax,
+           (SELECT value_json FROM store_settings WHERE key = 'print_slip_config') AS config,
            (SELECT s.name FROM delivery_assignments a JOIN staff_users s ON s.id = a.rider_id
              WHERE a.order_id = orders.id AND a.status <> 'REVOKED' ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS rider
       FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
@@ -129,7 +132,8 @@ async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string): Prom
     cgstPaise: o.cgst_paise, sgstPaise: o.sgst_paise, roundOffPaise: o.round_off_paise, totalPaise: o.total_paise, gstMode: o.gst_mode,
     gstRateBps: typeof tax['gst_rate_bps'] === 'number' ? tax['gst_rate_bps'] : null, sacCode: str(tax['sac_code']), note: o.note,
     customerName: o.customer_name, customerPhone: o.customer_phone_e164, houseNo: str(address['house_no']), colonyOrStreet: str(address['colony_or_street']), landmark: str(address['landmark']),
-    merchant: { name: str(legal['trade_name']) || str(legal['legal_name']), addressLine: str(legal['address_line']), phone: str(legal['support_phone_e164']), gstin: str(legal['gstin']), fssai: str(legal['fssai_number']) },
+    merchant: { name: str(legal['trade_name']) || str(legal['legal_name']), legalName: str(legal['legal_name']), addressLine: str(legal['address_line']), phone: str(legal['support_phone_e164']), gstin: str(legal['gstin']), fssai: str(legal['fssai_number']) },
+    template: readPrintSlipConfig(o.config).bill,
   });
 }
 

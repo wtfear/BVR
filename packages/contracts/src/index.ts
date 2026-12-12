@@ -15,3 +15,4 @@ export * from './input.js';
 export * from './auth.js';
 export * from './checkout.js';
 export * from './tracking.js';
+export * from './settings.js';

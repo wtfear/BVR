@@ -38,7 +38,7 @@ export const ReceiptSchema = z.strictObject({
   invoice_type: z.enum(['TAX_INVOICE', 'BILL_OF_SUPPLY']),
   merchant: z.strictObject({
     legal_name: z.string(), trade_name: z.string(), address_line: z.string(),
-    gstin: z.string().optional(), fssai_number: z.string(), sac_code: z.string(),
+    gstin: z.string().optional(), fssai_number: z.string(), sac_code: z.string(), support_phone_e164: z.string(),
   }),
   display_code: z.string(),
   ordered_at: z.string(),

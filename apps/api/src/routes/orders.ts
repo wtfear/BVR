@@ -120,7 +120,7 @@ export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; ke
     return {
       invoice_type: r.gst_mode === 'COMPOSITION' || r.gst_mode === 'UNREGISTERED' ? 'BILL_OF_SUPPLY' : 'TAX_INVOICE', // NFR §6.2
       merchant: { legal_name: str('legal_name'), trade_name: str('trade_name'), address_line: str('address_line'),
-        ...(gstin ? { gstin } : {}), fssai_number: str('fssai_number'), sac_code: r.sac ?? '' },
+        ...(gstin ? { gstin } : {}), fssai_number: str('fssai_number'), sac_code: r.sac ?? '', support_phone_e164: str('support_phone_e164') },
       display_code: o.display_code, ordered_at: r.created_at.toISOString(),
       items: (Array.isArray(r.items) ? r.items : []).map((l) => ({ name: String(l['name'] ?? ''), variant_label: String(l['variant_label'] ?? ''),
         qty: num(l['qty']), unit_price_paise: num(l['unit_price_paise']), line_total_paise: num(l['line_total_paise']) })),

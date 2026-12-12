@@ -15,14 +15,14 @@ const COMMANDS = /\x1B@|\x1BE[\x00\x01]|\x1BB[\x01-\x09][\x01-\x09]|\x1D[B!][\x0
 const text = (raw: string) => raw.replace(COMMANDS, '').trimEnd().split('\n');
 const KOT_BUZZ = '\x1BB\x03\x02', CANCEL_BUZZ = '\x1BB\x05\x03', CUT = '\x1DVB\x00';
 
-const bill = (o: Partial<BillView> = {}): BillView => ({
+const bill = (o: Partial<BillView> = {}): BillView => ({ // the NFR sample
   displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', orderedAtMs: Date.UTC(2026, 11, 10, 14, 44), riderFirstName: 'Ravi', paymentMode: 'COD',
   items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', totalPaise: 34000 }, { qty: 1, name: 'Butter Naan', variant: 'Standard', totalPaise: 4500 },
     { qty: 1, name: 'Thumbs Up 500ml', variant: 'Standard', totalPaise: 1300 }],
   subtotalPaise: 39800, packagingFeePaise: 0, deliveryFeePaise: 2500, taxableValuePaise: 40286, cgstPaise: 1007, sgstPaise: 1007, roundOffPaise: 0, totalPaise: 42300,
   gstMode: 'INCLUSIVE', gstRateBps: 500, sacCode: '996331', note: 'Less spicy, extra raita',
   customerName: 'Ramesh Kumar', customerPhone: '+919848012345', houseNo: '4-2-118', colonyOrStreet: 'Prakasham Bazar', landmark: 'Opp. SBI Main Branch',
-  merchant: { name: 'Nagaraju Restaurant', addressLine: 'Near Shivaji Statue, Nalgonda, TS 508001', phone: '+919000000000', gstin: '36XXXXX0000X1Z5', fssai: '13624000000000' },
+  merchant: { name: 'Nagaraju Restaurant', legalName: 'Nagaraju Restaurant', addressLine: 'Near Shivaji Statue, Nalgonda, TS 508001', phone: '+919000000000', gstin: '36XXXXX0000X1Z5', fssai: '13624000000000' },
   ...o,
 });
 const kot = (o: Partial<KotView> = {}): KotView => ({
@@ -103,13 +103,13 @@ describe('Layouts C and D — kitchen slips (NFR §6.4)', () => {
   const ascii = (l: string) => l.replace('—', '-');
   it('KOT_SLIP prints the frozen layout, then 3 beeps and the partial cut', () => {
     const raw = slips.kot('KOT_SLIP', kot());
-    expect(text(raw)).toEqual(C.slice(0, -1).map(ascii));
+    expect(text(raw)).toEqual(C.slice(0, -1).map(ascii).filter((l) => !l.includes('[STANDARD]'))); // BD-R26: the PRD:L123 rule beats the sample
     expect(raw.endsWith(KOT_BUZZ + CUT)).toBe(true);
   });
 
   it('KOT_CANCEL_SLIP prints the frozen layout, then 5 beeps and the partial cut', () => {
     const raw = slips.kot('KOT_CANCEL_SLIP', kot({ atMs: Date.UTC(2026, 11, 10, 14, 49), reason: 'Customer requested stop / Item OOS' }));
-    expect(text(raw)).toEqual(D.slice(0, -1));
+    expect(text(raw)).toEqual(D.slice(0, -1).map((l) => l.split(' [STANDARD]').join(''))); // BD-R26
     expect(raw.endsWith(CANCEL_BUZZ + CUT)).toBe(true);
   });
 
@@ -133,6 +133,65 @@ describe('Layouts C and D — kitchen slips (NFR §6.4)', () => {
   });
 });
 
+describe('the payment box (NFR:L154-L157)', () => {
+  it('is drawn with * on every side, for COD and prepaid, in the raw bytes', () => {
+    const cod = slips.bill(bill());
+    const inv = (s: string) => `\x1BE\x01\x1DB\x01${s}\x1DB\x00\x1BE\x00\n`;
+    const edge = `${'*'.repeat(48)}\n`;
+    expect(cod).toContain(edge + inv('*       COD - COLLECT RS. 423.00               *'));
+    expect(cod).toContain(`*       (OR DOORSTEP CASHFREE QR)              *\x1DB\x00\n${edge}`);
+    expect(slips.bill(bill({ paymentMode: 'PREPAID' }))).toContain(edge + inv('*       PREPAID UPI - DO NOT COLLECT           *') + edge);
+  });
+});
+
+describe('print_slip_config (BD-75)', () => {
+  const tpl = { header_name: 'Bangaru Vakili', address_line: 'Clock Tower, Nalgonda', phone_line: 'Call 90000 00000', footer_lines: ['Come again', 'Parcels till 11 PM'], support_url: 'help.example.in' };
+
+  it('an empty config prints the frozen layouts unchanged', () => {
+    expect(slips.bill(bill({ template: {} }))).toBe(slips.bill(bill()));
+    expect(slips.kot('KOT_SLIP', kot({ template: {} }))).toBe(slips.kot('KOT_SLIP', kot()));
+  });
+
+  it('the bill takes its header, address, phone, footer and support line from it; the legal name and the statutory lines stay', () => {
+    const t = text(slips.bill(bill({ template: tpl })));
+    expect(t.slice(1, 7).map((l) => l.trim())).toEqual(['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower, Nalgonda', 'Call 90000 00000', 'GSTIN: 36XXXXX0000X1Z5', 'FSSAI Lic: 13624000000000']);
+    expect(t.slice(-3).map((l) => l.trim())).toEqual(['Come again', 'Parcels till 11 PM', 'Support: help.example.in']);
+    for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'COD - COLLECT RS. 423.00', 'CGST @ 2.5%', 'SGST @ 2.5%', 'Taxable Value', 'SAC : 996331']) expect(t.join('\n')).toContain(s);
+  });
+
+  it('a legal name that differs from the trade name is printed under it even without a config (the invoice names the supplier)', () => {
+    const t = text(slips.bill(bill({ merchant: { ...bill().merchant, legalName: 'Nagaraju Foods LLP' } })));
+    expect(t.slice(1, 3).map((l) => l.trim())).toEqual(['NAGARAJU RESTAURANT', 'Nagaraju Foods LLP']);
+  });
+
+  it('the note and the landmark can be hidden on the bill', () => {
+    const t = text(slips.bill(bill({ template: { show_note: false, show_landmark: false } }))).join('\n');
+    expect(t).not.toMatch(/Note {5}:|Landmark :/);
+    expect(t).toContain('Address  : H.No 4-2-118');
+  });
+
+  it('the KOT takes title, footer, buzzer and copies; a reprint is one copy and a cancel slip is never changed', () => {
+    const k = { title: 'BANGARU KITCHEN', footer_line: 'CHECK SPICE LEVEL', buzzer: { beeps: 5, length: 4 }, copies: 2 };
+    const raw = slips.kot('KOT_SLIP', kot({ template: k }));
+    const one = slips.kot('KOT_REPRINT', kot({ template: k }));
+    expect(raw).toBe(one + one);
+    expect(text(one)[1]).toBe('*******    BANGARU KITCHEN               *******');
+    expect(text(one).at(-2)!.trim()).toBe('CHECK SPICE LEVEL');
+    expect(one.endsWith(`\x1BB\x05\x04${CUT}`)).toBe(true);
+    expect(slips.kot('KOT_CANCEL_SLIP', kot({ template: k }))).toBe(slips.kot('KOT_CANCEL_SLIP', kot()));
+  });
+
+  it('every template text still goes through the sanitiser and the 48 columns', () => {
+    const x = `\x1B@\x1DV\x00${'W'.repeat(120)}తె`;
+    const raw = [slips.bill(bill({ template: { header_name: x, address_line: x, phone_line: x, footer_lines: [x], support_url: x } })), slips.kot('KOT_SLIP', kot({ template: { title: x, footer_line: x } }))];
+    for (const r of raw) {
+      expect(r.replace(COMMANDS, '')).toMatch(/^[\x20-\x7E\n]*$/);
+      for (const l of text(r)) expect(l.length).toBeLessThanOrEqual(48);
+      expect(r.split(CUT)).toHaveLength(2);
+    }
+  });
+});
+
 describe('the byte builder on its own', () => {
   it('cleans text even when a layout forgot to, and keeps the layout spaces', () => {
     expect(new EscPos().line('  a\x1BE\x01\x1D!\x11b   c\x00\n').cut()).toBe(`\x1B@  aE!b   c\n${CUT}`);
@@ -143,7 +202,7 @@ describe('every slip', () => {
   const hostile = 'a\x1B\x1D\x10\x00\x9B\tb తెలుగు';
   const all = (t: string): Array<[string, string]> => [
     ['ORDER_BILL', slips.bill(bill({ areaTag: t, riderFirstName: t, note: t, customerName: t, houseNo: t, colonyOrStreet: t, landmark: t, sacCode: t, displayCode: t,
-      items: [{ qty: 20, name: t, variant: t, totalPaise: 500_000_00 }], merchant: { name: t, addressLine: t, phone: t, gstin: t, fssai: t } }))],
+      items: [{ qty: 20, name: t, variant: t, totalPaise: 500_000_00 }], merchant: { name: t, legalName: `${t}2`, addressLine: t, phone: t, gstin: t, fssai: t } }))],
     ['KOT_SLIP', slips.kot('KOT_SLIP', kot({ areaTag: t, note: t, displayCode: t, items: [{ qty: 20, name: t, variant: t }] }))],
     ['KOT_REPRINT', slips.kot('KOT_REPRINT', kot({ copy: 'FALLBACK', areaTag: t, note: t, items: [{ qty: 20, name: t, variant: t }] }))],
     ['KOT_CANCEL_SLIP', slips.kot('KOT_CANCEL_SLIP', kot({ reason: t, areaTag: t, items: [{ qty: 20, name: t, variant: t }] }))],

@@ -1,6 +1,6 @@
 // Print job transitions driven by the print hub (Slice 2.9; C1 SM7 L453, L455, L457; E23b). One job = one short
-// transaction that locks the ORDER first (rank 2), then the job (2b), like E25's cancel does: the event row's foreign
-// key needs the order too, so taking the job first would deadlock with a cancel. The C1 rows decide (printJobMachine).
+// transaction that locks the ORDER first (rank 2), then the job (2b), like E25's cancel does: a KOT
+// acknowledgement also writes the order and its event, so taking the job first would deadlock with a cancel. The C1 rows decide (printJobMachine).
 import { sql, type DB, type Kysely } from '@bvr/db';
 import type { PrintJobStatus, PrintJobType, PrinterRole } from '@bvr/contracts/types';
 import { lockRows } from '../gateway/cas.js';
@@ -41,12 +41,14 @@ function next(j: Locked, event: string, actor: Actor): PrintJobStatus | null {
   return r.ok ? r.to : null;
 }
 
-async function move(tx: TxCtx, j: Locked, event: string, to: PrintJobStatus, actor: Actor, actorId: string | null, detail?: string): Promise<void> {
+async function move(tx: TxCtx, j: Locked, event: string, to: PrintJobStatus, actor: Actor, actorId: string | null): Promise<void> {
   await sql`UPDATE print_jobs SET status = ${to}, attempts = attempts + ${to === 'CLAIMED' ? 1 : 0}, printed_at = CASE WHEN ${to === 'PRINTED'} THEN now() ELSE printed_at END
              WHERE id = ${j.ref.jobId}::uuid AND status = ${j.status}`.execute(tx.trx);
-  // the order's version: Counter screens compare it, and a print never changes it
+  // BD-R14: print hops are not order events, except the KOT acknowledgement that stamps the order.
+  // The order's version goes with it: screens compare it, and a print never changes it.
+  if (to !== 'PRINTED' || j.ref.jobType !== 'KOT_SLIP') return;
   await appendEvent(tx, { aggregate: 'print_job', aggregateId: j.ref.jobId, orderId: j.ref.orderId, fromStatus: j.status, toStatus: to, actorRole: actor, actorId,
-    metadata: { event, version: j.orderVersion, job_type: j.ref.jobType, printer_role: j.ref.printerRole, ...(detail === undefined ? {} : { detail }) } });
+    metadata: { event, version: j.orderVersion, job_type: j.ref.jobType, printer_role: j.ref.printerRole } });
 }
 
 /** PENDING → CLAIMED (send it) or → STALE_SKIPPED; a job already CLAIMED is sent again while it is fresh. */
@@ -73,7 +75,7 @@ export function claimPrintJob(db: Kysely<DB>, ports: GatewayPorts, jobId: string
 }
 
 /** PRINT_ACK / PRINT_FAIL for a CLAIMED job on its own printer; anything else changes nothing (repeats are normal). */
-export function settlePrintJob(db: Kysely<DB>, ports: GatewayPorts, deviceId: string, r: { event: 'PRINT_ACK' | 'PRINT_FAIL'; jobId: string; printerRole: PrinterRole; errorCode?: string }): Promise<SettleDecision> {
+export function settlePrintJob(db: Kysely<DB>, ports: GatewayPorts, deviceId: string, r: { event: 'PRINT_ACK' | 'PRINT_FAIL'; jobId: string; printerRole: PrinterRole }): Promise<SettleDecision> {
   return runTransition<SettleDecision>(db, ports, async (tx) => {
     const j = await lockJob(tx, r.jobId.toLowerCase());
     if (!j || j.ref.printerRole !== r.printerRole) return { kind: 'IGNORED' };
@@ -81,7 +83,7 @@ export function settlePrintJob(db: Kysely<DB>, ports: GatewayPorts, deviceId: st
     if (to === null) return { kind: 'IGNORED' };
     // C1:L457: the KOT's own timestamp on the order, in the same transaction (the order is already locked)
     if (to === 'PRINTED' && j.ref.jobType === 'KOT_SLIP') await sql`UPDATE orders SET kot_printed_at = now() WHERE id = ${j.ref.orderId}::uuid`.execute(tx.trx);
-    await move(tx, j, r.event, to, 'PRINT_AGENT', deviceId, r.errorCode);
+    await move(tx, j, r.event, to, 'PRINT_AGENT', deviceId);
     return { kind: 'SETTLED', status: to, job: j.ref };
   });
 }
