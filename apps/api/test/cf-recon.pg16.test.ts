@@ -87,11 +87,13 @@ describe('reconcileAttempt', () => {
     expect(await status(p.aid)).toBe('PENDING');
   });
 
-  it('an INITIATED attempt from an ambiguous create: Cashfree has it → PENDING; Cashfree 404 → FAILED', async () => {
+  it('an INITIATED attempt from an ambiguous create: PAID at Cashfree → PENDING, then captured; Cashfree 404 → FAILED', async () => {
     const a = await pending();
+    cf.markPaid(a.gid);
     await h.q("UPDATE payment_attempts SET status = 'INITIATED' WHERE id = $1", [a.aid]); // fixture: the create's Txn 2 never ran
     expect(await recon(a.aid)).toBe('PENDING');
     expect(await status(a.aid)).toBe('PENDING');
+    expect(await recon(a.aid)).toBe('CAPTURED');
     const b = await pending();
     await h.q("UPDATE payment_attempts SET status = 'INITIATED' WHERE id = $1", [b.aid]);
     cf.forget(b.gid);
@@ -106,6 +108,15 @@ describe('reconcileAttempt', () => {
     expect(await recon(p.aid)).toBe('UNCHANGED');
     expect(cf.calls).toEqual([`getOrder:${p.gid}`]);
     expect(await status(p.aid)).toBe('TERMINATION_PENDING');
+  });
+
+  it('INITIATED and still ACTIVE at Cashfree: left for #8 to resume (nobody holds its payment session, BD-73); past its expiry → PENDING', async () => {
+    const p = await pending();
+    await h.q("UPDATE payment_attempts SET status = 'INITIATED' WHERE id = $1", [p.aid]);
+    expect(await recon(p.aid)).toBe('UNCHANGED');
+    expect(await status(p.aid)).toBe('INITIATED');
+    await h.q("UPDATE payment_attempts SET expires_at = now() - interval '1 second' WHERE id = $1", [p.aid]);
+    expect(await recon(p.aid)).toBe('PENDING');
   });
 
   it('INITIATED and Cashfree unreachable or answering 5xx-like failures: stays INITIATED (only a definite 404 fails it)', async () => {

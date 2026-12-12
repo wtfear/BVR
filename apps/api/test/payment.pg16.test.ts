@@ -259,6 +259,94 @@ describe('#8 POST …/prepaid/retry (Class B, API:L142, C1:L177)', () => {
   });
 });
 
+describe('an unconfirmed create never strands the checkout (P2 audit, BD-73; C1:L177, L226)', () => {
+  /** #7 whose Cashfree call timed out: 503, attempt INITIATED, and the page (with its Idempotency-Key) is lost. */
+  async function lost() {
+    const s = await toPaymentMethod(newPhone());
+    h.jobs.length = 0;
+    cf.next('createOrder', { kind: 'unknown' });
+    expect(code(await prepaid(s.sid, s.mv))).toBe('GATEWAY_TIMEOUT_RETRY');
+    const [a] = await attempts(s.sid);
+    expect(a!.status).toBe('INITIATED');
+    return { ...s, aid: a!.id, gid: a!.gateway_order_id };
+  }
+
+  it('#8 with a new key resumes the same attempt and hands over the ngr_order_sess the 503 never delivered', async () => {
+    const s = await lost();
+    expect(code(await prepaid(s.sid, s.mv))).toBe('VERSION_CONFLICT'); // #7 is over: the session is AWAITING_PAYMENT
+    const r = await retry(s.sid, s.mv);
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toEqual({ attempt_id: s.aid, gateway_order_id: s.gid, payment_session_id: expect.any(String), attempt_no: 1 });
+    expect((await attempts(s.sid)).map((x) => x.status)).toEqual(['PENDING']);
+    expect(new Set(cf.creates.map((c) => `${c.gatewayOrderId}:${c.amountPaise}`))).toEqual(new Set([`${s.gid}:${s.total}`]));
+    const p = await poll(s.aid, { cookies: { ngr_order_sess: cookie(r, 'ngr_order_sess')!.value } });
+    expect(p.json()).toEqual({ attempt_status: 'PENDING' });
+  });
+
+  it('queues the +15 s recon (C1:L226)', async () => {
+    const s = await lost();
+    expect(h.jobs.filter((j) => j.queue === 'cf-recon')).toEqual([{ queue: 'cf-recon', data: { attemptId: s.aid, step: 0 }, opts: { singletonKey: `recon:${s.aid}:0`, startAfter: 15 } }]);
+  });
+
+  it('still resumes after recon has found the order ACTIVE at Cashfree (the answer was lost, not the order)', async () => {
+    const s = await lost();
+    await cf.createOrder(cf.creates[0]!); // the order did land
+    await h.t.app.reconcileAttempt(s.aid);
+    const r = await retry(s.sid, s.mv);
+    expect(r.statusCode).toBe(201);
+    expect((r.json() as { attempt_id: string }).attempt_id).toBe(s.aid);
+  });
+
+  it('two resumes at once answer the same attempt and payment session, never a 500 or a second attempt', async () => {
+    const s = await lost();
+    const rs = await Promise.all([retry(s.sid, s.mv), retry(s.sid, s.mv), retry(s.sid, s.mv)]);
+    for (const r of rs) expect([201, 409]).toContain(r.statusCode);
+    const ok = rs.filter((r) => r.statusCode === 201).map((r) => r.json());
+    expect(ok.length).toBeGreaterThan(0);
+    for (const b of ok) expect(b).toEqual(ok[0]);
+    expect((await attempts(s.sid)).map((x) => [x.id, x.status])).toEqual([[s.aid, 'PENDING']]);
+  });
+
+  it('a resume whose Cashfree answer arrives after another one confirmed the attempt still gets the payment session', async () => {
+    const s = await lost();
+    let inner: Res | undefined;
+    const real = cf.createOrder.bind(cf);
+    cf.createOrder = async (i) => { cf.createOrder = real; inner = await retry(s.sid, s.mv); return real(i); };
+    const outer = await retry(s.sid, s.mv);
+    expect([inner!.statusCode, outer.statusCode]).toEqual([201, 201]);
+    expect(outer.json()).toEqual(inner!.json());
+  });
+
+  it('a resume re-checks store hours: closed is 409 STORE_CLOSED and Cashfree is not called', async () => {
+    const s = await lost();
+    h.clock = LUNCH + 4 * 60 * MIN; // 17:00 IST, between shifts
+    expect(code(await retry(s.sid, s.mv))).toBe('STORE_CLOSED');
+    expect(cf.creates).toHaveLength(1);
+  });
+
+  it('an order Cashfree already expired is not handed out: the attempt fails and the next #8 opens ATT2', async () => {
+    const s = await lost();
+    await cf.createOrder(cf.creates[0]!);
+    cf.setStatus(s.gid, 'EXPIRED');
+    expect(code(await retry(s.sid, s.mv))).toBe('GATEWAY_TIMEOUT_RETRY');
+    expect((await attempts(s.sid)).map((x) => x.status)).toEqual(['FAILED']);
+    expect((await retry(s.sid, s.mv)).json()).toMatchObject({ attempt_no: 2 });
+  });
+
+  it('after a refused first create, #8 delivers the ngr_order_sess; once a payment session was handed out it never does again', async () => {
+    const s = await toPaymentMethod(newPhone());
+    cf.next('createOrder', { kind: 'failed', value: { status: 400, code: 'x' } });
+    expect((await prepaid(s.sid, s.mv)).statusCode).toBe(503);
+    const r = await retry(s.sid, s.mv);
+    const aid = (r.json() as { attempt_id: string }).attempt_id;
+    expect((await poll(aid, { cookies: { ngr_order_sess: cookie(r, 'ngr_order_sess')!.value } })).statusCode).toBe(200);
+    await failAttempt(aid, s.total);
+    const again = await retry(s.sid, s.mv); // the sid is in the G1 return URL by now: it must not buy a session
+    expect(again.statusCode).toBe(201);
+    expect(cookie(again, 'ngr_order_sess')).toBeUndefined();
+  });
+});
+
 // ------------------------------------------------------------------------------------------------ #9 / #10
 
 describe('#9 POST …/cod (Class A, API:L143, RT-07)', () => {
@@ -352,6 +440,32 @@ describe('#9 POST …/cod (Class A, API:L143, RT-07)', () => {
     expect((await cod(one.sid, one.mv, {}, { cookies: { ngr_cust_sess: tok } })).statusCode).toBe(201);
     const two = await toPaymentMethod(phone);
     expect(code(await cod(two.sid, two.mv, {}, { cookies: { ngr_cust_sess: tok } }))).toBe('OPEN_COD_LIMIT_REACHED');
+  });
+
+  describe('the open-COD cap holds when two checkouts of one phone are submitted together (P2 audit, BD-73)', () => {
+    const openCod = async (phone: string) => Number((await q1<{ n: string }>("SELECT count(*)::text AS n FROM orders WHERE customer_phone_e164 = $1 AND payment_mode = 'COD'", [phone])).n);
+    const onlyOne = async (phone: string, rs: Res[]) => {
+      expect(rs.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+      expect(code(rs.find((r) => r.statusCode === 409)!)).toBe('OPEN_COD_LIMIT_REACHED');
+      expect(await openCod(phone)).toBe(1);
+    };
+    for (let i = 1; i <= 4; i++) {
+      it(`#9 against #9, round ${i}`, async () => {
+        const phone = newPhone(); await returning(phone);
+        const [a, b] = [await toPaymentMethod(phone), await toPaymentMethod(phone)];
+        const c = { cookies: { ngr_cust_sess: await custCookie(phone) } };
+        await onlyOne(phone, await Promise.all([cod(a.sid, a.mv, {}, c), cod(b.sid, b.mv, {}, c)]));
+      });
+      it(`#10 OTP against #11 switch, round ${i}`, async () => {
+        const phone = newPhone(); await returning(phone);
+        const [a, b] = [await toPaymentMethod(phone), await toPaymentMethod(phone)];
+        expect((await cod(a.sid, a.mv, { turnstile_token: 'ok-token' })).statusCode).toBe(202);
+        await failAttempt(((await prepaid(b.sid, b.mv)).json() as { attempt_id: string }).attempt_id, b.total);
+        const otp = await otpFor(phone);
+        const c = { cookies: { ngr_cust_sess: await custCookie(phone) } };
+        await onlyOne(phone, await Promise.all([verifyOtp(a.sid, otp), switchCod(b.sid, b.mv, {}, c)]));
+      });
+    }
   });
 
   it('a stale menu version: 409 PRICE_OR_ZONE_CHANGED', async () => {

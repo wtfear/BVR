@@ -25,6 +25,8 @@ const ms = (d: Date | string | null | undefined): number => (d === null || d ===
 async function one<T>(tx: TxCtx, b: { execute(q: TxCtx['trx']): Promise<{ rows: T[] }> }): Promise<T | undefined> {
   return (await b.execute(tx.trx)).rows[0];
 }
+/** The events that create a COD order (C1:L179, L180, L183). */
+const COD_ORDER_EVENTS = new Set(['SELECT_COD_VERIFIED', 'SWITCH_TO_COD_VERIFIED', 'VERIFY_COD_OTP']);
 const TERMINAL_ORDER = ['DELIVERED', 'COUNTER_REJECTED', 'CANCELLED_BY_COUNTER', 'DELIVERY_FAILED'];
 
 /** The order's current assignment: the newest one that was not revoked. */
@@ -43,6 +45,7 @@ export async function checkoutCtx(e: LoadEnv, id: string): Promise<CheckoutCtx> 
   const attempts = (await sql<{ status: PaymentAttemptStatus }>`
     SELECT status FROM payment_attempts WHERE checkout_session_id = ${id}::uuid ORDER BY created_at, id`.execute(e.tx.trx)).rows.map((r) => r.status);
   const phone = s.customer_phone_e164;
+  if (phone !== null && COD_ORDER_EVENTS.has(e.event)) await lockCustomer(e, phone);
   const cust = phone === null ? undefined : await one(e.tx, sql<{ delivered_orders_count: number; is_blocked: boolean }>`
     SELECT delivered_orders_count, is_blocked FROM customers WHERE phone_e164 = ${phone}`);
   const openCod = phone === null ? 0 : Number((await one(e.tx, sql<{ n: string }>`
@@ -74,6 +77,19 @@ export async function checkoutCtx(e: LoadEnv, id: string): Promise<CheckoutCtx> 
     otp: e.event === 'VERIFY_COD_OTP' && phone !== null ? await spendCodOtp(e, id) : null,
     orderExistsForSession: orderExists,
   };
+}
+
+/**
+ * BD-73: open COD orders are capped per phone, but two checkouts of one phone share no other lock, so both could count
+ * 0 and place an order. Locking the customer (rank 7, as riderView does for the bag cap) BEFORE the count serializes
+ * them: READ COMMITTED gives the count that follows a fresh snapshot with the winner's order in it. NO KEY UPDATE, so
+ * a prepaid order of the same customer (foreign-key share lock) never waits here.
+ */
+async function lockCustomer(e: LoadEnv, phone: string): Promise<void> {
+  const c = await one(e.tx, sql<{ id: string }>`SELECT id::text AS id FROM customers WHERE phone_e164 = ${phone}`);
+  if (!c) return; // not a returning customer: the guard refuses COD
+  e.tx.locks.claim('customers', [c.id]);
+  await sql`SELECT id FROM customers WHERE id = ${c.id}::uuid FOR NO KEY UPDATE`.execute(e.tx.trx);
 }
 
 /**

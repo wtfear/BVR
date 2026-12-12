@@ -2,7 +2,7 @@
 // #7/#8 prepaid are Class B: Txn 1 = the BD-26 extension FIRST, then the facts and the SM1 command (attempt
 // INITIATED, ngr_order_sess minted); the Cashfree call runs with no transaction open; Txn 2 = CF_SESSION_CREATED
 // (ok) or CF_CREATE_ERROR (definite failure); an ambiguous call leaves the attempt INITIATED for recon and the
-// identical retry reuses it. #9/#10 are Class A, #11 Class B (its external call is the sibling terminate). COD needs
+// identical retry reuses it; #8 with a new key resumes it (BD-73). #9/#10 are Class A, #11 Class B (its external call is the sibling terminate). COD needs
 // a live ngr_cust_sess bound to the session phone, else a Turnstile token (verified outside any transaction and not
 // again for a replay). Caller facts are computed from rows; the executor re-checks everything under lock.
 import { sql, type DB, type Kysely } from '@bvr/db';
@@ -11,7 +11,7 @@ import {
   type ErrorCode,
 } from '@bvr/contracts';
 import {
-  executeCommandInTx, extendCheckoutForClassB, GatewayError, regenerateStatusToken, runClassB,
+  executeCommandInTx, extendCheckoutForClassB, GatewayError, regenerateStatusToken, runClassB, STORE_OPEN_FOR_CHECKOUT,
   type Command, type ExecResult, type Facts, type PricingBreakdown, type TxCtx,
 } from '@bvr/fsm';
 import type { Registry } from '../registry.js';
@@ -133,6 +133,21 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     return { kind: 'create', attemptId, gatewayOrderId: a.gateway_order_id, amountPaise: a.amount_paise, expiresAt: a.expires_at, phone: a.phone, customerId: a.customer_id, attemptNo: a.n, cookie };
   }
 
+  /** The session's attempt whose create was never confirmed (at most one: uq_one_inflight_checkout_attempt). */
+  const unconfirmed = async (tx: TxCtx, sid: string): Promise<string | undefined> =>
+    (await sql<{ id: string }>`SELECT id::text AS id FROM payment_attempts WHERE checkout_session_id = ${sid}::uuid AND status = 'INITIATED'
+                               ORDER BY created_at DESC, id DESC LIMIT 1`.execute(tx.trx)).rows[0]?.id;
+  /**
+   * BD-73: the ngr_order_sess of SELECT_PREPAID travels on #7's 201, so a first create that timed out or was refused
+   * never delivered it. #8 then carries it, but only while no payment session was ever handed out (no attempt reached
+   * PENDING): after that the sid is in the G1 return URL and must not be enough to get an order session.
+   */
+  async function undeliveredOrderSess(tx: TxCtx, sid: string): Promise<{ value: string; ref: string } | null> {
+    const delivered = (await sql`SELECT 1 FROM order_state_events ev JOIN payment_attempts pa ON pa.id = ev.aggregate_id
+                                 WHERE ev.aggregate = 'payment' AND ev.to_status = 'PENDING' AND pa.checkout_session_id = ${sid}::uuid LIMIT 1`.execute(tx.trx)).rows.length > 0;
+    return delivered ? null : mintOrderSess(tx.trx, sid);
+  }
+
   function prepaidHandler(retry: boolean) {
     return async (req: Parameters<typeof claimFor>[0], reply: Parameters<typeof sendOut>[0]) => {
       const { sid } = SessionIdParamsSchema.parse(req.params);
@@ -144,17 +159,22 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
         claim,
         txn1: async (tx, { reclaimed }) => {
           if (reclaimed) { // the identical request's lease went stale: reuse its INITIATED attempt (BD-44d)
-            const a = (await sql<{ id: string }>`SELECT id::text AS id FROM payment_attempts WHERE checkout_session_id = ${sid}::uuid AND status = 'INITIATED'
-                                                  ORDER BY created_at DESC, id DESC LIMIT 1`.execute(tx.trx)).rows[0];
+            const a = await unconfirmed(tx, sid);
             if (!a) return { kind: 'answer', answer: ERR('VERSION_CONFLICT', 'NO_INITIATED_ATTEMPT') };
-            return attemptIntent(tx, sid, a.id, retry ? null : await mintOrderSess(tx.trx, sid));
+            return attemptIntent(tx, sid, a, await undeliveredOrderSess(tx, sid));
           }
           await extendCheckoutForClassB(tx, sid, retry ? 'AWAITING_PAYMENT' : 'PAYMENT_METHOD'); // BD-26: first, before any call
           const s = (await load(tx.trx, sid))!;
           let cmd: Command;
           if (retry) {
             await stock(tx.trx, s);
-            cmd = { machine: 'checkout', id: sid, event: 'RETRY_PREPAID', actor: 'CUSTOMER', facts: await baseFacts(tx.trx, await frozenTotal(s)) };
+            const facts = await baseFacts(tx.trx, await frozenTotal(s));
+            const open = await unconfirmed(tx, sid);
+            if (open) { // BD-73: same order id at Cashfree, so asking again returns the order if it landed and creates it if not
+              if (!(STORE_OPEN_FOR_CHECKOUT as readonly string[]).includes(facts.store ?? '')) throw new ApiError('STORE_CLOSED');
+              return attemptIntent(tx, sid, open, await undeliveredOrderSess(tx, sid));
+            }
+            cmd = { machine: 'checkout', id: sid, event: 'RETRY_PREPAID', actor: 'CUSTOMER', facts };
           } else {
             const sel = await selection(tx.trx, sid, s, body.menu_version);
             cmd = { machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: sel.facts, data: { pricing: sel.pricing } };
@@ -163,21 +183,35 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
           if (r.refused || r.respond) return { kind: 'answer', answer: resultToHttp(r, { status: 0, body: null }) };
           const attemptId = r.externals.find((e) => e.call === 'CF_CREATE_ORDER')?.id;
           if (!attemptId) throw new Error('prepaid selection created no attempt');
-          return attemptIntent(tx, sid, attemptId, r.cookies.includes('ngr_order_sess') ? await mintOrderSess(tx.trx, sid) : null);
+          return attemptIntent(tx, sid, attemptId, r.cookies.includes('ngr_order_sess') ? await mintOrderSess(tx.trx, sid) : await undeliveredOrderSess(tx, sid));
         },
-        call: async (i) => (i.kind === 'answer' ? { kind: 'ok', value: null } : adapters.cashfree.createOrder({
-          gatewayOrderId: i.gatewayOrderId, amountPaise: i.amountPaise, customerId: `c${i.customerId.replaceAll('-', '')}`, phoneE164: i.phone,
-          checkoutSessionId: sid, attemptId: i.attemptId, expiresAt: i.expiresAt,
-        })),
+        call: async (i) => {
+          if (i.kind === 'answer') return { kind: 'ok', value: null };
+          const o = await adapters.cashfree.createOrder({
+            gatewayOrderId: i.gatewayOrderId, amountPaise: i.amountPaise, customerId: `c${i.customerId.replaceAll('-', '')}`, phoneE164: i.phone,
+            checkoutSessionId: sid, attemptId: i.attemptId, expiresAt: i.expiresAt,
+          });
+          // A resumed order Cashfree has already closed can never be paid: fail the attempt so #8 can open the next one.
+          return o.kind === 'ok' && (o.value.status === 'EXPIRED' || o.value.status === 'TERMINATED') ? { kind: 'failed', value: o.value } : o;
+        },
         txn2: async (tx, i, outcome) => {
           if (i.kind === 'answer') return { code: i.answer.status, body: { a: i.answer } satisfies Stored };
-          if (outcome.kind === 'unknown') return { code: 503, body: null }; // runClassB answers GATEWAY_TIMEOUT_RETRY
+          if (outcome.kind === 'unknown') { // runClassB answers GATEWAY_TIMEOUT_RETRY; recon looks again in 15 s (C1:L226)
+            tx.effects.bossJobs.push({ queue: 'cf-recon', data: { attemptId: i.attemptId, step: 0 }, opts: { singletonKey: `recon:${i.attemptId}:0`, startAfter: 15 } });
+            return { code: 503, body: null };
+          }
+          // Another request for the same attempt (a resume, or the original) may have confirmed it during our call.
+          tx.locks.claim('checkout_sessions', [sid]);
+          await sql`SELECT id FROM checkout_sessions WHERE id = ${sid}::uuid FOR UPDATE`.execute(tx.trx);
+          const now = (await sql<{ status: string }>`SELECT status FROM payment_attempts WHERE id = ${i.attemptId}::uuid`.execute(tx.trx)).rows[0]?.status;
+          const confirmed = now === 'PENDING' && outcome.kind === 'ok';
+          if (now !== 'INITIATED' && !confirmed) { const a = ERR('VERSION_CONFLICT', now); return { code: a.status, body: { a } satisfies Stored }; }
           const ev: Command = outcome.kind === 'ok'
             ? { machine: 'payment', id: i.attemptId, event: 'CF_SESSION_CREATED', actor: 'SYSTEM' }
             : { machine: 'payment', id: i.attemptId, event: 'CF_CREATE_ERROR', actor: 'SYSTEM', facts: { createErrorConfirmed: true } };
-          const r = await execInTx(db, tx, bridge.exec, ev);
-          if (outcome.kind !== 'ok' || r.refused || r.respond) {
-            const a = r.refused || r.respond ? resultToHttp(r, { status: 0, body: null }) : ERR('GATEWAY_TIMEOUT_RETRY');
+          const r = confirmed ? null : await execInTx(db, tx, bridge.exec, ev);
+          if (outcome.kind !== 'ok' || r?.refused || r?.respond) {
+            const a = r?.refused || r?.respond ? resultToHttp(r, { status: 0, body: null }) : ERR('GATEWAY_TIMEOUT_RETRY');
             return { code: a.status, body: { a } satisfies Stored };
           }
           const cfo = outcome.value as { paymentSessionId: string | null };

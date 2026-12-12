@@ -396,3 +396,16 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | WA billing cap on #15 | **PASS** | Still 3 sends/h per normalised phone; the 4th is 429 and unsent, also after 5 code checks; `otp: null`, `""`, `0`, `[]` or `"12345"` is a 400 and sends nothing (mutant L3 killed). |
 | Code guessing on #15 | **PASS** | 5 wrong tries burn the code; 10 checks/h per phone across codes, the 11th 429 even with the right code (mutants L1, L2 killed). |
 | RT-09 on A-14 resend | **FIXED** | Before: a locked Admin could still make the server send a fresh code (200, red test). Now 429 `AUTH_LOCKED_COOLDOWN`, no send, challenge row unchanged (mutant L5 killed). |
+
+### 2026-12-12 — P2 money-path and customer-PII audit over 2.6a–2.8b, and BD-73 fixes — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Server pricing, zone check, Class B lease, #12 IDOR | **PASS** | Read with file:line; no client price accepted; `uq_one_captured_checkout`, `orders.checkout_session_id UNIQUE`, `uq_one_refund_per_attempt`. |
+| Webhook HMAC, dedup, amount, late capture | **PASS** | Raw-body HMAC, constant time; a mismatch never creates an order; a late capture makes one `REFUND_DUE` row and a cf-refund job, never an order. |
+| Tracking and account PII (#13–#20) | **PASS** | No PII or PIN through `?t=`; #14 cookie-only; kitchen stages hidden in PRINTER_KOT. |
+| Open-COD cap (RT-07) | **FIXED (BD-73)** | Two simultaneous checkouts of one phone both got a COD order (8 of 8 runs); now exactly one, on #9, #10 and #11. |
+| Unconfirmed Cashfree create (RT-03) | **FIXED (BD-73)** | A new key gave 409 on #7 and 500 on #8 and the attempt never settled; #8 now resumes it. The cookie rule was checked against a leaked sid: no session once a payment session was handed out. |
+| Owner decision | **OPEN** | (1) A failed try then a success on the SAME Cashfree order is refunded with no order (C1:L228, L233 as written). (2) `order_expiry_time` is sent as 22 m; C1:L225 and C2 §7.2 say 10 m. (3) An amount mismatch is only logged: no refund, no staff alert. |
+| Unbuilt | **OPEN** | `REFUND_STATUS_WEBHOOK` is acknowledged and dropped, and no plan row owns it; WA #2 for an order-less late capture (BD-58, 2.13); `turnstile_token` on #6 (BD-R20); workers start in 2.16. |
+| Low | **OPEN** | No `Cache-Control: no-store` on #16 full and A-11; #10 honours the shown price instead of 409 `PRICE_OR_ZONE_CHANGED` (C1:L187); a late webhook that never arrives leaves a TERMINATION_PENDING capture unrefunded (accepted, BD-69 g). |
