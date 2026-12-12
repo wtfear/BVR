@@ -20,6 +20,10 @@ import { registerPaymentRoutes } from './routes/payments.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
 import { registerOrderRoutes } from './routes/orders.js';
 import { registerCustomerRoutes } from './routes/customer.js';
+import { registerStaffOrderRoutes } from './routes/staffOrders.js';
+import { registerRiderRoutes } from './routes/riders.js';
+import { registerRefundRoutes } from './routes/refunds.js';
+import { registerMenuAvailabilityRoutes } from './routes/menuAvailability.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
 import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
 import { NO_STAFF_EVENTS, type StaffEventSink } from './realtime/staffEvents.js';
@@ -155,6 +159,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
     registerOrderRoutes(app.bvrRoutes, { db: deps.db, keys: app.commandDeps.exec.keys });
     registerCustomerRoutes(app.bvrRoutes, { db: deps.db, adapters: app.adapters, reauth: createReauthStore({ keys: app.commandDeps.exec.keys, now: deps.now ?? Date.now }) });
+    const staffEvents = deps.staffEvents ?? NO_STAFF_EVENTS;
+    registerStaffOrderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
+    registerRiderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
+    registerRefundRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters });
+    registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, now: deps.now ?? Date.now });
   }

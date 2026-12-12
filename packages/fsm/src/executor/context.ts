@@ -9,6 +9,7 @@ import type { AssignmentCtx, CheckoutCtx, CodCtx, OrderCtx, PaymentCtx, RefundCt
 import type { Actor } from '../machines/types.js';
 import type { CommandData, ExecMachine, Facts } from './types.js';
 import { codOtpQuery } from './graph.js';
+import { lockRider } from '../effects/riders.js';
 
 export interface LoadEnv {
   tx: TxCtx;
@@ -175,7 +176,7 @@ export async function orderCtx(e: LoadEnv, id: string): Promise<OrderCtx> {
     codStatus: cod?.status ?? null,
   };
   if (asg) ctx.assignmentStatus = asg.status;
-  if (e.event === 'ASSIGN_RIDER_DISPATCH' && e.data.riderId !== undefined) ctx.rider = await riderView(e, e.data.riderId);
+  if (e.event === 'ASSIGN_RIDER_DISPATCH' && e.data.riderId !== undefined) ctx.rider = await lockRider(e.tx, e.data.riderId);
   const f = e.facts;
   if (f.reason !== undefined) ctx.reason = f.reason;
   if (f.note !== undefined) ctx.note = f.note;
@@ -186,19 +187,6 @@ export async function orderCtx(e: LoadEnv, id: string): Promise<OrderCtx> {
   if (f.foodReturnChecked !== undefined) ctx.foodReturnChecked = f.foodReturnChecked;
   if (f.cashReturnedToCustomer !== undefined) ctx.cashReturnedToCustomer = f.cashReturnedToCustomer;
   return ctx;
-}
-
-/** Locks the rider's staff row (rank 7) so two dispatches cannot both pass the bag cap (C1:L293). */
-async function riderView(e: LoadEnv, riderId: string): Promise<OrderCtx['rider']> {
-  if (!/^[0-9a-f-]{36}$/i.test(riderId)) return undefined;
-  e.tx.locks.claim('staff_users', [riderId]);
-  const s = await one(e.tx, sql<{ role: string; is_active: boolean; is_on_duty: boolean }>`
-    SELECT role, is_active, is_on_duty FROM staff_users WHERE id = ${riderId}::uuid FOR UPDATE`);
-  if (!s) return undefined;
-  const bags = Number((await one(e.tx, sql<{ n: string }>`
-    SELECT count(*)::text AS n FROM delivery_assignments WHERE rider_id = ${riderId}::uuid
-       AND status IN ('ASSIGNED','AWAITING_COD_SETTLEMENT','AWAITING_OTP','OTP_LOCKED','FAILURE_REQUESTED')`))?.n ?? 0);
-  return { active: s.is_active && s.role === 'DELIVERY_BOY', onDuty: s.is_on_duty, activeBags: bags };
 }
 
 // ---------------------------------------------------------------- SM4 assignment

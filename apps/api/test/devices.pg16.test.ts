@@ -103,7 +103,7 @@ describe('A-19 pairing code + A-15 pair', () => {
     const rt = cookie(r, 'ngr_staff_rt')!.value;
     const row = await h.rtRow(rt);
     expect(row!.expires_at.getTime()).toBe(h.clock + 30 * DAY);
-    expect((await kot(cookie(r, 'ngr_staff_at')!.value)).json()).toEqual({ ok: true, role: 'COUNTER' });
+    expect((await kot(cookie(r, 'ngr_staff_at')!.value)).statusCode).toBe(200);
     const listed = ((await admin('GET', '/api/admin/devices', a.at)).json() as { devices: Device[] }).devices.find((x) => x.id === d.id)!;
     expect(listed).toMatchObject({ paired: true, last_seen_at: new Date(h.clock).toISOString(), pairing_code_expires_at: null });
   });

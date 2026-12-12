@@ -54,6 +54,8 @@ export interface Facts {
   webhookStatus?: 'SUCCESS' | 'CANCELLED';
   cfRefundId?: string;
   refundArn?: string;
+  /** #33 already called Cashfree for this refund: TRIGGER_CF_REFUND_API must not queue cf-refund again. */
+  cfRefundSent?: boolean;
   /** Tax mode used for the frozen pricing; required when an order is created (orders.gst_mode). */
   gstMode?: PricingBreakdown['gst_mode'];
 }
@@ -91,6 +93,8 @@ export interface Command {
   event: string;
   actor: Actor;
   actorId?: string | null;
+  /** The version the caller saw: of the row in `id`, or of the order for ADMIN_DISCRETIONARY_REFUND. */
+  expectedVersion?: number;
   data?: CommandData;
   facts?: Facts;
 }

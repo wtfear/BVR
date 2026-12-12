@@ -19,8 +19,8 @@ const ident = (t: VersionedTable) => ({ table: sql.raw(t), key: sql.raw(KEY[t]) 
 /** SELECT … FOR UPDATE in ascending key order, after declaring the locks (BD-07b). */
 export async function lockRows(tx: TxCtx, table: VersionedTable, ids: readonly string[]): Promise<Map<string, RowState>> {
   const sorted = [...new Set(ids.map((i) => i.toLowerCase()))].sort();
+  if (sorted.length === 0) return new Map(); // no rows, no lock: fine at any point, even after the events (BD-76)
   tx.locks.claim(table, sorted);
-  if (sorted.length === 0) return new Map();
   const { table: t, key } = ident(table);
   const r = await sql<{ id: string } & RowState>`
     SELECT ${key}::text AS id, status, version FROM ${t} WHERE ${key} = ANY(${sorted}::uuid[]) ORDER BY ${key} FOR UPDATE`.execute(tx.trx);

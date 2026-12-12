@@ -31,6 +31,8 @@ export interface BillView {
   orderedAtMs: number;
   riderFirstName: string | null;
   paymentMode: PaymentMode;
+  /** COD already collected at the door (a reprint). */
+  codPaid?: boolean;
   items: Array<SlipLine & { totalPaise: number }>;
   subtotalPaise: number;
   packagingFeePaise: number;

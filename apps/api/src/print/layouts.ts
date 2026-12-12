@@ -67,7 +67,8 @@ function bill(v: BillView, supportHost: string): string {
   if (v.riderFirstName !== null) p.lines(field('Rider : ', t(v.riderFirstName)));
   p.rule('-').rule('*');
   const box = (s: string) => `*       ${s}`.padEnd(COLUMNS - 1) + '*';
-  if (v.paymentMode === 'COD') p.line(box(`COD - COLLECT RS. ${rupees(v.totalPaise)}`), { bold: true, invert: true }).line(box('(OR DOORSTEP CASHFREE QR)'), { invert: true });
+  if (v.paymentMode === 'COD' && v.codPaid === true) p.line(box('COD - PAID - DO NOT COLLECT'), { bold: true, invert: true });
+  else if (v.paymentMode === 'COD') p.line(box(`COD - COLLECT RS. ${rupees(v.totalPaise)}`), { bold: true, invert: true }).line(box('(OR DOORSTEP CASHFREE QR)'), { invert: true });
   else p.line(box('PREPAID UPI - DO NOT COLLECT'), { bold: true, invert: true });
   p.rule('*').rule('-');
 

@@ -435,3 +435,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | S2 KOT stays free of prices and customer data | **PASS** | Template text with a price or phone number is refused on save and ignored on print; the finished slip is still scanned (`settings.test`, `print-wss.pg16`). |
 | Statutory lines cannot be edited away | **PASS** | No switch exists, unknown keys are refused, and template text cannot repeat FSSAI, GSTIN, document type or payment instructions. |
 | Printer routing | **PASS** | On two real TCP printers: KOT and cancel slip on the kitchen printer only, bill on the counter printer only; wrong-printer mutants caught. |
+
+### 2026-12-12 — Slice 2.10 staff order, rider, refund and availability routes #26–#39 (BD-76) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization | **PASS** | Route roles come from the manifest; #28 also checks the event against the C1 rows (Counter `ADMIN_DISCRETIONARY_REFUND` → 403, KOT cannot accept, Counter cannot cook). `INSTANT` with a Counter token is 403 before anything is written or sent. A rider can switch only their own duty (`staff-orders.pg16`; a mutant of each check was caught). |
+| S2 PII to the kitchen | **PASS** | KOT answers on #26, #27 and #28 are built from their own field list: no name, phone, address, rider, price or status token anywhere in the body. A note naming the customer is withheld and flagged. |
+| S2 PII at rest | **PASS** | The stored replay answer of #28 holds the order id only. A typed reason naming the customer is not written to the append-only event log. |
+| S4 SQL / input | **PASS** | Parameterised `sql` only (one table name, from a constant list); strict bodies, unknown keys refused; amounts bounded to int4; NUL and control characters refused. |
+| S3 CSRF | **PASS** | Origin and media type are checked by the registry before the body is read, as on every staff route. |
+| S6 refunds | **PASS** | Two parallel clicks → one `REFUND_INITIATED`; Cashfree 409 counts as sent; a refusal and an unknown outcome both stay retryable; no second send is queued after a successful call; rows moving after Cashfree accepted → 503, recovery job, next click finishes (was a 500, found in this pass). |
+| S6 cash tally | **PASS** | Two parallel settlements → one 201, the other `NOTHING_TO_SETTLE`; a changed total is refused; a gap needs a note; DISPUTED cash and doorstep UPI are excluded. |
+| Wrong collection | **PASS** | A bill reprinted after COD was collected says `COD - PAID - DO NOT COLLECT`. |
+| Mutants | **PASS** | 29: 28 caught (two after adding the missing assertion), 1 equivalent (the print queue refuses a bill on the kitchen printer as well). |
+| Unbuilt | **OPEN** | The `cf-refund` worker, the sweep for a `REFUND_DUE` row whose job was lost, and the 30-minute `REFUND_FAILED` reminder (BD-R11) are 2.13; live screens need 2.12. |

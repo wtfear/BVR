@@ -15,7 +15,10 @@ import { runTransition, type GatewayPorts, type TxCtx } from '../gateway/transac
 import { InvariantViolation, E164_IN, UUID_RE } from '../effects/common.js';
 import { allocateDisplayCode, assertAssignableRider, createCodSettlement, createRefundDue, recordCashPendingHandover, setCashLedgerStatus } from '../effects/ledgers.js';
 import { enqueueWa, type Wa2Reason, type WaInput } from '../effects/outbox.js';
-import { queueSlip } from '../effects/print.js';
+import { customerOf, queueSlip } from '../effects/print.js';
+import { noteHoldsCustomerData } from '../pure/kotPrivacy.js';
+import { sanitizeFreeText } from '../pure/sanitize.js';
+import { assertRiderFree, lockRider } from '../effects/riders.js';
 import { hashCode, issueStatusToken, newCode, newSalt, seal } from '../effects/secrets.js';
 import { MACHINES } from '../machines/index.js';
 import { classifyPaymentSuccess } from '../machines/payment.js';
@@ -84,6 +87,26 @@ function recordEvent(run: Run, m: ExecMachine, id: string, from: string | null, 
   run.result.transitions.push({ machine: m, id, from, to });
 }
 
+/** API:L40: the caller acted on an older picture of the row; it gets the current one and decides again. */
+function assertVersion(cmd: Command, row: { status: string; version: number }): void {
+  if (cmd.expectedVersion !== undefined && cmd.expectedVersion !== row.version) throw new GatewayError('VERSION_CONFLICT', { current: row });
+}
+
+export const EVENT_REASON_WITHHELD = 'WITHHELD - CUSTOMER DETAILS';
+
+/**
+ * What staff typed (reason, note, override reason, dispute note) belongs in the audit row of the state they changed.
+ * Event rows can never be erased (app_runtime has no UPDATE or DELETE), so text naming the customer is not kept.
+ */
+async function eventReason(run: Run): Promise<string | null> {
+  const f = run.env.facts;
+  const s = short(sanitizeFreeText(f.reason ?? f.note ?? f.overrideReason ?? f.disputeNote ?? ''), 200);
+  if (s === null || s === '') return null;
+  const oid = orderIdOf(run);
+  const personal = /\d{10}|@/.test(s.replace(/[\s-]/g, '')) || (oid !== null && noteHoldsCustomerData(s, await customerOf(run.tx, oid)));
+  return personal ? EVENT_REASON_WITHHELD : s;
+}
+
 // ------------------------------------------------------------------------------------------- transitions
 
 type StepOutcome = { kind: 'done'; to: string } | { kind: 'skipped' } | { kind: 'noop' } | { kind: 'refused'; code: ErrorCode; detail?: string };
@@ -93,6 +116,7 @@ async function step(run: Run, m: ExecMachine, id: string, event: string, actorIn
   // BD-43j: never re-enter a row whose own transition is still applying its effects further up the stack.
   if (run.stack.includes(key) && run.stack[run.stack.length - 1] !== key) return { kind: 'skipped' };
   const row = await rowState(run.tx, m, id);
+  if (!cascade) assertVersion(run.cmd, row);
   const actor = cascade ? cascadeActor(m, row.status, event, actorIn) : actorIn;
   const ctx = await loadCtx({ ...run.env, event, actor }, m, id);
   const d = def(m);
@@ -270,6 +294,8 @@ async function insertAssignment(run: Run): Promise<string> {
   const riderId = run.env.data.riderId;
   if (oid === null || riderId === undefined || !UUID_RE.test(riderId)) throw new GatewayError('VALIDATION_ERROR', { detail: 'RIDER_REQUIRED' });
   await assertAssignableRider(run.tx, riderId);
+  // A dispatch was checked by its guard; a reassignment is a new assignment too (PRD:L347, L356).
+  if (run.cmd.event !== 'ASSIGN_RIDER_DISPATCH') assertRiderFree(await lockRider(run.tx, riderId));
   const id = uuidv7();
   const pin = newCode('handover_pin');
   const salt = newSalt();
@@ -388,6 +414,7 @@ async function apply(run: Run, m: ExecMachine, id: string, ctx: AnyCtx, e: Effec
       return;
     case 'EXTERNAL': {
       if (e.call === 'CF_REFUND') {
+        if (run.env.facts.cfRefundSent === true) return;
         const refundId = m === 'refund' ? (await sql<{ refund_id: string }>`SELECT refund_id FROM refund_ledger WHERE id = ${id}::uuid`.execute(tx.trx)).rows[0]?.refund_id : local.refund?.refundId;
         if (refundId === undefined) throw new InvariantViolation('CF_REFUND_WITHOUT_REFUND');
         if (!tx.effects.bossJobs.some((j) => j.opts?.singletonKey === `refund:${refundId}`)) {
@@ -654,10 +681,14 @@ async function stateImpliedWrites(run: Run, m: ExecMachine, id: string, event: s
     await sql`UPDATE delivery_assignments SET override_reason = ${short(f.overrideReason ?? f.reason, 200)} WHERE id = ${id}::uuid`.execute(run.tx.trx);
     return;
   }
+  if (m === 'assignment' && event === 'COUNTER_REASSIGN_RIDER') { // C1:L355: who took the bag back from the old rider
+    await sql`UPDATE delivery_assignments SET custody_confirmed_by = ${run.cmd.actorId ?? null}::uuid WHERE id = ${id}::uuid`.execute(run.tx.trx);
+    return;
+  }
   if (m !== 'refund') return;
   if (event === 'TRIGGER_CF_REFUND_API') {
     const by = actor === 'COUNTER' || actor === 'ADMIN' ? run.cmd.actorId ?? null : null;
-    await sql`UPDATE refund_ledger SET initiated_at = now(), initiated_by = ${by}::uuid WHERE id = ${id}::uuid`.execute(run.tx.trx);
+    await sql`UPDATE refund_ledger SET initiated_at = now(), initiated_by = ${by}::uuid, cf_refund_id = COALESCE(${short(f.cfRefundId, 64)}, cf_refund_id) WHERE id = ${id}::uuid`.execute(run.tx.trx);
   } else if (event === 'MANUAL_DASHBOARD_FALLBACK') {
     await sql`UPDATE refund_ledger SET cf_refund_id = COALESCE(${short(f.cfRefundId, 64)}, cf_refund_id), refund_arn = COALESCE(${short(f.refundArn, 64)}, refund_arn)
                WHERE id = ${id}::uuid`.execute(run.tx.trx);
@@ -702,7 +733,9 @@ async function runInTx(db: Kysely<DB>, tx: TxCtx, deps: ExecutorDeps, cmd: Comma
       if (out.kind === 'noop') run.result.noop = 'UPI_REQUIRED_FIRST_ORDER';
       if (out.kind === 'refused') run.result.refused = out.detail === undefined ? { code: out.code } : { code: out.code, detail: out.detail };
     }
-    for (const ev of run.events) await appendEvent(tx, ev); // BD-07a: events last
+    const why = await eventReason(run);
+    // the first event is the command's own row; the rest are its cascades. BD-07a: events last
+    for (const [i, ev] of run.events.entries()) await appendEvent(tx, i === 0 ? { ...ev, reason: why } : ev);
     const fin = await rowState(tx, cmd.machine, id);
     run.result.id = id;
     run.result.status = fin.status;
@@ -730,6 +763,7 @@ async function createFromCommand(run: Run): Promise<string> {
   if (cmd.machine === 'refund' && cmd.event === 'ADMIN_DISCRETIONARY_REFUND') {
     const oid = run.graph.orderId;
     if (oid === null) throw new GatewayError('NOT_FOUND', { detail: 'order' });
+    assertVersion(cmd, await rowState(run.tx, 'order', oid));
     const rctx = await refundCtx(run.env, null, oid);
     const r = resolveTransition(def('refund'), null, cmd.event, cmd.actor, rctx);
     if (!r.ok) throw new GatewayError('code' in r ? r.code : 'INVALID_STATE_TRANSITION', 'detail' in r && r.detail !== undefined ? { detail: r.detail } : {});

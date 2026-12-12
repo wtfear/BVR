@@ -60,7 +60,6 @@ export class AuthHarness {
       adapters: { ...buildAdapters(config), ...this.adapters, whatsapp: this.wa },
       ...this.extra,
     });
-    a.app.bvrRoutes.register(26, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // COUNTER|KOT|ADMIN
     a.app.bvrRoutes.register(40, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // DELIVERY_BOY
     await a.app.ready();
     return a;
