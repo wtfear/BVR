@@ -14,7 +14,7 @@ import type { BridgeDeps } from '../bridge.js';
 import type { CashfreePort, CfFailure } from '../adapters/cashfree.js';
 import { railOf } from '../adapters/cashfree.js';
 import { captureFacts, isDeterministicRefusal, runCommand } from '../checkout/capture.js';
-import { WORKER_OPTIONS } from './boss.js';
+import { WORKER_OPTIONS, type BossWorker } from './boss.js';
 
 export type ReconResult = 'TERMINAL' | 'UNKNOWN' | 'UNCHANGED' | 'PENDING' | 'FAILED' | 'CAPTURED' | 'EXPIRED' | 'REFUSED';
 export interface ReconDeps { db: Kysely<DB>; bridge: BridgeDeps; cashfree: CashfreePort; now: () => number }
@@ -71,11 +71,6 @@ export function createReconciler(d: ReconDeps): (attemptId: string) => Promise<R
     }
     return 'UNCHANGED';
   };
-}
-
-/** The slice of PgBoss this worker uses (pg-boss 12 `work(name, options, handler)`, the handler gets a job batch). */
-export interface BossWorker {
-  work(name: string, options: object, handler: (jobs: Array<{ data: unknown }>) => Promise<unknown>): Promise<string>;
 }
 
 /** Starts the cf-recon worker; a job whose data is malformed is dropped (nothing to reconcile). */

@@ -2,6 +2,7 @@
 export * from './common.js';
 export * from './secrets.js';
 export * from './outbox.js';
+export * from './notify.js';
 export * from './ledgers.js';
 export * from './print.js';
 export * from './slipViews.js';

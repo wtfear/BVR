@@ -480,8 +480,15 @@ async function waInput(run: Run, m: ExecMachine, id: string, message: WaInput['m
     return { message, checkoutSessionId: id, otpId: run.lastOtp.id, otp: run.lastOtp.otp, to: s.phone };
   }
   const oid = orderIdOf(run);
-  // A late capture with no order has no display code for WA #2: the refund still runs (BD-49 open item).
-  if (oid === null) return null;
+  if (oid === null) {
+    // BD-58: a late capture that never became an order. The customer paid, so they hear about the refund.
+    if (message !== 'WA2_REFUND' || m !== 'payment' || !local.refund) return null;
+    const p = (await sql<{ reference: string | null; phone: string | null }>`
+      SELECT pa.cf_payment_id AS reference, s.customer_phone_e164 AS phone
+        FROM payment_attempts pa JOIN checkout_sessions s ON s.id = pa.checkout_session_id WHERE pa.id = ${id}::uuid`.execute(run.tx.trx)).rows[0];
+    if (!p?.phone || !p.reference) return null;
+    return { message, reason: local.refund.reason, refundPaise: local.refund.amountPaise, paymentAttemptId: id, reference: p.reference, to: p.phone };
+  }
   const o = (await sql<{ display_code: string; phone: string; total_paise: number; area_tag: string; payment_mode: PaymentMode; status: string }>`
     SELECT display_code, customer_phone_e164 AS phone, total_paise, area_tag, payment_mode, status FROM orders WHERE id = ${oid}::uuid`.execute(run.tx.trx)).rows[0];
   if (!o) throw new InvariantViolation('WA_WITHOUT_ORDER');

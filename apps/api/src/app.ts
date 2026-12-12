@@ -18,6 +18,8 @@ import { registerStoreRoutes } from './routes/store.js';
 import { registerCheckoutRoutes } from './routes/checkout.js';
 import { registerPaymentRoutes } from './routes/payments.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
+import { registerWaWebhookRoutes } from './routes/waWebhook.js';
+import { registerDevRoutes } from './routes/dev.js';
 import { registerOrderRoutes } from './routes/orders.js';
 import { registerCustomerRoutes } from './routes/customer.js';
 import { registerStaffOrderRoutes } from './routes/staffOrders.js';
@@ -32,6 +34,9 @@ import { createSseHub, type SseHub, type SseHubTimings } from './realtime/sseHub
 import { registerStreamRoute } from './routes/stream.js';
 import { createReauthStore } from './customer/reauthStore.js';
 import { createReconciler, type ReconResult } from './workers/cfRecon.js';
+import { createWaDispatcher } from './workers/waDispatch.js';
+import { MockWhatsApp } from './adapters/whatsapp.js';
+import type { OutboxStatus } from '@bvr/contracts';
 import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
 import { secretKeys, type JobEnqueuer, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
@@ -75,6 +80,8 @@ declare module 'fastify' {
     commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters; printHub: PrintHub; sseHub: SseHub;
     /** cf-recon for one attempt (worker jobs and the #12 live sync; BD-69). */
     reconcileAttempt(attemptId: string): Promise<ReconResult>;
+    /** wa-dispatch for one outbox row (BD-80). */
+    dispatchWa(outboxId: string): Promise<OutboxStatus | 'NONE'>;
   }
 }
 
@@ -159,6 +166,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     minters: { ngr_order_sess: orderSessMinter(deps.db), ngr_cust_sess: custSessMinter(deps.db) }, // BD-68
   });
   app.decorate('reconcileAttempt', createReconciler({ db: deps.db, bridge: app.commandDeps, cashfree: app.adapters.cashfree, now: deps.now ?? Date.now }));
+  app.decorate('dispatchWa', createWaDispatcher({
+    db: deps.db, ports: app.commandDeps.ports, keys: app.commandDeps.exec.keys, whatsapp: app.adapters.whatsapp, events: staffEvents, now: deps.now ?? Date.now, log: app.log,
+  }));
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   if (deps.businessRoutes !== false) {
     registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });
@@ -175,6 +185,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerStreamRoute(app.bvrRoutes, sseHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, events: staffEvents, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });
+    registerWaWebhookRoutes(app.bvrRoutes, {
+      db: deps.db, ports: () => app.commandDeps.ports, appSecret: deps.config.META_WA_APP_SECRET, verifyToken: deps.config.META_WEBHOOK_VERIFY_TOKEN,
+      events: staffEvents, now: deps.now ?? Date.now, log: app.log,
+    });
+    if (deps.config.NODE_ENV !== 'production' && app.adapters.whatsapp instanceof MockWhatsApp) registerDevRoutes(app.bvrRoutes, app.adapters.whatsapp);
   }
   return app;
 }

@@ -493,3 +493,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Found in this pass | **FIXED** | A live read that began before a replay could finish after it and send the same events twice. Logout did not signal the revoke. A first screen got events from before it connected as live ones while any other write transaction was open. |
 | Mutants | **PASS** | Mutation check: every seeded fault that changes behaviour is caught (survivors of the first run got stronger tests and were re-run); one is equivalent (revoke with the new session's own version). |
 | Unbuilt | **OPEN** | Place in the 12 s SIGTERM drain (2.16); load test with 20 screens on staging (AT-13). |
+
+### 2026-12-12 — Slice 2.13a WhatsApp sending, Meta webhook #81/#82, dev routes (BD-80) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S6 webhook signature | **PASS** | HMAC-SHA256 over the exact bytes, constant time, before the JSON is parsed. Missing, unprefixed, altered, other-secret and empty signatures → 401 and nothing written (`wa-dispatch.pg16`). The GET token is compared as digests; the challenge must be plain letters and digits, so it cannot carry HTML. |
+| S6 replay / race | **PASS** | A repeated call changes nothing. Three workers on one message send once. Two billing failures at the same moment block once. A status that arrives before our own bookkeeping is applied. |
+| S7 secrets | **PASS** | The stored row holds ciphertext until the message is accepted or final, then `[REDACTED]`; the status link is never stored. No PIN, token or phone in any captured log line; Meta's error text is not logged. |
+| S2 PII | **PASS** | `STAFF_ALERT` has the order id and code only; the strict schema refuses extra fields. |
+| S1 dev routes | **PASS** | Registered only outside production and only with the mock adapter; 404 on a production build of the app. |
+| S4 SQL / input | **PASS** | Parameterised only; malformed statuses are skipped, not trusted; ids over 256 characters are ignored. |
+| S8 limits | **PASS** | 1 MiB on this route only; the early-status wait is at most 1.2 s per call. |
+| Found in this pass | **FIXED** | The mock reused message ids after a restart, and the UNIQUE column refused the next message. |
+| Mutants | **PASS** | 26 mutants: 21 killed at once, 4 after stronger scenarios (a stalled worker's late answer, two billing failures with the flag row present, `read` without `delivered`, a message the adapter refuses to build). The 26th, without the `webhook_events` row, is equivalent: the C1 state table already refuses a repeat. |
+| Unbuilt | **OPEN** | Re-queue of a `PENDING` row whose job was lost (2.13b); workers start with the server in 2.16; a real Meta test number before launch. |

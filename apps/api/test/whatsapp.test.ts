@@ -19,15 +19,16 @@ describe('Meta adapter request shape', () => {
       'order_delivered_feedback', 'delivery_boy_assigned', 'counter_offline_alert', 'returning_cod_otp']);
   });
 
-  it('a utility template: bearer token, positional body parameters, language en, digits-only recipient', async () => {
+  it('a utility template: bearer token, positional body parameters, the URL button suffix, language en, digits-only recipient', async () => {
     let seen: { headers: Record<string, string>; body: string } | undefined;
     agent.get(GRAPH).intercept({ path: PATH, method: 'POST' }).reply((o) => { seen = { headers: o.headers as Record<string, string>, body: String(o.body) }; return { statusCode: 200, data: okBody }; });
-    const r = await wa().send({ to: '+919876543210', template: 'order_placed_cod', params: ['NLG-261210-042', '₹423.15'] });
+    const r = await wa().send({ to: '+919876543210', template: 'order_placed_cod', params: ['NLG-261210-042', '₹423.15'], urlSuffix: '019b-id?t=sample' });
     expect(r).toEqual({ kind: 'ok', value: { messageId: 'wamid.ABC' } });
     expect(seen!.headers.authorization).toBe('Bearer tok');
     expect(JSON.parse(seen!.body)).toEqual({
       messaging_product: 'whatsapp', recipient_type: 'individual', to: '919876543210', type: 'template',
-      template: { name: 'order_placed_cod', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'NLG-261210-042' }, { type: 'text', text: '₹423.15' }] }] },
+      template: { name: 'order_placed_cod', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'NLG-261210-042' }, { type: 'text', text: '₹423.15' }] },
+        { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '019b-id?t=sample' }] }] },
     });
   });
 
@@ -46,6 +47,7 @@ describe('Meta adapter request shape', () => {
     await expect(wa().send({ to: '+919876543210', template: 'promo_blast' as never, params: [] })).rejects.toThrow();
     await expect(wa().send({ to: '+919876543210', template: 'order_placed_cod', params: [''] })).rejects.toThrow();
     await expect(wa().send({ to: '+919876543210', template: 'returning_cod_otp', params: ['1234567890123456'] })).rejects.toThrow();
+    await expect(wa().send({ to: '+919876543210', template: 'returning_cod_otp', params: ['619204'], urlSuffix: 'x' })).rejects.toThrow();
     agent.assertNoPendingInterceptors();
   });
 

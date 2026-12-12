@@ -30,6 +30,11 @@ export const WORKER_OPTIONS: Record<QueueName, Required<Pick<WorkOptions, 'local
  */
 const QUEUE_POLICY = 'stately';
 
+/** The slice of PgBoss a worker uses (pg-boss 12 `work(name, options, handler)`, the handler gets a job batch). */
+export interface BossWorker {
+  work(name: string, options: object, handler: (jobs: Array<{ data: unknown }>) => Promise<unknown>): Promise<string>;
+}
+
 export function createBoss(connectionString: string, onError: (err: Error) => void): PgBoss {
   const boss = new PgBoss({
     ...poolConfig('boss', connectionString),

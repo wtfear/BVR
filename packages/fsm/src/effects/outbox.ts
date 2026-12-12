@@ -39,6 +39,8 @@ interface OrderRef { orderId: string; displayCode: string; to: string }
 export type WaInput =
   | ({ message: 'WA1A' | 'WA1B'; totalPaise: number } & OrderRef)
   | ({ message: 'WA2_REFUND'; reason: Wa2Reason; refundPaise: number } & OrderRef)
+  /** BD-58: a late capture that never became an order. `reference` is Cashfree's payment id. */
+  | { message: 'WA2_REFUND'; reason: Wa2Reason; refundPaise: number; paymentAttemptId: string; reference: string; to: string }
   | ({ message: 'WA2_NEUTRAL'; reason: Wa2Reason } & OrderRef)
   | ({ message: 'WA3'; assignmentId: string; riderName: string; riderPhone: string; pin: string; resendCount: number } & OrderRef)
   | ({ message: 'WA4' } & OrderRef)
@@ -61,6 +63,12 @@ function check(i: WaInput): void {
     if (!UUID_RE.test(i.otpId)) bad('otp id');
     return;
   }
+  if ('reference' in i) {
+    if (!UUID_RE.test(i.paymentAttemptId)) bad('payment attempt id');
+    if (!/^[\w-]{1,64}$/.test(i.reference)) bad('payment reference');
+    if (!Number.isSafeInteger(i.refundPaise) || i.refundPaise <= 0) bad('refund amount');
+    return;
+  }
   if (!UUID_RE.test(i.orderId)) bad('order id');
   if (!DISPLAY_CODE.test(i.displayCode)) bad('display code');
   if (i.message === 'WA3') {
@@ -80,8 +88,8 @@ export function buildWa(keys: SecretKeys, i: WaInput): { dedupKey: string; vars:
   switch (i.message) {
     case 'WA1A': return { dedupKey: `WA1:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [rupees(i.totalPaise), i.displayCode], button: 'STATUS_LINK' } };
     case 'WA1B': return { dedupKey: `WA1:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode, rupees(i.totalPaise)], button: 'STATUS_LINK' } };
-    case 'WA2_REFUND': return { dedupKey: `WA2:${i.orderId}`, orderId: i.orderId, assignmentId: null,
-      vars: { body: [i.displayCode, WA2_REASON_TEXT[i.reason], `Full refund of ₹${rupees(i.refundPaise)} has been initiated to your original payment method.`] } };
+    case 'WA2_REFUND': return { dedupKey: `WA2:${'reference' in i ? i.paymentAttemptId : i.orderId}`, orderId: 'reference' in i ? null : i.orderId, assignmentId: null,
+      vars: { body: ['reference' in i ? i.reference : i.displayCode, WA2_REASON_TEXT[i.reason], `Full refund of ₹${rupees(i.refundPaise)} has been initiated to your original payment method.`] } };
     case 'WA2_NEUTRAL': return { dedupKey: `WA2:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode, WA2_REASON_TEXT[i.reason], WA2_NEUTRAL_TEXT] } };
     case 'WA3': return { dedupKey: `assign:${i.assignmentId}:wa3:r${i.resendCount}`, orderId: i.orderId, assignmentId: i.assignmentId,
       vars: { body: [i.displayCode, clean(i.riderName, 30), nationalNumber(i.riderPhone), s(i.pin)] } };
@@ -94,7 +102,7 @@ export function buildWa(keys: SecretKeys, i: WaInput): { dedupKey: string; vars:
 
 /** Queues one WhatsApp message in the caller's transaction. Returns the row id and whether it was new. */
 export async function enqueueWa(tx: TxCtx, keys: SecretKeys, i: WaInput): Promise<{ id: string; inserted: boolean }> {
-  requireParentLock(tx, 'enqueueWa', i.message === 'COD_OTP' ? 'checkout_sessions' : 'orders');
+  requireParentLock(tx, 'enqueueWa', i.message === 'COD_OTP' ? 'checkout_sessions' : 'reference' in i ? 'payment_attempts' : 'orders');
   const b = buildWa(keys, i);
   const id = uuidv7();
   const r = await sql<{ id: string }>`

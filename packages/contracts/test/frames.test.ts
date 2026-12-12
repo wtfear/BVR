@@ -12,9 +12,13 @@ const sseStart = api.findIndex((l) => l.startsWith('## 6. Typed SSE & WSS Event 
 const sseRows = api.slice(sseStart).filter((l) => /^\| `[A-Z_]+` \|/.test(l)).map(cells);
 
 describe('SSE events (API §6)', () => {
-  it('the 11 documented event types, then the approved addition (BD-08.8)', () => {
+  it('the 11 documented event types, then the approved additions (BD-08.8, BD-08.9)', () => {
     expect(sseRows).toHaveLength(11);
-    expect([...SSE_EVENT_TYPES]).toEqual([...sseRows.map((c) => unTick(c[0] ?? '')), 'PAYMENT_ALERT']);
+    expect([...SSE_EVENT_TYPES]).toEqual([...sseRows.map((c) => unTick(c[0] ?? '')), 'PAYMENT_ALERT', 'STAFF_ALERT']);
+    expect([...SSE_CHANNELS.STAFF_ALERT]).toEqual(['counter', 'admin']);
+    const staff = { kind: 'REFUND_FAILED', order_id: null, display_code: null, refund_id: '019b0000-0000-7000-8000-000000000001', since: '2026-12-11T07:30:00.000Z' };
+    expect(SSE_PAYLOAD_SCHEMAS.STAFF_ALERT.parse(staff)).toEqual(staff);
+    expect(SSE_PAYLOAD_SCHEMAS.STAFF_ALERT.safeParse({ ...staff, customer_name: 'x' }).success).toBe(false);
     expect([...SSE_CHANNELS.PAYMENT_ALERT]).toEqual(['counter', 'admin']); // money: never the kitchen or a rider
     const alert = { reason: 'AMOUNT_MISMATCH', gateway_order_id: 'bvr_x', expected_paise: 43000, received_paise: 42999, detected_at: '2026-12-11T07:30:00.000Z' };
     expect(SSE_PAYLOAD_SCHEMAS.PAYMENT_ALERT.parse(alert)).toEqual(alert);
