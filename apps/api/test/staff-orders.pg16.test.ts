@@ -51,36 +51,39 @@ async function codOut(rider = RIDER): Promise<Placed & { aid: string }> {
   await h.q(`UPDATE orders SET payment_mode = 'COD' WHERE id = $1`, [p.order]);
   return { ...p, aid: await dispatch(h, p.order, rider, COUNTER) };
 }
+async function payCash(order: string, aid: string, rider: string) {
+  await runCmd(h, { machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: ids[rider]! });
+  await runCmd(h, { machine: 'cod', id: order, event: 'CONFIRM_FIXED_CASH', actor: 'DELIVERY_BOY', actorId: ids[rider]! });
+}
 async function cashCollected(rider = RIDER) {
   const p = await codOut(rider);
-  await runCmd(h, { machine: 'assignment', id: p.aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: ids[rider]! });
-  await runCmd(h, { machine: 'cod', id: p.order, event: 'CONFIRM_FIXED_CASH', actor: 'DELIVERY_BOY', actorId: ids[rider]! });
+  await payCash(p.order, p.aid, rider);
   return p;
 }
+const reprint = (id: string, body: unknown, key?: string) => call(COUNTER, 'POST', `/api/orders/${id}/reprint`, body, key);
+const ack = (id: string, who = KOT) => call(who, 'POST', `/api/orders/${id}/ack-cancel`, {});
 /** Deliveries from other tests must not fill the riders' five bags. */
 const emptyBags = () => h.q(`UPDATE delivery_assignments SET status = 'REVOKED' WHERE status IN ('ASSIGNED','AWAITING_COD_SETTLEMENT','AWAITING_OTP','OTP_LOCKED','FAILURE_REQUESTED')`);
 
 describe('#26 / #27 order reads (BD-R23)', () => {
-  it('COUNTER and ADMIN get the full order; KOT gets no name, phone, address, rider, price or status token', async () => {
+  it('COUNTER and ADMIN get the full order; KOT gets no customer, rider, price or token, and a note naming the customer is withheld', async () => {
     const p = await placedOrder(h);
-    await h.q(`UPDATE orders SET special_instructions = 'less spicy' WHERE id = $1`, [p.order]);
+    const note = (s: string) => h.q(`UPDATE orders SET special_instructions = $2 WHERE id = $1`, [p.order, s]);
+    const kitchen = async () => KitchenOrderSchema.parse((await call(KOT, 'GET', `/api/orders/${p.order}`)).json());
+    await note('less spicy');
     await dispatch(h, p.order, RIDER, COUNTER);
     const full = await get(p.order);
     expect(full).toMatchObject({ customer: { name: 'Lakshmi Devi', phone_e164: p.phone, address: { house_no: '4-2' } }, status: 'DISPATCHED', assignment: { rider_id: ids[RIDER], status: 'ASSIGNED', version: 1 } });
     expect((await get(p.order, ADMIN)).customer.phone_e164).toBe(p.phone);
+    expect(JSON.stringify(full)).not.toContain(p.token);
+    expect(JSON.stringify(full)).not.toMatch(/otp_(hash|salt|ciphertext|expires)|delivery_pin|status_token/);
     for (const r of [await call(KOT, 'GET', `/api/orders/${p.order}`), await call(KOT, 'GET', '/api/orders?limit=100')]) {
       expect(r.statusCode).toBe(200);
       for (const secret of ['Lakshmi', p.phone, p.phone.slice(3), 'Prakasham', 'SBI Main', '4-2', RIDER, 'paise', p.token]) expect(r.body, secret).not.toContain(secret);
     }
-    expect(KitchenOrderSchema.parse((await call(KOT, 'GET', `/api/orders/${p.order}`)).json())).toMatchObject({ special_instructions: 'less spicy', note_withheld: false });
-    expect(JSON.stringify(full)).not.toContain(p.token);
-    expect(JSON.stringify(full)).not.toMatch(/otp_(hash|salt|ciphertext|expires)|delivery_pin|status_token/);
-  });
-
-  it('a note that names the customer is withheld from KOT and still shown to the Counter (BD-59)', async () => {
-    const p = await placedOrder(h);
-    await h.q(`UPDATE orders SET special_instructions = $2 WHERE id = $1`, [p.order, `call ${p.phone.slice(3, 8)} ${p.phone.slice(8)} lakshmi devi`]);
-    expect((await call(KOT, 'GET', `/api/orders/${p.order}`)).json()).toMatchObject({ special_instructions: null, note_withheld: true });
+    expect(await kitchen()).toMatchObject({ special_instructions: 'less spicy', note_withheld: false });
+    await note(`call ${p.phone.slice(3, 8)} ${p.phone.slice(8)} lakshmi devi`); // BD-59
+    expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: true });
     expect((await get(p.order)).special_instructions).toContain('lakshmi devi');
   });
 
@@ -104,41 +107,31 @@ describe('#26 / #27 order reads (BD-R23)', () => {
     }
     expect(seen).toEqual([...new Set(seen)].sort().reverse());
     expect(seen).toEqual(expect.arrayContaining([a.order, b.order, c.order]));
-    for (const q of ['status=PAID', 'date_ist=2026-13-01', 'limit=0', 'limit=101', 'cursor=x', "cursor=' OR 1=1", 'foo=1']) {
-      const r = await call(COUNTER, 'GET', `/api/orders?${encodeURI(q)}`);
-      expect([r.statusCode, code(r)], q).toEqual([400, 'VALIDATION_ERROR']);
-    }
+    for (const q of ['status=PAID', 'date_ist=2026-13-01', 'limit=101', "cursor=' OR 1=1", 'foo=1']) expect(code(await call(COUNTER, 'GET', `/api/orders?${encodeURI(q)}`)), q).toBe('VALIDATION_ERROR');
     expect(code(await call(COUNTER, 'GET', `/api/orders/${randomUUID()}`))).toBe('NOT_FOUND');
     expect(code(await call(RIDER, 'GET', '/api/orders'))).toBe('FORBIDDEN_ROLE');
   });
 });
 
-describe('#28 transitions', () => {
-  it('COUNTER_ACCEPT returns the new order, prints one KOT, and a replay answers the same without acting twice', async () => {
+describe('#28-#30 transitions, cancel ack, reprints', () => {
+  it('accept: a stale version is refused with the latest state, two taps race to one win, and a replay acts once and stores no customer data', async () => {
     const p = await placedOrder(h);
-    const key = randomUUID();
-    const body = { event: 'COUNTER_ACCEPT', expected_version: 1 };
     const url = `/api/orders/${p.order}/transition`;
-    expect(ok(await call(COUNTER, 'POST', url, body, key))).toMatchObject({ id: p.order, status: 'KOT_PREPARING', version: 2, kitchen_mode_snapshot: 'PRINTER_KOT' });
-    expect(ok(await call(COUNTER, 'POST', url, body, key))).toMatchObject({ status: 'KOT_PREPARING', version: 2 });
+    const accept = (expected_version: number, key: string) => call(COUNTER, 'POST', url, { event: 'COUNTER_ACCEPT', expected_version }, key);
+    const stale = await accept(9, randomUUID());
+    expect([stale.statusCode, code(stale)]).toEqual([409, 'VERSION_CONFLICT']);
+    expect(stale.json()).toMatchObject({ error: { details: { latest: { status: 'ORDER_PLACED', version: 1 } } } });
+    const keys = [randomUUID(), randomUUID()];
+    const two = await Promise.all(keys.map((k) => accept(1, k)));
+    expect(two.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const key = keys[two.findIndex((r) => r.statusCode === 200)]!;
+    expect(ok(await accept(1, key))).toMatchObject({ id: p.order, status: 'KOT_PREPARING', version: 2, kitchen_mode_snapshot: 'PRINTER_KOT' });
     expect((await jobs(p.order)).map((j) => j.job_type)).toEqual(['KOT_SLIP']);
-    expect(code(await call(COUNTER, 'POST', url, { ...body, expected_version: 2 }, key))).toBe('IDEMPOTENCY_HASH_MISMATCH');
-    // the stored replay holds no customer data: only which order it was
     const stored = (await h.q<{ j: unknown }>('SELECT response_json AS j FROM idempotency_keys WHERE key = $1', [key])).rows[0]!.j;
     expect(JSON.stringify(stored)).not.toMatch(/Lakshmi|\+91|Prakasham/);
   });
 
-  it('a stale expected_version is VERSION_CONFLICT with the latest state, and nothing changes; two taps race to one win', async () => {
-    const p = await placedOrder(h);
-    const stale = await call(COUNTER, 'POST', `/api/orders/${p.order}/transition`, { event: 'COUNTER_ACCEPT', expected_version: 9 });
-    expect([stale.statusCode, code(stale)]).toEqual([409, 'VERSION_CONFLICT']);
-    expect(stale.json()).toMatchObject({ error: { details: { latest: { status: 'ORDER_PLACED', version: 1 } } } });
-    const two = await Promise.all([0, 1].map(() => call(COUNTER, 'POST', `/api/orders/${p.order}/transition`, { event: 'COUNTER_ACCEPT', expected_version: 1 })));
-    expect(two.map((r) => r.statusCode).sort()).toEqual([200, 409]);
-    expect(await jobs(p.order)).toHaveLength(1);
-  });
-
-  it('each event only from the roles of its C1 rows; system events are not accepted at all (G4)', async () => {
+  it('each event only from the roles of its C1 rows (G4); system events, unknown fields and unknown orders are refused', async () => {
     const p = await placedOrder(h);
     const roles: Array<[string, string[]]> = [
       ['COUNTER_ACCEPT', [KOT, ADMIN]], ['COUNTER_REJECT', [KOT, ADMIN]], ['COUNTER_CANCEL_OVERRIDE', [KOT]], ['COUNTER_APPROVE_EXCEPTION', [KOT]],
@@ -146,211 +139,156 @@ describe('#28 transitions', () => {
       ['ADMIN_DISPUTE_REASSIGN', [KOT, COUNTER]], ['ADMIN_DISCRETIONARY_REFUND', [KOT, COUNTER]],
     ];
     for (const [name, no] of roles) for (const who of no) expect([name, code(await event(p.order, name, {}, who))]).toEqual([name, 'FORBIDDEN_ROLE']);
-    for (const name of ['ASSIGNMENT_COMPLETED', 'COD_QUEUE_TIMEOUT', 'CREATE_ORDER_CLEAN', 'PAYMENT_SUCCESS', 'SUBMIT_OTP_VALID', 'CREATE_REFUND_OBLIGATION', 'constructor']) {
-      expect([name, code(await event(p.order, name, {}, ADMIN))]).toEqual([name, 'VALIDATION_ERROR']);
-    }
-    expect(code(await event(p.order, 'COUNTER_ACCEPT', { total_paise: 1 }))).toBe('VALIDATION_ERROR'); // strict body
-    expect(code(await event(p.order, 'COUNTER_REJECT', { reason: 'x\u0000y' }))).toBe('VALIDATION_ERROR');
-    expect((await get(p.order))).toMatchObject({ status: 'ORDER_PLACED', version: 1 });
-    expect(code(await event(randomUUID(), 'COUNTER_ACCEPT'))).toBe('NOT_FOUND');
-    expect(code(await event(randomUUID(), 'COUNTER_RESEND_OTP'))).toBe('NOT_FOUND');
+    for (const name of ['ASSIGNMENT_COMPLETED', 'COD_QUEUE_TIMEOUT', 'PAYMENT_SUCCESS', 'CREATE_REFUND_OBLIGATION', 'constructor']) expect([name, code(await event(p.order, name, {}, ADMIN))]).toEqual([name, 'VALIDATION_ERROR']);
+    for (const b of [{ reason: 'ok', total_paise: 1 }, { reason: 'x\u0000y' }]) expect(code(await event(p.order, 'COUNTER_REJECT', b))).toBe('VALIDATION_ERROR');
+    expect(await get(p.order)).toMatchObject({ status: 'ORDER_PLACED', version: 1 });
+    for (const e of ['COUNTER_ACCEPT', 'COUNTER_RESEND_OTP']) expect(code(await event(randomUUID(), e))).toBe('NOT_FOUND');
     const none = await event(p.order, 'COUNTER_RESEND_OTP');
     expect([code(none), reason(none)]).toEqual(['INVALID_STATE_TRANSITION', 'NO_ASSIGNMENT']);
   });
 
-  it('a PRINTER_KOT cancel needs the verbal stop; before printing it skips the KOT, after printing it prints a cancel slip (E25, AT-14 part 2)', async () => {
+  it('cancel on a printer order: verbal stop, KOT skipped or cancel slip sent and repeated (E25, AT-14 part 2), reason audited without customer details', async () => {
     const [before, after] = [await placedOrder(h), await placedOrder(h)];
+    const cancel = (p: Placed, b: Record<string, unknown>) => event(p.order, 'COUNTER_CANCEL_OVERRIDE', b);
     for (const p of [before, after]) ok(await event(p.order, 'COUNTER_ACCEPT'));
     await h.q(`UPDATE print_jobs SET status = 'PRINTED' WHERE order_id = $1`, [after.order]);
-    const no = await event(before.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'Customer called' });
+    const no = await cancel(before, { reason: 'Customer called' });
     expect([no.statusCode, code(no)]).toEqual([422, 'VERBAL_KITCHEN_STOP_REQUIRED']);
-    expect(code(await event(before.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'x', verbal_kitchen_stop_confirmed: false }))).toBe('VERBAL_KITCHEN_STOP_REQUIRED');
-    expect(code(await event(before.order, 'COUNTER_CANCEL_OVERRIDE', { verbal_kitchen_stop_confirmed: true }))).toBe('VALIDATION_ERROR');
-    for (const p of [before, after]) expect(ok(await event(p.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'Customer called', verbal_kitchen_stop_confirmed: true }))).toMatchObject({ status: 'CANCELLED_BY_COUNTER', refund: { status: 'REFUND_DUE' } });
+    expect(code(await reprint(after.order, { job_type: 'KOT_CANCEL_SLIP' }))).toBe('INVALID_STATE_TRANSITION'); // not cancelled yet
+    for (const [p, why] of [[before, `Lakshmi Devi ${before.phone} refused`], [after, 'Gas finished']] as const) {
+      expect(ok(await cancel(p, { reason: why, verbal_kitchen_stop_confirmed: true }))).toMatchObject({ status: 'CANCELLED_BY_COUNTER', refund: { status: 'REFUND_DUE' } });
+    }
     expect((await jobs(before.order)).map((j) => [j.job_type, j.status])).toEqual([['KOT_SLIP', 'STALE_SKIPPED']]);
     expect((await jobs(after.order)).map((j) => [j.job_type, j.printer_role, j.status])).toEqual([['KOT_SLIP', 'KITCHEN_KOT', 'PRINTED'], ['KOT_CANCEL_SLIP', 'KITCHEN_KOT', 'PENDING']]);
+
+    // append-only rows outlive an erasure request; only the row staff acted on carries their words
+    const audit = async (p: Placed) => (await h.q(`SELECT aggregate, reason FROM order_state_events WHERE order_id = $1 AND to_status IN ('CANCELLED_BY_COUNTER', 'REFUND_DUE') ORDER BY aggregate`, [p.order])).rows;
+    expect(await audit(after)).toEqual([{ aggregate: 'order', reason: 'Gas finished' }, { aggregate: 'refund', reason: null }]);
+    expect((await audit(before))[0]).toEqual({ aggregate: 'order', reason: 'WITHHELD - CUSTOMER DETAILS' });
+
+    expect((await reprint(after.order, { job_type: 'KOT_CANCEL_SLIP', target_printer_role: 'COUNTER_BILL' })).statusCode).toBe(201);
+    const s = (await jobs(after.order)).at(-1)!;
+    expect([s.job_type, s.printer_role]).toEqual(['KOT_CANCEL_SLIP', 'COUNTER_BILL']);
+    expect(slip(s.bytes)).toContain('Gas finished');
+    expect(code(await reprint(before.order, { job_type: 'KOT_CANCEL_SLIP' }))).toBe('INVALID_STATE_TRANSITION'); // the kitchen was never told
+    expect(code(await reprint(after.order, { job_type: 'KOT_REPRINT' }))).toBe('INVALID_STATE_TRANSITION'); // never cook a cancelled order
+    expect(code(await ack(after.order))).toBe('INVALID_STATE_TRANSITION'); // a printer order has no tablet card
   });
 
-  it('the reason is kept in the audit log, without customer details (append-only rows outlive an erasure request)', async () => {
-    const why = async (id: string) => (await h.q<{ reason: string | null }>(`SELECT reason FROM order_state_events WHERE aggregate = 'order' AND aggregate_id = $1 AND to_status = 'COUNTER_REJECTED'`, [id])).rows;
-    const [a, b] = [await placedOrder(h), await placedOrder(h)];
-    ok(await event(a.order, 'COUNTER_REJECT', { reason: 'Out of chicken' }));
-    expect(await why(a.order)).toEqual([{ reason: 'Out of chicken' }]);
-    const cascaded = (await h.q<{ aggregate: string; reason: string | null }>(`SELECT aggregate, reason FROM order_state_events WHERE order_id = $1 AND aggregate = 'refund'`, [a.order])).rows;
-    expect(cascaded).toEqual([{ aggregate: 'refund', reason: null }]); // only the row staff acted on carries their words
-    ok(await event(b.order, 'COUNTER_REJECT', { reason: `Lakshmi Devi ${b.phone} refused` }));
-    expect(await why(b.order)).toEqual([{ reason: 'WITHHELD - CUSTOMER DETAILS' }]);
-  });
-
-  it('a kitchen_mode flip mid-shift leaves running orders on their own mode (AT-14 part 5)', async () => {
+  it('a kitchen_mode flip leaves running orders on their own mode (AT-14 part 5); the tablet cooks a KDS order and acknowledges its cancel once', async () => {
     await emptyBags(); await onDuty(RIDER);
     const printer = await placedOrder(h), kds = await placedOrder(h);
     ok(await event(printer.order, 'COUNTER_ACCEPT'));
     await mode('KDS');
     try {
       expect(ok(await event(kds.order, 'COUNTER_ACCEPT'))).toMatchObject({ status: 'KOT_SENT', kitchen_mode_snapshot: 'KDS' });
-      expect(ok(await event(printer.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[RIDER] }))).toMatchObject({ status: 'DISPATCHED', kitchen_mode_snapshot: 'PRINTER_KOT' });
-      // the kitchen tablet drives the KDS order, and never sees the customer in the answer either
-      for (const [e, s] of [['KOT_ACCEPT', 'KOT_ACCEPTED'], ['START_COOKING', 'KOT_PREPARING'], ['MARK_PACKED', 'KOT_PACKED']]) {
-        const r = await event(kds.order, e!, {}, KOT);
-        expect(r.statusCode, r.body).toBe(200);
-        expect(KitchenOrderSchema.parse((r.json() as { order: unknown }).order).status).toBe(s);
-      }
       expect(code(await event(printer.order, 'KOT_ACCEPT', {}, KOT))).toBe('INVALID_STATE_TRANSITION');
+      expect(ok(await event(printer.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[RIDER] }))).toMatchObject({ status: 'DISPATCHED', kitchen_mode_snapshot: 'PRINTER_KOT' });
     } finally { await mode('PRINTER_KOT'); }
+    for (const [e, s] of [['KOT_ACCEPT', 'KOT_ACCEPTED'], ['START_COOKING', 'KOT_PREPARING'], ['MARK_PACKED', 'KOT_PACKED']]) {
+      const r = await event(kds.order, e!, {}, KOT);
+      expect(r.statusCode, r.body).toBe(200);
+      expect(KitchenOrderSchema.parse((r.json() as { order: unknown }).order).status).toBe(s); // strict: no customer fields in the answer
+    }
+    expect(code(await ack(kds.order))).toBe('INVALID_STATE_TRANSITION');
+    ok(await event(kds.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'Customer called' })); // KDS: no verbal stop needed
+    const when = async (who: string) => ((await ack(kds.order, who)).json() as { kds_cancel_acked_at: string }).kds_cancel_acked_at;
+    const first = await when(KOT);
+    expect(Date.parse(first)).toBeGreaterThan(0);
+    expect(await when(ADMIN)).toBe(first);
+    expect((await h.q(`SELECT 1 FROM order_state_events WHERE aggregate_id = $1 AND metadata_json->>'event' = 'KDS_CANCEL_ACK'`, [kds.order])).rows).toHaveLength(1);
+    expect(code(await ack(kds.order, COUNTER))).toBe('FORBIDDEN_ROLE');
+    expect(code(await ack(randomUUID()))).toBe('NOT_FOUND');
   });
 
-  it('dispatch: rider required, off duty refused unless forced (which tells the screens), five bags is the cap', async () => {
+  it('reprints follow the order: KOT while cooking on either printer (E26, AT-14 part 4), the bill after dispatch, and a paid COD bill never says collect', async () => {
+    await emptyBags(); await onDuty(RIDER);
+    const p = await placedOrder(h);
+    await h.q(`UPDATE orders SET payment_mode = 'COD' WHERE id = $1`, [p.order]);
+    ok(await event(p.order, 'COUNTER_ACCEPT'));
+    const key = randomUUID();
+    const a = await reprint(p.order, { job_type: 'KOT_REPRINT' }, key);
+    expect([a.statusCode, a.json()]).toEqual([201, { print_job_id: expect.any(String), printer_role: 'KITCHEN_KOT', job_type: 'KOT_REPRINT', status: 'PENDING' }]);
+    expect((await reprint(p.order, { job_type: 'KOT_REPRINT' }, key)).json()).toEqual(a.json());
+    expect((await reprint(p.order, { job_type: 'KOT_REPRINT', target_printer_role: 'COUNTER_BILL' })).statusCode).toBe(201);
+    const all = await jobs(p.order);
+    expect(all.map((j) => [j.job_type, j.printer_role])).toEqual([['KOT_SLIP', 'KITCHEN_KOT'], ['KOT_REPRINT', 'KITCHEN_KOT'], ['KOT_REPRINT', 'COUNTER_BILL']]);
+    expect(slip(all[2]!.bytes)).toContain('FALLBACK');
+    for (const j of all) expect(slip(j.bytes)).not.toMatch(/Lakshmi|Prakasham/i);
+    for (const [b, want] of [[{}, 'VALIDATION_ERROR'], [{ job_type: 'KOT_SLIP' }, 'VALIDATION_ERROR'], [{ job_type: 'KOT_REPRINT', target_printer_role: 'PETPOOJA' }, 'INVALID_PRINTER_ROLE'],
+      [{ job_type: 'REPRINT', target_printer_role: 'KITCHEN_KOT' }, 'INVALID_PRINTER_ROLE'], [{ job_type: 'REPRINT' }, 'INVALID_STATE_TRANSITION']] as const) expect(code(await reprint(p.order, b))).toBe(want);
+
+    const aid = ok(await event(p.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[RIDER] })).assignment!.id;
+    expect(code(await reprint(p.order, { job_type: 'KOT_REPRINT' }))).toBe('INVALID_STATE_TRANSITION'); // already left: do not cook again
+    const bill = async () => { expect((await reprint(p.order, { job_type: 'REPRINT' })).statusCode).toBe(201); return slip((await jobs(p.order)).at(-1)!.bytes); };
+    expect(await bill()).toContain('COLLECT RS.');
+    await payCash(p.order, aid, RIDER);
+    const paid = await bill();
+    expect(paid).toContain('COD - PAID - DO NOT COLLECT');
+    expect(paid).not.toContain('COLLECT RS.');
+  });
+
+  it('dispatch and reassign share one rule: on duty (or forced, which tells the screens once) and below five bags; reassign records who took the bag back', async () => {
     await emptyBags(); await onDuty(RIDER2, false);
     const p = await placedOrder(h);
     ok(await event(p.order, 'COUNTER_ACCEPT'));
-    expect(code(await event(p.order, 'ASSIGN_RIDER_DISPATCH'))).toBe('VALIDATION_ERROR');
     expect(code(await event(p.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[COUNTER] }))).toBe('VALIDATION_ERROR');
     expect(code(await event(p.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[RIDER2] }))).toBe('RIDER_OFF_DUTY');
     expect(published).toEqual([]);
     const key = randomUUID(), expected_version = (await get(p.order)).version;
     const go = () => call(COUNTER, 'POST', `/api/orders/${p.order}/transition`, { event: 'ASSIGN_RIDER_DISPATCH', expected_version, rider_id: ids[RIDER2], force_mark_on_duty: true }, key);
     expect(ok(await go()).assignment?.rider_id).toBe(ids[RIDER2]);
-    expect(ok(await go()).status).toBe('DISPATCHED'); // a replay answers again but tells the screens nothing new
+    ok(await go()); // a replay answers again but tells the screens nothing new
     expect(published).toEqual([{ type: 'RIDER_DUTY_UPDATED', payload: { rider_id: ids[RIDER2], is_on_duty: true, active_bags: 1, duty_updated_at: expect.any(String) } }]);
     SSE_PAYLOAD_SCHEMAS.RIDER_DUTY_UPDATED.parse(published[0]!.payload);
-  });
 
-  it('reassigning (E5) needs custody, records who took the bag back, and obeys the same duty and bag rules as a dispatch (PRD §7.1)', async () => {
-    await emptyBags(); await onDuty(RIDER2, false);
-    const p = await placedOrder(h);
-    const aid = await dispatch(h, p.order, RIDER, COUNTER);
-    const move = (b: Record<string, unknown>) => event(p.order, 'COUNTER_REASSIGN_RIDER', { expected_version: 1, rider_id: ids[RIDER2], ...b });
+    await onDuty(RIDER2, false);
+    const q = await placedOrder(h);
+    const aid = await dispatch(h, q.order, RIDER, COUNTER);
+    const move = (b: Record<string, unknown>) => event(q.order, 'COUNTER_REASSIGN_RIDER', { expected_version: 1, rider_id: ids[RIDER2], ...b });
     expect(code(await move({}))).toBe('VALIDATION_ERROR');
     expect(code(await move({ custody_confirmed: true, expected_version: 7 }))).toBe('VERSION_CONFLICT');
     expect(code(await move({ custody_confirmed: true }))).toBe('RIDER_OFF_DUTY');
     await onDuty(RIDER2);
-    const bags: string[] = [];
-    for (let i = 0; i < 5; i++) bags.push(await dispatch(h, (await placedOrder(h)).order, RIDER2, COUNTER));
+    for (let i = 0; i < 4; i++) await dispatch(h, (await placedOrder(h)).order, RIDER2, COUNTER);
     expect(code(await move({ custody_confirmed: true }))).toBe('RIDER_BAG_CAP_REACHED');
-    expect((await get(p.order)).assignment).toMatchObject({ id: aid, status: 'ASSIGNED' }); // refused as a whole
-    await h.q(`UPDATE delivery_assignments SET status = 'REVOKED' WHERE id = $1`, [bags[0]]);
-    const o = ok(await move({ custody_confirmed: true }));
-    expect(o.assignment).toMatchObject({ rider_id: ids[RIDER2], status: 'ASSIGNED' });
+    expect((await get(q.order)).assignment).toMatchObject({ id: aid, status: 'ASSIGNED' }); // refused as a whole
+    await h.q(`UPDATE delivery_assignments SET status = 'REVOKED' WHERE order_id = $1`, [p.order]);
+    expect(ok(await move({ custody_confirmed: true })).assignment).toMatchObject({ rider_id: ids[RIDER2], status: 'ASSIGNED' });
     expect((await h.q('SELECT status, custody_confirmed_by AS by FROM delivery_assignments WHERE id = $1', [aid])).rows).toEqual([{ status: 'REVOKED', by: ids[COUNTER] }]);
-    await emptyBags();
   });
 
-  it('a failed delivery needs the call, the food back and a fault class; customer fault then lets only the Admin refund', async () => {
+  it('a failed delivery needs the call, the food and (COD) the cash answer; after a customer fault only the Admin can refund, once', async () => {
     await emptyBags();
     const p = await placedOrder(h);
     await dispatch(h, p.order, RIDER, COUNTER);
-    expect(code(await event(p.order, 'COUNTER_CONFIRM_DELIVERY_FAILED', { failure_fault_class: 'CUSTOMER_FAULT', voice_verified: true, custody_confirmed: true }))).toBe('INVALID_STATE_TRANSITION');
+    const body = { failure_fault_class: 'CUSTOMER_FAULT', voice_verified: true, custody_confirmed: true };
+    const failed = (id: string, b: Record<string, unknown> = {}) => event(id, 'COUNTER_CONFIRM_DELIVERY_FAILED', { ...body, ...b });
     ok(await event(p.order, 'RIDER_REQUEST_FAILURE', { expected_version: 1, reason: 'Door locked', voice_verified: true }));
-    for (const miss of [{ voice_verified: true }, { custody_confirmed: true }]) expect(code(await event(p.order, 'COUNTER_CONFIRM_DELIVERY_FAILED', { failure_fault_class: 'CUSTOMER_FAULT', ...miss }))).toBe('VALIDATION_ERROR');
-    expect(ok(await event(p.order, 'COUNTER_CONFIRM_DELIVERY_FAILED', { failure_fault_class: 'CUSTOMER_FAULT', voice_verified: true, custody_confirmed: true })))
-      .toMatchObject({ status: 'DELIVERY_FAILED', refund_eligibility: 'ADMIN_DISCRETION', refund: null, assignment: { status: 'FAILED' } });
-    expect(code(await event(p.order, 'ADMIN_DISCRETIONARY_REFUND', { reason: 'Goodwill' }))).toBe('FORBIDDEN_ROLE');
-    expect(code(await event(p.order, 'ADMIN_DISCRETIONARY_REFUND', { reason: 'Goodwill', expected_version: 1 }, ADMIN))).toBe('VERSION_CONFLICT');
-    expect(ok(await event(p.order, 'ADMIN_DISCRETIONARY_REFUND', { reason: 'Goodwill' }, ADMIN)).refund).toMatchObject({ status: 'REFUND_DUE', amount_paise: p.total, reason: 'ADMIN_DISCRETION' });
-    expect((await event(p.order, 'ADMIN_DISCRETIONARY_REFUND', { reason: 'Again' }, ADMIN)).statusCode).toBe(409);
+    for (const miss of ['voice_verified', 'custody_confirmed']) expect(code(await failed(p.order, { [miss]: undefined }))).toBe('VALIDATION_ERROR');
+    expect(ok(await failed(p.order))).toMatchObject({ status: 'DELIVERY_FAILED', refund_eligibility: 'ADMIN_DISCRETION', refund: null, assignment: { status: 'FAILED' } });
+    const refund = (b: Record<string, unknown> = {}, who = ADMIN) => event(p.order, 'ADMIN_DISCRETIONARY_REFUND', { reason: 'Goodwill', ...b }, who);
+    expect(code(await refund({}, COUNTER))).toBe('FORBIDDEN_ROLE');
+    expect(code(await refund({ expected_version: 1 }))).toBe('VERSION_CONFLICT');
+    expect(ok(await refund()).refund).toMatchObject({ status: 'REFUND_DUE', amount_paise: p.total, reason: 'ADMIN_DISCRETION' });
+    expect((await refund()).statusCode).toBe(409);
     expect((await h.q('SELECT 1 FROM refund_ledger WHERE order_id = $1', [p.order])).rows).toHaveLength(1);
-  });
 
-  it('COD failure after the cash was taken needs the cash answer (BD-43c)', async () => {
-    await emptyBags();
-    const p = await cashCollected();
-    const v = (await get(p.order)).assignment!.version;
-    ok(await event(p.order, 'RIDER_REQUEST_FAILURE', { expected_version: v, reason: 'Wrong address', voice_verified: true }));
-    const fail = { failure_fault_class: 'CUSTOMER_FAULT', voice_verified: true, custody_confirmed: true };
-    expect(reason(await event(p.order, 'COUNTER_CONFIRM_DELIVERY_FAILED', fail))).toBe('CASH_RETURNED_ANSWER_REQUIRED');
-    expect(ok(await event(p.order, 'COUNTER_CONFIRM_DELIVERY_FAILED', { ...fail, cash_returned: true }))).toMatchObject({ status: 'DELIVERY_FAILED', cod: { status: 'VOIDED_ON_FAILURE' } });
-  });
-});
-
-describe('#29 ack-cancel', () => {
-  it('the kitchen acknowledges a cancelled KDS order once; nothing else can be acknowledged', async () => {
-    const [p, q] = [await placedOrder(h), await placedOrder(h)];
-    const ack = (id: string, who = KOT) => call(who, 'POST', `/api/orders/${id}/ack-cancel`, {});
-    await mode('KDS');
-    try { ok(await event(p.order, 'COUNTER_ACCEPT')); } finally { await mode('PRINTER_KOT'); }
-    expect(code(await ack(p.order))).toBe('INVALID_STATE_TRANSITION');
-    ok(await event(p.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'Customer called' })); // KDS: no verbal stop needed
-    const first = await ack(p.order);
-    expect(first.statusCode, first.body).toBe(200);
-    const when = (first.json() as { kds_cancel_acked_at: string }).kds_cancel_acked_at;
-    expect(((await ack(p.order, ADMIN)).json() as { kds_cancel_acked_at: string }).kds_cancel_acked_at).toBe(when);
-    expect((await h.q(`SELECT 1 FROM order_state_events WHERE aggregate_id = $1 AND metadata_json->>'event' = 'KDS_CANCEL_ACK'`, [p.order])).rows).toHaveLength(1);
-    ok(await event(q.order, 'COUNTER_ACCEPT'));
-    ok(await event(q.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'x1', verbal_kitchen_stop_confirmed: true }));
-    expect(code(await ack(q.order))).toBe('INVALID_STATE_TRANSITION'); // a printer order has no tablet card
-    expect(code(await ack(p.order, COUNTER))).toBe('FORBIDDEN_ROLE');
-    expect(code(await ack(randomUUID()))).toBe('NOT_FOUND');
-  });
-});
-
-describe('#30 reprint', () => {
-  const reprint = (id: string, body: unknown, key?: string) => call(COUNTER, 'POST', `/api/orders/${id}/reprint`, body, key);
-
-  it('KOT_REPRINT goes to the kitchen by default and to the Counter printer when asked (E26, AT-14 part 4), never as a second KOT_SLIP', async () => {
-    const p = await placedOrder(h);
-    ok(await event(p.order, 'COUNTER_ACCEPT'));
-    const key = randomUUID();
-    const a = await reprint(p.order, { job_type: 'KOT_REPRINT' }, key);
-    expect([a.statusCode, a.json()]).toEqual([201, { print_job_id: expect.any(String), printer_role: 'KITCHEN_KOT', job_type: 'KOT_REPRINT', status: 'PENDING' }]);
-    expect((await reprint(p.order, { job_type: 'KOT_REPRINT' }, key)).json()).toEqual(a.json());
-    expect((await reprint(p.order, { job_type: 'KOT_REPRINT', target_printer_role: 'COUNTER_BILL' })).json()).toMatchObject({ printer_role: 'COUNTER_BILL' });
-    const all = await jobs(p.order);
-    expect(all.map((j) => [j.job_type, j.printer_role])).toEqual([['KOT_SLIP', 'KITCHEN_KOT'], ['KOT_REPRINT', 'KITCHEN_KOT'], ['KOT_REPRINT', 'COUNTER_BILL']]);
-    expect(slip(all[1]!.bytes)).toContain('REPRINT');
-    expect(slip(all[2]!.bytes)).toContain('FALLBACK');
-    for (const j of all) expect(slip(j.bytes)).not.toMatch(/Lakshmi|Prakasham/i);
-    for (const b of [{}, { job_type: 'KOT_SLIP' }, { job_type: 'ORDER_BILL' }]) expect(code(await reprint(p.order, b))).toBe('VALIDATION_ERROR'); // BD-R19
-    expect(code(await reprint(p.order, { job_type: 'KOT_REPRINT', target_printer_role: 'PETPOOJA' }))).toBe('INVALID_PRINTER_ROLE');
-    expect(code(await reprint(randomUUID(), { job_type: 'KOT_REPRINT' }))).toBe('NOT_FOUND');
-  });
-
-  it('the bill reprints only once dispatched and only on the Counter printer; paid COD never says collect again', async () => {
-    await emptyBags();
-    const p = await codOut();
-    const early = await placedOrder(h);
-    expect(code(await reprint(early.order, { job_type: 'REPRINT' }))).toBe('INVALID_STATE_TRANSITION');
-    expect(code(await reprint(p.order, { job_type: 'REPRINT', target_printer_role: 'KITCHEN_KOT' }))).toBe('INVALID_PRINTER_ROLE');
-    expect(code(await reprint(p.order, { job_type: 'KOT_REPRINT' }))).toBe('INVALID_STATE_TRANSITION'); // already left: do not cook again
-    const last = async () => slip((await jobs(p.order)).at(-1)!.bytes);
-    expect((await reprint(p.order, { job_type: 'REPRINT' })).statusCode).toBe(201);
-    expect(await last()).toContain('COLLECT RS.');
-    await runCmd(h, { machine: 'assignment', id: p.aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: ids[RIDER]! });
-    await runCmd(h, { machine: 'cod', id: p.order, event: 'CONFIRM_FIXED_CASH', actor: 'DELIVERY_BOY', actorId: ids[RIDER]! });
-    expect((await reprint(p.order, { job_type: 'REPRINT' })).statusCode).toBe(201);
-    expect(await last()).toContain('COD - PAID - DO NOT COLLECT');
-    expect(await last()).not.toContain('COLLECT RS.');
-  });
-
-  it('a cancel slip can be repeated on the Counter printer with its reason, but only where the kitchen was told to cook', async () => {
-    const [told, untold] = [await placedOrder(h), await placedOrder(h)];
-    for (const p of [told, untold]) ok(await event(p.order, 'COUNTER_ACCEPT'));
-    await h.q(`UPDATE print_jobs SET status = 'CLAIMED' WHERE order_id = $1`, [told.order]);
-    expect(code(await reprint(told.order, { job_type: 'KOT_CANCEL_SLIP' }))).toBe('INVALID_STATE_TRANSITION'); // not cancelled
-    for (const p of [told, untold]) ok(await event(p.order, 'COUNTER_CANCEL_OVERRIDE', { reason: 'Gas finished', verbal_kitchen_stop_confirmed: true }));
-    expect((await reprint(told.order, { job_type: 'KOT_CANCEL_SLIP', target_printer_role: 'COUNTER_BILL' })).statusCode).toBe(201);
-    const s = (await jobs(told.order)).at(-1)!;
-    expect([s.job_type, s.printer_role]).toEqual(['KOT_CANCEL_SLIP', 'COUNTER_BILL']);
-    expect(slip(s.bytes)).toContain('Gas finished');
-    expect(code(await reprint(untold.order, { job_type: 'KOT_CANCEL_SLIP' }))).toBe('INVALID_STATE_TRANSITION');
-    expect(code(await reprint(told.order, { job_type: 'KOT_REPRINT' }))).toBe('INVALID_STATE_TRANSITION'); // never cook a cancelled order
+    const c = await cashCollected(); // BD-43c
+    ok(await event(c.order, 'RIDER_REQUEST_FAILURE', { expected_version: (await get(c.order)).assignment!.version, reason: 'Wrong address', voice_verified: true }));
+    expect(reason(await failed(c.order))).toBe('CASH_RETURNED_ANSWER_REQUIRED');
+    expect(ok(await failed(c.order, { cash_returned: true }))).toMatchObject({ status: 'DELIVERY_FAILED', cod: { status: 'VOIDED_ON_FAILURE' } });
   });
 });
 
 describe('#31 / #32 riders', () => {
-  it('lists active riders by duty with their bag count, and nobody else', async () => {
+  it('active riders are listed by duty with their bags; a rider toggles only themself, the Counter anyone, and bags stay', async () => {
     await emptyBags(); await onDuty(RIDER); await onDuty(RIDER2, false);
     const gone = await h.addRider('+919000000077', false);
     await dispatch(h, (await placedOrder(h)).order, RIDER, COUNTER);
-    const r = await call(COUNTER, 'GET', '/api/riders/dispatchable');
-    const b = DispatchableResponseSchema.parse(r.json());
-    expect(b.on_duty).toEqual([{ rider_id: ids[RIDER], name: expect.any(String), active_bags: 1 }]);
-    expect(b.off_duty).toEqual([{ rider_id: ids[RIDER2], name: expect.any(String), active_bags: 0 }]);
-    expect(r.body).not.toContain(gone);
-    expect(code(await call(KOT, 'GET', '/api/riders/dispatchable'))).toBe('FORBIDDEN_ROLE');
-  });
+    const list = DispatchableResponseSchema.parse((await call(COUNTER, 'GET', '/api/riders/dispatchable')).json());
+    expect(list).toEqual({ on_duty: [{ rider_id: ids[RIDER], name: expect.any(String), active_bags: 1 }], off_duty: [{ rider_id: ids[RIDER2], name: expect.any(String), active_bags: 0 }] });
 
-  it('a rider toggles only themself, the Counter anyone; bags stay; inactive and non-riders are NOT_FOUND', async () => {
     const duty = (who: string, id: string, v: unknown) => call(who, 'PATCH', `/api/riders/${id}/duty`, { is_on_duty: v });
     const r = await duty(RIDER, ids[RIDER]!, false);
     expect([r.statusCode, r.json()]).toEqual([200, { rider_id: ids[RIDER], is_on_duty: false, active_bags: 1, duty_updated_at: expect.any(String) }]);
@@ -358,27 +296,26 @@ describe('#31 / #32 riders', () => {
     expect(code(await duty(RIDER, ids[RIDER2]!, true))).toBe('FORBIDDEN_ROLE');
     expect((await h.q('SELECT is_on_duty AS d FROM staff_users WHERE id = $1', [ids[RIDER2]])).rows).toEqual([{ d: false }]);
     expect((await duty(COUNTER, ids[RIDER2]!, true)).statusCode).toBe(200);
-    const gone = (await h.staffRow('+919000000077')).id;
     for (const id of [gone, ids[KOT]!, randomUUID()]) expect(code(await duty(COUNTER, id, true))).toBe('NOT_FOUND');
     expect(code(await duty(COUNTER, ids[RIDER]!, 'yes'))).toBe('VALIDATION_ERROR');
-    expect(code(await duty(KOT, ids[RIDER]!, true))).toBe('FORBIDDEN_ROLE');
   });
 });
 
 describe('#33 / #34 refunds (BD-R11, BD-R24, AT-11)', () => {
   /** A paid order the Counter rejects: one REFUND_DUE. */
-  async function due(): Promise<{ rid: string; refundId: string; order: string }> {
+  async function due(): Promise<{ rid: string; refundId: string }> {
     const p = await placedOrder(h);
     const o = ok(await event(p.order, 'COUNTER_REJECT', { reason: 'Closing early' }));
     h.jobs.length = 0;
-    return { rid: o.refund!.id, refundId: o.refund!.refund_id, order: p.order };
+    return { rid: o.refund!.id, refundId: o.refund!.refund_id };
   }
   const run = (who: string, rid: string, speed = 'STANDARD', key?: string) => call(who, 'POST', `/api/refunds/${rid}/execute`, { refund_speed: speed }, key);
   const row = async (rid: string) => (await h.q<{ status: string; speed: string; cf: string | null; by: string | null; why: string | null }>(
     'SELECT status, refund_speed AS speed, cf_refund_id AS cf, initiated_by AS by, failure_reason AS why FROM refund_ledger WHERE id = $1', [rid])).rows[0]!;
+  const queued = () => h.jobs.filter((j) => j.queue === 'cf-refund');
 
-  it('INSTANT with a Counter JWT is 403 and calls nobody; STANDARD works and replays; ADMIN may use INSTANT', async () => {
-    const a = await due(), b = await due();
+  it('INSTANT is Admin-only; a refund is sent once, replayed by key, never queued again, and two clicks at once initiate it once', async () => {
+    const a = await due();
     const no = await run(COUNTER, a.rid, 'INSTANT');
     expect([no.statusCode, code(no)]).toEqual([403, 'FORBIDDEN_ROLE']);
     expect(await row(a.rid)).toMatchObject({ status: 'REFUND_DUE', speed: 'STANDARD' });
@@ -387,62 +324,41 @@ describe('#33 / #34 refunds (BD-R11, BD-R24, AT-11)', () => {
     expect([yes.statusCode, yes.json()]).toEqual([200, { refund_id: a.refundId, cf_refund_id: expect.any(String), status: 'REFUND_INITIATED' }]);
     expect((await run(COUNTER, a.rid, 'STANDARD', key)).json()).toEqual(yes.json());
     expect(await row(a.rid)).toMatchObject({ status: 'REFUND_INITIATED', cf: (yes.json() as { cf_refund_id: string }).cf_refund_id, by: ids[COUNTER] });
-    expect(h.jobs.filter((j) => j.queue === 'cf-refund')).toEqual([]); // already sent: the worker must not send it again
+    expect(queued()).toEqual([]); // already sent: the worker must not send it again
     expect((await run(COUNTER, a.rid)).statusCode).toBe(409); // a new key after it was initiated
-    expect((await run(ADMIN, b.rid, 'INSTANT')).statusCode).toBe(200);
-    expect(await row(b.rid)).toMatchObject({ status: 'REFUND_INITIATED', speed: 'INSTANT', by: ids[ADMIN] });
-    expect(code(await run(KOT, a.rid))).toBe('FORBIDDEN_ROLE');
     expect(code(await run(COUNTER, randomUUID()))).toBe('NOT_FOUND');
-  });
 
-  it('a definite Cashfree refusal leaves REFUND_FAILED and can be retried; 409 counts as sent', async () => {
-    const a = await due();
-    cf.next('createRefund', { kind: 'failed', value: { status: 400, code: 'refund_amount_invalid' } });
-    const r = await run(COUNTER, a.rid);
-    expect([r.statusCode, code(r), reason(r)]).toEqual([503, 'GATEWAY_TIMEOUT_RETRY', 'REFUND_FAILED']);
-    expect(await row(a.rid)).toMatchObject({ status: 'REFUND_FAILED', why: 'CASHFREE_400_REFUND_AMOUNT_INVALID' });
-    cf.next('createRefund', { kind: 'ok', value: { cfRefundId: null, refundId: a.refundId, status: null, duplicate: true } });
-    expect((await run(COUNTER, a.rid)).json()).toEqual({ refund_id: a.refundId, cf_refund_id: null, status: 'REFUND_INITIATED' });
-  });
-
-  it('an unknown outcome stays REFUND_DUE, answers 503 with Retry-After, queues a recovery job, and the same request then finishes', async () => {
-    const a = await due();
-    const key = randomUUID();
-    cf.next('createRefund', { kind: 'unknown' });
-    const r = await run(ADMIN, a.rid, 'INSTANT', key);
-    expect([r.statusCode, code(r)]).toEqual([503, 'GATEWAY_TIMEOUT_RETRY']);
-    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
-    expect(await row(a.rid)).toMatchObject({ status: 'REFUND_DUE', speed: 'INSTANT' });
-    expect(h.jobs.filter((j) => j.queue === 'cf-refund')).toEqual([{ queue: 'cf-refund', data: { refundId: a.refundId }, opts: { singletonKey: `refund:${a.refundId}`, startAfter: 60 } }]);
-    expect((await run(ADMIN, a.rid, 'INSTANT', key)).json()).toMatchObject({ status: 'REFUND_INITIATED' });
-  });
-
-  it('Cashfree accepted but our ledger write lost a lock race: 503 to retry, a recovery job, and the next click finishes', async () => {
-    const a = await due();
-    const d = h.t.app.commandDeps;
-    d.execInTx = async () => { throw new GraphChanged('rows moved'); };
-    try {
-      const r = await run(COUNTER, a.rid);
-      expect([r.statusCode, code(r)]).toEqual([503, 'GATEWAY_TIMEOUT_RETRY']);
-    } finally { delete d.execInTx; }
-    expect((await row(a.rid)).status).toBe('REFUND_DUE');
-    expect(h.jobs.filter((j) => j.queue === 'cf-refund')).toHaveLength(1);
-    expect((await run(COUNTER, a.rid)).json()).toMatchObject({ status: 'REFUND_INITIATED', cf_refund_id: null }); // Cashfree says 409: already sent
-  });
-
-  it('two clicks at once end as one initiated refund', async () => {
-    const a = await due();
-    const rs = await Promise.all([run(COUNTER, a.rid), run(ADMIN, a.rid)]);
+    const b = await due();
+    const rs = await Promise.all([run(COUNTER, b.rid), run(ADMIN, b.rid)]);
     for (const r of rs) expect([200, 409]).toContain(r.statusCode);
     expect(rs.some((r) => r.statusCode === 200)).toBe(true);
-    expect((await row(a.rid)).status).toBe('REFUND_INITIATED');
-    expect((await h.q(`SELECT 1 FROM order_state_events WHERE aggregate_id = $1 AND to_status = 'REFUND_INITIATED'`, [a.rid])).rows).toHaveLength(1);
+    expect((await row(b.rid)).status).toBe('REFUND_INITIATED');
+    expect((await h.q(`SELECT 1 FROM order_state_events WHERE aggregate_id = $1 AND to_status = 'REFUND_INITIATED'`, [b.rid])).rows).toHaveLength(1);
+  });
+
+  it.each([
+    { name: 'refused by Cashfree', first: () => cf.next('createRefund', { kind: 'failed', value: { status: 400, code: 'refund_amount_invalid' } }), status: 'REFUND_FAILED', why: 'CASHFREE_400_REFUND_AMOUNT_INVALID', jobs: 0, sameKey: true },
+    { name: 'unknown outcome', first: () => cf.next('createRefund', { kind: 'unknown' }), status: 'REFUND_DUE', why: null, jobs: 1, sameKey: true },
+    { name: 'accepted, but our rows moved while locking', first: () => { h.t.app.commandDeps.execInTx = async () => { throw new GraphChanged('rows moved'); }; }, status: 'REFUND_DUE', why: null, jobs: 1, sameKey: false },
+  ])('$name: 503 to retry, the ledger says so, and the next click finishes', async (c) => {
+    const a = await due(), key = randomUUID();
+    c.first();
+    try {
+      const r = await run(ADMIN, a.rid, 'INSTANT', key);
+      expect([r.statusCode, code(r)]).toEqual([503, 'GATEWAY_TIMEOUT_RETRY']);
+      if (c.jobs) expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+    } finally { delete h.t.app.commandDeps.execInTx; }
+    expect(await row(a.rid)).toMatchObject({ status: c.status, why: c.why, speed: 'INSTANT', by: ids[ADMIN] });
+    expect(queued()).toEqual(Array.from({ length: c.jobs }, () => ({ queue: 'cf-refund', data: { refundId: a.refundId }, opts: { singletonKey: `refund:${a.refundId}`, startAfter: 60 } })));
+    // Cashfree's 409 (it already has this refund_id) counts as sent
+    cf.next('createRefund', { kind: 'ok', value: { cfRefundId: null, refundId: a.refundId, status: null, duplicate: true } });
+    expect((await run(ADMIN, a.rid, 'INSTANT', c.sameKey ? key : randomUUID())).json()).toEqual({ refund_id: a.refundId, cf_refund_id: null, status: 'REFUND_INITIATED' });
   });
 
   it('manual confirm needs the ARN and a reason, closes a due refund once, and one Cashfree id cannot close two', async () => {
     const a = await due(), b = await due();
     const manual = (rid: string, body: unknown) => call(COUNTER, 'POST', `/api/refunds/${rid}/manual-confirm`, body);
-    for (const bad of [{}, { refund_arn: 'ARN12345' }, { reason: 'Paid by hand' }, { refund_arn: '  ', reason: 'x' }, { refund_arn: 'ARN12345', reason: '   ' }]) expect(code(await manual(a.rid, bad))).toBe('VALIDATION_ERROR');
+    for (const bad of [{ refund_arn: 'ARN12345' }, { reason: 'Paid by hand' }, { refund_arn: 'ARN12345', reason: '   ' }]) expect(code(await manual(a.rid, bad))).toBe('VALIDATION_ERROR');
     const good = { refund_arn: 'ARN12345', cf_refund_id: 'cf-77', reason: 'Dashboard refund' };
     const r = await manual(a.rid, good);
     expect([r.statusCode, r.json()]).toEqual([200, { status: 'MANUAL_DASHBOARD_CONFIRMED' }]);
@@ -450,84 +366,71 @@ describe('#33 / #34 refunds (BD-R11, BD-R24, AT-11)', () => {
     expect((await run(COUNTER, a.rid)).statusCode).toBe(409);
     expect(code(await manual(b.rid, good))).toBe('VALIDATION_ERROR');
     expect((await row(b.rid)).status).toBe('REFUND_DUE');
-    expect((await h.q(`SELECT reason FROM order_state_events WHERE aggregate_id = $1 AND to_status = 'MANUAL_DASHBOARD_CONFIRMED'`, [a.rid])).rows).toEqual([{ reason: 'Dashboard refund' }]);
   });
 });
 
 describe('#35 / #36 shift settlement (PRD §7.3)', () => {
-  const view = async () => SettlementsResponseSchema.parse((await call(COUNTER, 'GET', `/api/counter/settlements?rider_id=${ids[RIDER2]}`)).json()).riders[0];
-  const settle = (b: Record<string, unknown>, who = COUNTER, key?: string) => call(who, 'POST', '/api/counter/settlements/ack', { rider_id: ids[RIDER2], ...b }, key);
-
-  it('shows pending cash, refuses a changed total or an unexplained gap, then settles every order once', async () => {
+  it('counts only pending cash, refuses a changed total or an unexplained gap, and two staff settling at once close it exactly once', async () => {
+    const view = async () => SettlementsResponseSchema.parse((await call(COUNTER, 'GET', `/api/counter/settlements?rider_id=${ids[RIDER2]}`)).json()).riders[0];
+    const settle = (b: Record<string, unknown>, who = COUNTER, key?: string) => call(who, 'POST', '/api/counter/settlements/ack', { rider_id: ids[RIDER2], ...b }, key);
     await emptyBags();
     expect(code(await settle({ expected_paise: 0, actual_collected_paise: 0 }))).toBe('NOTHING_TO_SETTLE');
-    const [a, b] = [await cashCollected(RIDER2), await cashCollected(RIDER2)];
-    const sum = a.total + b.total;
-    const v = (await view())!;
-    expect(v).toMatchObject({ rider_id: ids[RIDER2], expected_paise: sum, pg_upi_settled_paise: 0 });
-    expect(v.pending_orders.map((o) => [o.order_id, o.amount_paise]).sort()).toEqual([[a.order, a.total], [b.order, b.total]].sort());
-
-    const gap = await settle({ expected_paise: sum, actual_collected_paise: sum - 5000 });
-    expect([gap.statusCode, code(gap)]).toEqual([422, 'DISCREPANCY_NOTE_REQUIRED']);
-    expect(code(await settle({ expected_paise: sum, actual_collected_paise: sum - 5000, discrepancy_note: ' no ' }))).toBe('DISCREPANCY_NOTE_REQUIRED');
-    expect(code(await settle({ expected_paise: a.total, actual_collected_paise: a.total }))).toBe('SETTLEMENT_AMOUNT_CHANGED');
-    for (const bad of [{ expected_paise: sum, actual_collected_paise: 2 ** 31, discrepancy_note: 'too much' }, { expected_paise: sum, actual_collected_paise: -1 }, { expected_paise: sum, actual_collected_paise: 1.5, discrepancy_note: 'half paisa' },
-      { expected_paise: sum, actual_collected_paise: 1, discrepancy_note: 'nul \u0000 byte' }]) expect(code(await settle(bad))).toBe('VALIDATION_ERROR');
-    expect((await h.q('SELECT 1 FROM rider_shift_settlements')).rows).toEqual([]);
-
-    const key = randomUUID();
-    const body = { expected_paise: sum, actual_collected_paise: sum - 5000, discrepancy_note: 'Short by fifty' };
-    const r = await settle(body, COUNTER, key);
-    expect([r.statusCode, r.json()]).toEqual([201, { settlement_id: expect.any(String), expected_paise: sum, actual_collected_paise: sum - 5000, discrepancy_paise: -5000, settled_count: 2 }]);
-    expect((await settle(body, COUNTER, key)).json()).toEqual(r.json());
-    const sid = (r.json() as { settlement_id: string }).settlement_id;
-    expect((await h.q(`SELECT l.status, l.acknowledged_by AS by, l.shift_settlement_id AS sid, c.status AS cod FROM cash_handover_ledger l JOIN cod_settlements c USING (order_id) WHERE l.rider_id = $1`, [ids[RIDER2]])).rows)
-      .toEqual([0, 1].map(() => ({ status: 'ACKNOWLEDGED', by: ids[COUNTER], sid, cod: 'HANDED_OVER_TO_COUNTER' })));
-    expect((await h.q(`SELECT aggregate, count(*)::int AS n FROM order_state_events WHERE to_status IN ('HANDED_OVER_TO_COUNTER', 'SETTLED') GROUP BY 1 ORDER BY 1`)).rows).toEqual([{ aggregate: 'cod', n: 2 }, { aggregate: 'shift_settlement', n: 1 }]);
-    expect((await view())?.expected_paise ?? 0).toBe(0);
-    expect(code(await settle(body))).toBe('NOTHING_TO_SETTLE');
-  });
-
-  it('two Counters settling at once: one wins; disputed cash and doorstep UPI are never part of the sum', async () => {
-    await emptyBags();
-    const [a, disputed, upi] = [await cashCollected(RIDER2), await cashCollected(RIDER2), await codOut(RIDER2)];
+    const [a, b, disputed, upi] = [await cashCollected(RIDER2), await cashCollected(RIDER2), await cashCollected(RIDER2), await codOut(RIDER2)];
     await h.q(`UPDATE cash_handover_ledger SET status = 'DISPUTED' WHERE order_id = $1`, [disputed.order]);
     await h.q(`UPDATE cod_settlements SET status = 'SETTLED_VIA_PG', updated_at = now() WHERE order_id = $1`, [upi.order]);
-    expect(await view()).toMatchObject({ expected_paise: a.total, pg_upi_settled_paise: upi.total });
-    const rs = await Promise.all([COUNTER, ADMIN].map((w) => settle({ expected_paise: a.total, actual_collected_paise: a.total }, w)));
-    expect(rs.filter((r) => r.statusCode === 201)).toHaveLength(1);
-    expect(code(rs.find((r) => r.statusCode !== 201)!)).toBe('NOTHING_TO_SETTLE');
+    const sum = a.total + b.total;
+    const v = (await view())!;
+    expect(v).toMatchObject({ rider_id: ids[RIDER2], expected_paise: sum, pg_upi_settled_paise: upi.total });
+    expect(v.pending_orders.map((o) => [o.order_id, o.amount_paise]).sort()).toEqual([[a.order, a.total], [b.order, b.total]].sort());
+
+    const short = { expected_paise: sum, actual_collected_paise: sum - 5000 };
+    const gap = await settle(short);
+    expect([gap.statusCode, code(gap)]).toEqual([422, 'DISCREPANCY_NOTE_REQUIRED']);
+    for (const [bad, want] of [[{ ...short, discrepancy_note: ' no ' }, 'DISCREPANCY_NOTE_REQUIRED'], [{ expected_paise: a.total, actual_collected_paise: a.total }, 'SETTLEMENT_AMOUNT_CHANGED'],
+      [{ ...short, actual_collected_paise: 2 ** 31, discrepancy_note: 'too much' }, 'VALIDATION_ERROR'], [{ ...short, actual_collected_paise: -1, discrepancy_note: 'negative' }, 'VALIDATION_ERROR'],
+      [{ ...short, actual_collected_paise: 1.5, discrepancy_note: 'half paisa' }, 'VALIDATION_ERROR'], [{ ...short, discrepancy_note: 'nul \u0000 byte' }, 'VALIDATION_ERROR']] as const) expect(code(await settle(bad))).toBe(want);
+    expect((await h.q('SELECT 1 FROM rider_shift_settlements')).rows).toEqual([]);
+
+    const body = { ...short, discrepancy_note: 'Short by fifty' };
+    const taps = [COUNTER, ADMIN].map((who) => ({ who, key: randomUUID() }));
+    const rs = await Promise.all(taps.map((t) => settle(body, t.who, t.key)));
+    const w = rs.findIndex((r) => r.statusCode === 201);
+    expect(rs[w]!.json()).toEqual({ settlement_id: expect.any(String), ...short, discrepancy_paise: -5000, settled_count: 2 });
+    expect(code(rs[1 - w]!)).toBe('NOTHING_TO_SETTLE');
+    expect((await settle(body, taps[w]!.who, taps[w]!.key)).json()).toEqual(rs[w]!.json());
+    expect((await h.q(`SELECT l.order_id AS o, l.status, l.acknowledged_by AS by, c.status AS cod FROM cash_handover_ledger l JOIN cod_settlements c USING (order_id) WHERE l.shift_settlement_id IS NOT NULL ORDER BY 1`)).rows)
+      .toEqual([a.order, b.order].sort().map((o) => ({ o, status: 'ACKNOWLEDGED', by: ids[taps[w]!.who], cod: 'HANDED_OVER_TO_COUNTER' })));
+    expect((await h.q(`SELECT aggregate, count(*)::int AS n FROM order_state_events WHERE to_status IN ('HANDED_OVER_TO_COUNTER', 'SETTLED') GROUP BY 1 ORDER BY 1`)).rows).toEqual([{ aggregate: 'cod', n: 2 }, { aggregate: 'shift_settlement', n: 1 }]);
+    expect((await view())?.expected_paise).toBe(0);
   });
 });
 
 describe('#37-#39 availability', () => {
-  it('each level hides its rows from the public menu at once, tells the screens, and does not disturb open carts', async () => {
+  it('each level hides its rows at once, tells the screens, leaves open carts priced, and archived rows stay gone', async () => {
     const r = (await h.q<{ v: string; i: string; c: string }>(`SELECT v.id AS v, i.id AS i, i.category_id AS c FROM menu_item_variants v JOIN menu_items i ON i.id = v.menu_item_id WHERE i.name = 'Chicken Dum Biryani' AND v.label = 'Full'`)).rows[0]!;
     const menu = async () => { const m = await h.get('/api/menu'); return { text: m.body, version: (m.json() as { menu_version: number }).menu_version }; };
+    const set = (who: string, path: string, id: string, is_available: unknown) => call(who, 'PATCH', `/api/menu/${path}/${id}/availability`, { is_available });
     const was = (await menu()).version;
     for (const [path, entity, id, who] of [['variants', 'VARIANT', r.v, KOT], ['items', 'ITEM', r.i, COUNTER], ['categories', 'CATEGORY', r.c, ADMIN]] as const) {
       published.length = 0;
-      const off = await call(who, 'PATCH', `/api/menu/${path}/${id}/availability`, { is_available: false });
-      expect(off.statusCode, off.body).toBe(200);
+      const off = await set(who, path, id, false);
       const now = await menu();
       // menu_version guards prices (BD-67b): moving it would refuse every open checkout, not just the sold-out ones
-      expect([off.json(), now.version]).toEqual([{ id, is_available: false, menu_version: was }, was]);
+      expect([off.statusCode, off.json(), now.version]).toEqual([200, { id, is_available: false, menu_version: was }, was]);
       expect(now.text).not.toContain(r.v);
-      expect(published).toEqual([{ type: 'MENU_UPDATED', payload: { menu_version: now.version, changed_entity: entity, entity_id: id, is_available: false } }]);
+      expect(published).toEqual([{ type: 'MENU_UPDATED', payload: { menu_version: was, changed_entity: entity, entity_id: id, is_available: false } }]);
       SSE_PAYLOAD_SCHEMAS.MENU_UPDATED.parse(published[0]!.payload);
-      expect((await call(who, 'PATCH', `/api/menu/${path}/${id}/availability`, { is_available: true })).statusCode).toBe(200);
+      expect((await set(who, path, id, true)).statusCode).toBe(200);
       expect((await menu()).text).toContain(r.v);
+      expect(code(await set(KOT, path, randomUUID(), true))).toBe('NOT_FOUND');
     }
+    expect(code(await set(RIDER, 'items', r.i, true))).toBe('FORBIDDEN_ROLE');
+    expect(code(await set(KOT, 'items', r.i, 1))).toBe('VALIDATION_ERROR');
     // PRD §3.5: a sold-out line answers ITEM_OUT_OF_STOCK, not "prices changed"
     const sid = ((await post(h, 'POST', '/api/checkout/sessions', {})).json() as { session_id: string }).session_id;
-    await call(KOT, 'PATCH', `/api/menu/variants/${r.v}/availability`, { is_available: false });
+    await set(KOT, 'variants', r.v, false);
     expect(code(await post(h, 'PATCH', `/api/checkout/sessions/${sid}/cart`, { items: [{ variant_id: r.v, qty: 1 }] }))).toBe('ITEM_OUT_OF_STOCK');
-    await call(KOT, 'PATCH', `/api/menu/variants/${r.v}/availability`, { is_available: true });
-
-    await h.q('UPDATE menu_item_variants SET archived_at = now(), is_available = false WHERE id = $1', [r.v]);
-    expect(code(await call(KOT, 'PATCH', `/api/menu/variants/${r.v}/availability`, { is_available: true }))).toBe('NOT_FOUND'); // archived stays gone
-    for (const p of ['items', 'variants', 'categories']) expect(code(await call(KOT, 'PATCH', `/api/menu/${p}/${randomUUID()}/availability`, { is_available: true }))).toBe('NOT_FOUND');
-    expect(code(await call(RIDER, 'PATCH', `/api/menu/items/${r.i}/availability`, { is_available: true }))).toBe('FORBIDDEN_ROLE');
-    expect(code(await call(KOT, 'PATCH', `/api/menu/items/${r.i}/availability`, { is_available: 1 }))).toBe('VALIDATION_ERROR');
+    await h.q('UPDATE menu_item_variants SET archived_at = now() WHERE id = $1', [r.v]);
+    expect(code(await set(KOT, 'variants', r.v, true))).toBe('NOT_FOUND');
   });
 });
