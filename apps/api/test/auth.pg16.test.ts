@@ -476,7 +476,7 @@ describe('#24 change-pin and the forced first change (BD-62)', () => {
     expect((await h.me(s.at)).statusCode).toBe(401);
     expect((await h.rtRow(s.rt))!.revoked_at!.getTime()).toBe(h.clock);
     expect(await h.liveSessions(after.id)).toBe(1);
-    expect((await assignments(cookie(r, 'ngr_staff_at')!.value)).json()).toEqual({ ok: true, role: 'DELIVERY_BOY' });
+    expect((await assignments(cookie(r, 'ngr_staff_at')!.value)).json()).toEqual({ assignments: [], cash_in_hand_paise: 0 });
     expect((await h.login(RIDER, DEV_PIN)).statusCode).toBe(401);
     expect((await h.login(RIDER, '482915')).json()).toMatchObject({ user: { pin_change_required: false } });
   });

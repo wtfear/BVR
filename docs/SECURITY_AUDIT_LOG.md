@@ -450,3 +450,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Wrong collection | **PASS** | A bill reprinted after COD was collected says `COD - PAID - DO NOT COLLECT`. |
 | Mutants | **PASS** | 29: 28 caught (two after adding the missing assertion), 1 equivalent (the print queue refuses a bill on the kitchen printer as well). |
 | Unbuilt | **OPEN** | The `cf-refund` worker, the sweep for a `REFUND_DUE` row whose job was lost, and the 30-minute `REFUND_FAILED` reminder (BD-R11) are 2.13; live screens need 2.12. |
+
+### 2026-12-12 — Slice 2.11 Delivery Boy routes #40–#49 (BD-77) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization (IDOR) | **PASS** | All eight actions, tried by another rider (403), the Counter (403) and with an unknown bag (404), change nothing. #40 and #41 are keyed on the signed-in rider; another rider's bag, phone or id never appears (`delivery.pg16`). |
+| S1 revoked rider | **PASS** | Every late action is 409 `ASSIGNMENT_REVOKED` whatever version it sends, also when the bag is taken back while Cashfree is answering; no cash is recorded. |
+| S2 PII | **PASS** | The PIN, its hash and ciphertext and the status token are in no answer. History has no customer data. A failure reason or cash note naming the customer is not written to the event log. |
+| S3 CSRF / S8 limits | **PASS** | Registry defaults; the QR and cash-switch routes are 20/min per rider (the suite itself hit it). |
+| S4 SQL / input | **PASS** | Parameterised `sql` only; strict bodies. An amount in any body is refused: the cash is always the settlement's. |
+| S6 money | **PASS** | Two cash taps → one ledger row; two QR taps → one attempt; a resent wrong PIN is not a second try; the offline sync replays its answer. Cash and QR cannot both be kept: paid first → captured, paid later → refunded, unreadable → no cash. |
+| S7 secrets | **PASS** | The Order Pay call carries the payment session only, not the client id or secret; the answer must be a PNG data URL (`cashfree.test`). |
+| Found in this pass | **FIXED** | Recon would have moved an unseen doorstep attempt to `PENDING`, so the rider could neither show a QR nor open another one. |
+| Mutants | **PASS** | 28 mutants: 26 caught (two after adding the missing assertion: another rider's history, a cash note with a phone number), 1 equivalent (Txn 2 checks the QR state again), 1 showed a duplicate check, which was removed. |
+| Unbuilt | **OPEN** | Cashfree server-to-server access for the QR (owner, before launch); sandbox check of the QR call; sweep of unseen `INITIATED` attempts (2.13); live screens (2.12). |

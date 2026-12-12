@@ -11,7 +11,8 @@ export const CF_MAX_ORDER_PAISE = 500_000; //   RT-14: max_order_value_paise
 export const CF_ORDER_STATUSES = ['ACTIVE', 'PAID', 'EXPIRED', 'TERMINATED', 'TERMINATION_REQUESTED'] as const;
 export type CfOrderStatus = (typeof CF_ORDER_STATUSES)[number];
 
-export interface CfOrder { cfOrderId: string | null; orderId: string; status: CfOrderStatus; paymentSessionId: string | null }
+export interface CfOrder { cfOrderId: string | null; orderId: string; status: CfOrderStatus; paymentSessionId: string | null; /** ISO 8601, when Cashfree named it. */ expiresAt?: string }
+export interface CfUpiQr { /** PNG data URL. */ qrPayload: string }
 export interface CfRefund { cfRefundId: string | null; refundId: string; status: string | null; duplicate: boolean }
 export interface CfFailure { status: number; code: string | null }
 /** One entry of GET /pg/orders/{id}/payments (PaymentEntity), reduced to what recon needs. */
@@ -35,6 +36,8 @@ export interface CashfreePort {
   getOrder(gatewayOrderId: string): Promise<ExternalOutcome<CfOrder>>;
   getPayments(gatewayOrderId: string): Promise<ExternalOutcome<CfPayment[]>>;
   createRefund(i: RefundInput): Promise<ExternalOutcome<CfRefund>>;
+  /** Order Pay, channel qrcode: one dynamic UPI QR for the order (BD-77). Needs server-to-server access on the account. */
+  createUpiQr(paymentSessionId: string): Promise<ExternalOutcome<CfUpiQr>>;
 }
 
 /**
@@ -117,11 +120,14 @@ const OrderSchema = z.object({
   order_id: z.string().min(1),
   order_status: z.enum(CF_ORDER_STATUSES),
   payment_session_id: z.string().nullish(),
+  order_expiry_time: z.string().nullish(),
 });
 const toOrder = (json: unknown): CfOrder | null => {
   const r = OrderSchema.safeParse(json);
   if (!r.success) return null;
-  return { cfOrderId: r.data.cf_order_id == null ? null : String(r.data.cf_order_id), orderId: r.data.order_id, status: r.data.order_status, paymentSessionId: r.data.payment_session_id ?? null };
+  const expiry = Date.parse(r.data.order_expiry_time ?? '');
+  return { cfOrderId: r.data.cf_order_id == null ? null : String(r.data.cf_order_id), orderId: r.data.order_id, status: r.data.order_status, paymentSessionId: r.data.payment_session_id ?? null,
+    ...(Number.isNaN(expiry) ? {} : { expiresAt: new Date(expiry).toISOString() }) };
 };
 const PaymentSchema = z.object({
   cf_payment_id: z.union([z.string().min(1), z.number().int()]),
@@ -142,6 +148,8 @@ const toPayments = (json: unknown): CfPayment[] | null => {
   }
   return out;
 };
+const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+const QrSchema = z.object({ data: z.object({ payload: z.object({ qrcode: z.string().max(200_000).regex(PNG_DATA_URL) }) }) });
 const failure = (status: number, json: unknown): ExternalOutcome<never> => ({ kind: 'failed', value: { status, code: isObj(json) ? str(json.code) : null } satisfies CfFailure });
 
 // ------------------------------------------------------------------------------------------------ real adapter
@@ -209,6 +217,16 @@ export function createCashfree(c: CashfreeConfig, deps: HttpDeps & { now?: () =>
 
     getOrder,
 
+    async createUpiQr(paymentSessionId) {
+      // the payment session is the credential of this call: the client id and secret are not sent
+      const r = await callJson(`${base}/orders/sessions`, { method: 'POST', headers: { 'x-api-version': c.apiVersion, accept: 'application/json' },
+        body: JSON.stringify({ payment_session_id: paymentSessionId, payment_method: { upi: { channel: 'qrcode' } } }) }, deps);
+      if (!r || transient(r.status)) return { kind: 'unknown' };
+      if (r.status < 200 || r.status >= 300) return failure(r.status, r.json);
+      const q = QrSchema.safeParse(r.json);
+      return q.success ? { kind: 'ok', value: { qrPayload: q.data.data.payload.qrcode } } : { kind: 'unknown' };
+    },
+
     async createRefund(i) {
       if (!Number.isSafeInteger(i.amountPaise) || i.amountPaise < 1) throw new RangeError('refund amount must be positive paise');
       const key = refundIdempotencyKey(i.refundId);
@@ -258,8 +276,15 @@ export class MockCashfree implements CashfreePort {
     const s = this.take<CfOrder>('createOrder'); if (s) return s;
     if (!Number.isSafeInteger(i.amountPaise) || i.amountPaise < CF_MIN_ORDER_PAISE || i.amountPaise > CF_MAX_ORDER_PAISE) throw new RangeError('order amount outside 1-5000 rupees (RT-14)');
     let o = this.orders.get(i.gatewayOrderId);
-    if (!o) { o = { cfOrderId: `mock_${this.orders.size + 1}`, orderId: i.gatewayOrderId, status: 'ACTIVE', paymentSessionId: `session_mock_${i.gatewayOrderId}` }; this.orders.set(i.gatewayOrderId, o); this.amounts.set(i.gatewayOrderId, i.amountPaise); }
+    if (!o) { o = { cfOrderId: `mock_${this.orders.size + 1}`, orderId: i.gatewayOrderId, status: 'ACTIVE', paymentSessionId: `session_mock_${i.gatewayOrderId}`,
+      expiresAt: new Date(Date.now() + (i.checkoutSessionId === null ? CF_ORDER_EXPIRY_MIN.doorstep : CF_ORDER_EXPIRY_MIN.checkout) * 60_000).toISOString() }; this.orders.set(i.gatewayOrderId, o); this.amounts.set(i.gatewayOrderId, i.amountPaise); }
     return { kind: 'ok', value: { ...o } };
+  }
+  async createUpiQr(paymentSessionId: string): Promise<ExternalOutcome<CfUpiQr>> {
+    const s = this.take<CfUpiQr>('createUpiQr'); if (s) return s;
+    const o = [...this.orders.values()].find((x) => x.paymentSessionId === paymentSessionId);
+    if (o?.status !== 'ACTIVE') return { kind: 'failed', value: { status: 400, code: 'order_inactive' } };
+    return { kind: 'ok', value: { qrPayload: `data:image/png;base64,${Buffer.from(`mock ${o.orderId}`).toString('base64')}` } };
   }
   async terminateOrder(id: string): Promise<ExternalOutcome<CfOrder>> {
     const s = this.take<CfOrder>('terminateOrder'); if (s) return s;

@@ -135,6 +135,27 @@ describe('terminateOrder (PATCH /pg/orders/{id})', () => {
   });
 });
 
+describe('createUpiQr (POST /pg/orders/sessions, BD-77)', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const reply = (status: number, data: unknown) => {
+    let seen: { headers: Record<string, string>; body: string } | null = null;
+    agent.get(BASE).intercept({ path: '/pg/orders/sessions', method: 'POST' }).reply((o) => { seen = o as unknown as typeof seen; return { statusCode: status, data: data as object }; });
+    return () => seen!;
+  };
+  it('asks for one dynamic QR with the payment session alone (no client secret) and returns the PNG', async () => {
+    const seen = reply(200, { cf_payment_id: 1, payment_method: 'upi', channel: 'qrcode', action: 'custom', data: { url: null, payload: { qrcode: PNG } } });
+    expect(await cf().createUpiQr('session_x')).toEqual({ kind: 'ok', value: { qrPayload: PNG } });
+    expect(JSON.parse(seen().body)).toEqual({ payment_session_id: 'session_x', payment_method: { upi: { channel: 'qrcode' } } });
+    expect(JSON.stringify(seen().headers)).not.toContain('csecret');
+  });
+  it.each([
+    ['refused (S2S not enabled)', 400, { code: 'request_failed' }, { kind: 'failed', value: { status: 400, code: 'request_failed' } }],
+    ['server error', 502, {}, { kind: 'unknown' }],
+    ['no image', 200, { data: { payload: {} } }, { kind: 'unknown' }],
+    ['not a PNG data URL', 200, { data: { payload: { qrcode: 'https://evil.example/x.png' } } }, { kind: 'unknown' }],
+  ])('%s', async (_, status, data, out) => { reply(status, data); expect(await cf().createUpiQr('session_x')).toEqual(out); });
+});
+
 describe('getOrder and createRefund', () => {
   it('GET returns the state; 404 → failed', async () => {
     const p = agent.get(BASE);

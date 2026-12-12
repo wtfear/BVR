@@ -22,6 +22,7 @@ import { registerOrderRoutes } from './routes/orders.js';
 import { registerCustomerRoutes } from './routes/customer.js';
 import { registerStaffOrderRoutes } from './routes/staffOrders.js';
 import { registerRiderRoutes } from './routes/riders.js';
+import { registerAssignmentRoutes } from './routes/assignments.js';
 import { registerRefundRoutes } from './routes/refunds.js';
 import { registerMenuAvailabilityRoutes } from './routes/menuAvailability.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
@@ -163,6 +164,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerStaffOrderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRiderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRefundRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters });
+    registerAssignmentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
     registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, now: deps.now ?? Date.now });

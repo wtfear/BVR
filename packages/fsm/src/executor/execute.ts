@@ -8,7 +8,7 @@
 import { uuidv7 } from 'uuidv7';
 import type { ErrorCode, PaymentMode, PrintJobType } from '@bvr/contracts/types';
 import { sql, type DB, type Kysely } from '@bvr/db';
-import { casTransition } from '../gateway/cas.js';
+import { casTransition, lockRows } from '../gateway/cas.js';
 import { GatewayError } from '../gateway/errors.js';
 import { appendEvent, type EventInput } from '../gateway/events.js';
 import { runTransition, type GatewayPorts, type TxCtx } from '../gateway/transaction.js';
@@ -100,10 +100,13 @@ export const EVENT_REASON_WITHHELD = 'WITHHELD - CUSTOMER DETAILS';
  */
 async function eventReason(run: Run): Promise<string | null> {
   const f = run.env.facts;
-  const s = short(sanitizeFreeText(f.reason ?? f.note ?? f.overrideReason ?? f.disputeNote ?? ''), 200);
+  return screenReason(run.tx, orderIdOf(run), f.reason ?? f.note ?? f.overrideReason ?? f.disputeNote);
+}
+
+async function screenReason(tx: TxCtx, oid: string | null, raw: string | undefined): Promise<string | null> {
+  const s = short(sanitizeFreeText(raw ?? ''), 200);
   if (s === null || s === '') return null;
-  const oid = orderIdOf(run);
-  const personal = /\d{10}|@/.test(s.replace(/[\s-]/g, '')) || (oid !== null && noteHoldsCustomerData(s, await customerOf(run.tx, oid)));
+  const personal = /\d{10}|@/.test(s.replace(/[\s-]/g, '')) || (oid !== null && noteHoldsCustomerData(s, await customerOf(tx, oid)));
   return personal ? EVENT_REASON_WITHHELD : s;
 }
 
@@ -191,6 +194,10 @@ async function create(run: Run, m: ExecMachine, state: string, parent: { m: Exec
   if (m === 'payment') {
     ctx = { purpose: parent.m === 'checkout' ? 'CHECKOUT_PREPAID' : 'DOORSTEP_COD_UPI' } as AnyCtx;
     const r = resolveOrThrow(m, null, event, actor, ctx, state);
+    if (parent.m === 'cod') { // C1:L394: #44's Txn 1 made the attempt (openDoorstepAttempt); Txn 2 links that one, never a second
+      const open = await unconfirmedDoorstep(run.tx, parent.id);
+      if (open !== null) { run.lastCreated.payment = open; return open; }
+    }
     id = await insertAttempt(run, parent);
     run.lastCreated.payment = id;
     return finishCreate(run, m, id, r.to, actor, ctx, r.effects, event);
@@ -715,6 +722,55 @@ export async function executeCommandInTx(db: Kysely<DB>, tx: TxCtx, deps: Execut
   return runInTx(db, tx, deps, cmd);
 }
 
+const newRun = (tx: TxCtx, deps: ExecutorDeps, cmd: Command, graph: Graph, now: Date): Run => ({
+  tx, cmd, deps, graph, stack: [], events: [], result: emptyResult(cmd.machine), pins: new Map(), lastCreated: {}, lastOtp: null,
+  env: { tx, keys: deps.keys, nowMs: now.getTime(), event: cmd.event, actor: cmd.actor, actorId: cmd.actorId ?? null, data: cmd.data ?? {}, facts: cmd.facts ?? {} },
+});
+
+const unconfirmedDoorstep = async (tx: TxCtx, orderId: string): Promise<string | null> =>
+  (await sql<{ id: string }>`SELECT id::text AS id FROM payment_attempts WHERE order_id = ${orderId}::uuid AND purpose = 'DOORSTEP_COD_UPI' AND status = 'INITIATED'`.execute(tx.trx)).rows[0]?.id ?? null;
+
+/**
+ * #44 Txn 1 (C1:L394, RT-03): the order's doorstep attempt while the COD stays UNCOLLECTED. An attempt whose Cashfree
+ * order was never confirmed is used again by create() (same gateway_order_id), so a retry or a second tap never opens another one.
+ * Txn 2 runs GENERATE_DOORSTEP_QR, which links it.
+ */
+export async function openDoorstepAttempt(db: Kysely<DB>, tx: TxCtx, deps: ExecutorDeps, i: { orderId: string; riderId: string }): Promise<string> {
+  const graph = await discoverAndLock(db, tx, { machine: 'cod', id: i.orderId }, false);
+  const cod = await rowState(tx, 'cod', i.orderId);
+  if (cod.status !== 'UNCOLLECTED') throw new GatewayError('INVALID_STATE_TRANSITION', { detail: 'COD_NOT_UNCOLLECTED' });
+  const run = newRun(tx, deps, { machine: 'cod', id: i.orderId, event: 'GENERATE_DOORSTEP_QR', actor: 'DELIVERY_BOY', actorId: i.riderId }, graph, new Date());
+  const id = await create(run, 'payment', 'INITIATED', { m: 'cod', id: i.orderId, event: 'GENERATE_DOORSTEP_QR' }, 'DELIVERY_BOY');
+  for (const ev of run.events) await appendEvent(tx, ev);
+  return id;
+}
+
+/**
+ * #49 (C1:L361, L993): a rider whose bag was taken back says they had already taken the cash. One DISPUTED row per
+ * assignment, for the settlement's amount (never the rider's). It is evidence for the Admin: it counts as nobody's
+ * cash in hand and does not touch the settlement, so the new rider carries on. The caller has checked who is asking.
+ */
+export async function reportRevokedCash(tx: TxCtx, i: { assignmentId: string; note?: string | undefined }): Promise<void> {
+  const a = (await sql<{ order_id: string; rider_id: string; sid: string }>`
+    SELECT da.order_id::text AS order_id, da.rider_id::text AS rider_id, o.checkout_session_id::text AS sid
+      FROM delivery_assignments da JOIN orders o ON o.id = da.order_id WHERE da.id = ${i.assignmentId}::uuid`.execute(tx.trx)).rows[0];
+  if (!a) throw new GatewayError('NOT_FOUND', { detail: 'assignment' });
+  await lockRows(tx, 'checkout_sessions', [a.sid]);
+  await lockRows(tx, 'orders', [a.order_id]);
+  const row = (await lockRows(tx, 'delivery_assignments', [i.assignmentId])).get(i.assignmentId.toLowerCase())!;
+  if (row.status !== 'REVOKED') throw new GatewayError('INVALID_STATE_TRANSITION', { current: row, detail: 'ASSIGNMENT_NOT_REVOKED' });
+  const cod = (await sql<{ expected_paise: number }>`SELECT expected_paise FROM cod_settlements WHERE order_id = ${a.order_id}::uuid`.execute(tx.trx)).rows[0];
+  if (!cod) throw new GatewayError('INVALID_STATE_TRANSITION', { current: row, detail: 'NOT_A_COD_ORDER' });
+  // an Admin dispute (C1:L356) already closed this rider's row as DISPUTED: same fact, same answer
+  if ((await sql`SELECT 1 FROM cash_handover_ledger WHERE assignment_id = ${i.assignmentId}::uuid`.execute(tx.trx)).rows.length > 0) return;
+  const id = uuidv7();
+  tx.locks.adopt('cash_handover_ledger', [id]);
+  await sql`INSERT INTO cash_handover_ledger (id, rider_id, order_id, assignment_id, amount_paise, status)
+            VALUES (${id}::uuid, ${a.rider_id}::uuid, ${a.order_id}::uuid, ${i.assignmentId}::uuid, ${cod.expected_paise}, 'DISPUTED')`.execute(tx.trx);
+  await appendEvent(tx, { aggregate: 'cash', aggregateId: id, orderId: a.order_id, fromStatus: null, toStatus: 'DISPUTED', actorRole: 'DELIVERY_BOY', actorId: a.rider_id,
+    reason: await screenReason(tx, a.order_id, i.note), metadata: { event: 'REPORT_REVOKED_CASH' } });
+}
+
 async function runInTx(db: Kysely<DB>, tx: TxCtx, deps: ExecutorDeps, cmd: Command): Promise<ExecResult> {
   {
     const now = (await sql<{ now: Date }>`SELECT now() AS now`.execute(tx.trx)).rows[0]?.now ?? new Date();
@@ -722,10 +778,7 @@ async function runInTx(db: Kysely<DB>, tx: TxCtx, deps: ExecutorDeps, cmd: Comma
     const start = cmd.id !== null ? { machine: cmd.machine, id: cmd.id }
       : cmd.machine === 'refund' && data.orderId !== undefined ? { orderId: data.orderId } : null;
     const graph = await discoverAndLock(db, tx, start, KOT_LOCK_EVENTS.has(`${cmd.machine}.${cmd.event}`), cmd.machine === 'checkout' && cmd.event === 'VERIFY_COD_OTP');
-    const run: Run = {
-      tx, cmd, deps, graph, stack: [], events: [], result: emptyResult(cmd.machine), pins: new Map(), lastCreated: {}, lastOtp: null,
-      env: { tx, keys: deps.keys, nowMs: now.getTime(), event: cmd.event, actor: cmd.actor, actorId: cmd.actorId ?? null, data, facts: cmd.facts ?? {} },
-    };
+    const run = newRun(tx, deps, cmd, graph, now);
     let id = cmd.id;
     if (id === null) id = await createFromCommand(run);
     else {
