@@ -63,15 +63,54 @@ describe('#15 WhatsApp re-login (C1:L552; ?t= + Turnstile; code in memory, owner
     expect(code(await reauth(p, { phone: stranger, otp: '123456' }))).toBe('INVALID_OTP');
   });
 
-  it('the 3/h phone tier also counts code checks: send + 2 wrong codes, and the 4th request (even the right code) is 429', async () => {
+  const wrongOf = (otp: string) => (otp === '000000' ? '000001' : '000000');
+  it('BD-72: 1 send + 4 wrong codes + the right one succeeds; sends stay at 3/h, so the 4th send is 429 and unsent', async () => {
+    const p = await placedOrder(h);
+    const before = waTo(p.phone);
+    expect((await reauth(p, { phone: p.phone })).statusCode).toBe(202);
+    const otp = h.lastOtp(p.phone);
+    for (let i = 0; i < 4; i++) expect(code(await reauth(p, { phone: p.phone, otp: wrongOf(otp) }))).toBe('INVALID_OTP');
+    const ok = await reauth(p, { phone: p.phone, otp });
+    expect(ok.statusCode).toBe(200);
+    expect(cookie(ok, 'ngr_order_sess')).toBeDefined();
+    for (let i = 0; i < 2; i++) expect((await reauth(p, { phone: p.phone })).statusCode).toBe(202);
+    const fourth = await reauth(p, { phone: p.phone });
+    expect(fourth.statusCode).toBe(429);
+    expect(code(fourth)).toBe('RATE_LIMITED');
+    expect(Number(fourth.headers['retry-after'])).toBeGreaterThan(0);
+    expect(waTo(p.phone) - before).toBe(3);
+    // the send cap does not take the last code's checks away
+    expect((await reauth(p, { phone: p.phone, otp: h.lastOtp(p.phone) })).statusCode).toBe(200);
+  });
+
+  it('BD-72: the 5th wrong code burns the challenge, so the right code is then INVALID_OTP', async () => {
     const p = await placedOrder(h);
     await reauth(p, { phone: p.phone });
     const otp = h.lastOtp(p.phone);
-    const wrong = otp === '000000' ? '000001' : '000000';
-    for (let i = 0; i < 2; i++) expect(code(await reauth(p, { phone: p.phone, otp: wrong }))).toBe('INVALID_OTP');
+    for (let i = 0; i < 5; i++) expect(code(await reauth(p, { phone: p.phone, otp: wrongOf(otp) }))).toBe('INVALID_OTP');
     const late = await reauth(p, { phone: p.phone, otp });
-    expect(code(late)).toBe('RATE_LIMITED');
+    expect(code(late)).toBe('INVALID_OTP');
     expect(cookie(late, 'ngr_order_sess')).toBeUndefined();
+  });
+
+  it('BD-72: code checks have their own 10/h bucket per phone: the 11th is 429 even with the right code', async () => {
+    const p = await placedOrder(h);
+    for (let round = 0; round < 2; round++) {
+      await reauth(p, { phone: p.phone });
+      const otp = h.lastOtp(p.phone);
+      for (let i = 0; i < 5; i++) expect(code(await reauth(p, { phone: p.phone, otp: wrongOf(otp) }))).toBe('INVALID_OTP');
+    }
+    expect((await reauth(p, { phone: p.phone })).statusCode).toBe(202); // the 3rd send is still allowed
+    const r = await reauth(p, { phone: p.phone.slice(3), otp: h.lastOtp(p.phone) }); // same phone, other spelling
+    expect(code(r)).toBe('RATE_LIMITED');
+    expect(cookie(r, 'ngr_order_sess')).toBeUndefined();
+  });
+
+  it('BD-72: a null or malformed otp never sends, so it cannot dodge the send cap', async () => {
+    const p = await placedOrder(h);
+    const before = waTo(p.phone);
+    for (const otp of [null, '', 0, [], '12345']) expect(code(await reauth(p, { phone: p.phone, otp }))).toBe('VALIDATION_ERROR');
+    expect(waTo(p.phone)).toBe(before);
   });
 
   it('a code expires at 5 minutes', async () => {
@@ -117,7 +156,7 @@ describe('#15 WhatsApp re-login (C1:L552; ?t= + Turnstile; code in memory, owner
     expect(waTo(p.phone)).toBe(before);
   });
 
-  it('3 requests per hour per phone (API:L154), counted by the normalised phone', async () => {
+  it('3 sends per hour per phone (API:L154), counted by the normalised phone', async () => {
     const p = await placedOrder(h);
     for (const ph of [p.phone, p.phone.slice(3), `0${p.phone.slice(3)}`]) expect((await reauth(p, { phone: ph })).statusCode).toBe(202);
     const r = await reauth(p, { phone: p.phone });

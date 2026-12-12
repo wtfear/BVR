@@ -19,6 +19,8 @@ import { activeZones, checkZone } from '../checkout/catalog.js';
 import type { ReauthStore } from '../customer/reauthStore.js';
 import { tokenOrder } from './orders.js';
 
+/** #15 code checks per phone per hour, apart from the manifest's 3 sends (BD-72): all 5 tries of a code are usable. */
+const REAUTH_CHECKS_PER_HOUR = 10;
 const OTP_SEND_TIMEOUT_MS = 5_000; // as the Admin OTP (BD-64 (3))
 const COOKIE = { httpOnly: true, secure: true, sameSite: 'lax', path: '/api' } as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,7 +59,7 @@ export function registerCustomerRoutes(routes: Registry, deps: { db: Kysely<DB>;
   // #15 (C1:L552): a customer whose WebView lost its cookies proves the order's phone again over WhatsApp and gets a
   // fresh ngr_order_sess bound to this order. Turnstile first (fail closed), then the ?t= token. A phone that is
   // not the order's gets the same 202 and no message (no phone oracle); the code lives in memory (owner, BD-71).
-  routes.register(15, { phoneField: 'phone', handler: async (req, reply) => {
+  routes.register(15, { phoneField: 'phone', phoneSplit: { when: (b) => b['otp'] !== undefined, max: REAUTH_CHECKS_PER_HOUR }, handler: async (req, reply) => {
     const { id } = OrderIdParamsSchema.parse(req.params);
     const { t } = StatusTokenQuerySchema.parse(req.query);
     const body = ReauthWaBodySchema.parse(req.body);

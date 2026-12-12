@@ -388,3 +388,11 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Account IDOR | **PASS** | A-11 lists only `customer_id` of the session (C9) with a validated keyset cursor (C10, C11); #20 deletes only the owner's address (C19); A-10 masks the phone (C7), COD eligibility honours the block (C8). |
 | Logout | **PASS** | Revokes the customer session (C12), ends the order-cookie session (C13), clears both cookies; CSRF Origin required. |
 | Saved addresses | **PASS** | ≤ 3 newest first (C14, C15), row lock against lost updates (C16), zone required (C17), text sanitised (C18). |
+
+### 2026-12-12 — #15 rate-limit split and Admin OTP resend lock (BD-72) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| WA billing cap on #15 | **PASS** | Still 3 sends/h per normalised phone; the 4th is 429 and unsent, also after 5 code checks; `otp: null`, `""`, `0`, `[]` or `"12345"` is a 400 and sends nothing (mutant L3 killed). |
+| Code guessing on #15 | **PASS** | 5 wrong tries burn the code; 10 checks/h per phone across codes, the 11th 429 even with the right code (mutants L1, L2 killed). |
+| RT-09 on A-14 resend | **FIXED** | Before: a locked Admin could still make the server send a fresh code (200, red test). Now 429 `AUTH_LOCKED_COOLDOWN`, no send, challenge row unchanged (mutant L5 killed). |

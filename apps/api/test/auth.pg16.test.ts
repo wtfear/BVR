@@ -283,6 +283,25 @@ describe('Admin WhatsApp OTP (BD-64(3))', () => {
     expect((await h.verify(id, { otp: third })).statusCode).toBe(200);
   });
 
+  it('BD-72: a locked Admin cannot resend (RT-09): 429 AUTH_LOCKED_COOLDOWN, nothing sent, the code unchanged; after the lock it works', async () => {
+    await h.login(ADMIN, '482910'); await h.login(ADMIN, '482911');
+    const id = await h.adminChallenge();
+    const otp = h.lastOtp();
+    for (let i = 0; i < 3; i++) await h.verify(id, { otp: otp === '000000' ? '000001' : '000000' });
+    h.clock += 31_000; // past the resend cooldown, still locked
+    const row = () => h.q('SELECT code_hmac, sends, expires_at FROM staff_auth_challenges WHERE id = $1', [id]).then((r) => r.rows[0]);
+    const before = h.sends(), was = await row();
+    const r = await h.resend(id);
+    expect(r.statusCode).toBe(429);
+    expect(code(r)).toBe('AUTH_LOCKED_COOLDOWN');
+    expect(Number(r.headers['retry-after'])).toBe(269);
+    expect(h.sends()).toBe(before);
+    expect(await row()).toEqual(was);
+    h.clock += 5 * MIN;
+    await h.q('UPDATE staff_auth_challenges SET expires_at = $2 WHERE id = $1', [id, new Date(h.clock + MIN)]);
+    expect((await h.resend(id)).statusCode).toBe(200);
+  });
+
   it('at most 10 OTP sends per 24 h: the 11th login is 429 and sends nothing', async () => {
     const admin = await h.staffRow(ADMIN);
     await h.q(`INSERT INTO staff_auth_challenges (id, staff_user_id, kind, code_hmac, sends, last_sent_at, expires_at, consumed_at, created_at)

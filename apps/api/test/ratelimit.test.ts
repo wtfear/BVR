@@ -101,3 +101,26 @@ describe('phone-only tier (#15 3/h/ph)', () => {
     expect((await re('9848022340')).statusCode).toBe(200);
   });
 });
+
+describe('phoneSplit (BD-72): matching requests use their own per-phone bucket', () => {
+  it('the two buckets do not spend each other, and phones stay separate', async () => {
+    const s = await testApp({ authenticateStaff: stubStaffAuth });
+    try {
+      s.app.bvrRoutes.register(15, { handler: async () => ({ ok: 15 }), phoneField: 'phone', phoneSplit: { when: (b) => b['otp'] !== undefined, max: 5 } });
+      await s.app.ready();
+      const re = async (body: object) => (await s.app.inject({ method: 'POST', url: '/api/orders/019b0000-0000-7000-8000-000000000001/reauth-wa', headers: jsonHeaders, payload: body })).statusCode;
+      for (let i = 0; i < 5; i++) expect(await re({ phone: '9848022338', otp: '1' })).toBe(200);
+      expect(await re({ phone: '+919848022338', otp: '1' })).toBe(429);
+      for (let i = 0; i < 3; i++) expect(await re({ phone: '9848022338' })).toBe(200);
+      expect(await re({ phone: '9848022338' })).toBe(429);
+      expect(await re({ phone: '9848022339', otp: '1' })).toBe(200);
+    } finally { await s.app.close(); }
+  });
+
+  it('refused at boot on a route with no per-phone tier', async () => {
+    const s = await testApp({ authenticateStaff: stubStaffAuth });
+    try {
+      expect(() => s.app.bvrRoutes.register(1, { handler: async () => ({}), phoneSplit: { when: () => true, max: 5 } })).toThrow(/phoneSplit/);
+    } finally { await s.app.close(); }
+  });
+});

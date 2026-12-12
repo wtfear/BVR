@@ -97,6 +97,11 @@ export interface RegisterOptions {
    * the IP and global tiers; null = nothing to count (the route then refuses or the request names no phone).
    */
   phoneOf?: (req: FastifyRequest) => Promise<string | null>;
+  /**
+   * Requests whose body matches `when` count in their own per-phone bucket of `max` (same window) instead of the
+   * manifest phone tier (#15: the manifest 3/h/ph caps sends, code checks get 10/h; BD-72).
+   */
+  phoneSplit?: { when(body: Record<string, unknown>): boolean; max: number };
   /** Route-specific JSON body limit in bytes (e.g. #64 bulk import). */
   bodyLimit?: number;
   /**
@@ -140,12 +145,15 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
       if (done.has(n)) throw new Error(`route #${n} already registered`);
       const tiers = p.rate.tiers;
       if (tiers.some((t) => t.scope === 'phone') && !opts.phoneField && !opts.phoneOf) throw new Error(`route #${n} has a per-phone limit: pass phoneField or phoneOf`);
+      if (opts.phoneSplit && !tiers.some((t) => t.scope === 'phone')) throw new Error(`route #${n} has no per-phone limit: phoneSplit does not apply`);
 
       // IP before global before phone: a request refused by one tier does not spend a later tier's quota.
       const ipTiers = tiers.filter((t) => t.scope === 'ip').map(limiter);
       const globalTiers = tiers.filter((t) => t.scope === 'global').map(limiter);
       const userTiers = tiers.filter((t) => t.scope === 'user').map(limiter);
       const phoneTiers = tiers.filter((t) => t.scope === 'phone').map(limiter);
+      const split = opts.phoneSplit;
+      const splitTiers = split ? tiers.filter((t) => t.scope === 'phone').map((t) => limiter({ ...t, max: split.max })) : [];
 
       const onRequest = [
         async (req: FastifyRequest) => {
@@ -182,10 +190,11 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
       ];
       const preHandler = phoneTiers.length === 0 ? [] : [
         async (req: FastifyRequest) => {
-          const raw = opts.phoneOf ? await opts.phoneOf(req) : (req.body as Record<string, unknown> | null | undefined)?.[opts.phoneField!];
+          const body = req.body as Record<string, unknown> | null | undefined;
+          const raw = opts.phoneOf ? await opts.phoneOf(req) : body?.[opts.phoneField!];
           const e164 = typeof raw === 'string' ? normalizeIndianMobile(raw) : null;
           if (e164 === null) return; // not a phone: the route's schema refuses it (400), nothing to count
-          for (const l of phoneTiers) await check(req, l, `#${n}:phone:${e164}`);
+          for (const l of split?.when(body ?? {}) ? splitTiers : phoneTiers) await check(req, l, `#${n}:phone:${e164}`);
         },
       ];
 

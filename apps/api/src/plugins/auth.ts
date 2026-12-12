@@ -463,6 +463,7 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
       if (!liveChallenge(c, 'ADMIN_OTP', now)) throw invalid();
       const admin = await adminById(c.staff_user_id);
       if (!admin) throw invalid();
+      assertNotLocked(admin.phone_e164, now); // RT-09: a locked Admin gets no fresh code (BD-72)
       if (c.sends >= OTP_MAX_SENDS) throw new ApiError('RATE_LIMITED', { retryAfterS: Math.max(1, Math.ceil((c.expires_at.getTime() - now) / 1000)) });
       const since = now - (c.last_sent_at?.getTime() ?? 0);
       if (since < OTP_RESEND_COOLDOWN_MS) throw new ApiError('RATE_LIMITED', { retryAfterS: Math.ceil((OTP_RESEND_COOLDOWN_MS - since) / 1000) });
