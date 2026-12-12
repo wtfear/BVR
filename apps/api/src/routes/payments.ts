@@ -1,4 +1,4 @@
-// Payment routes #7–#12 (API §4.1 L141–L146; C1 SM1 L176–L183; Slice 2.6b, BD-68).
+// Payment routes #7–#12 and A-23 (API §4.1 L141–L146; C1 SM1 L176–L183; Slice 2.6b, BD-68).
 // #7/#8 prepaid are Class B: Txn 1 = the BD-26 extension FIRST, then the facts and the SM1 command (attempt
 // INITIATED, ngr_order_sess minted); the Cashfree call runs with no transaction open; Txn 2 = CF_SESSION_CREATED
 // (ok) or CF_CREATE_ERROR (definite failure); an ambiguous call leaves the attempt INITIATED for recon and the
@@ -8,7 +8,7 @@
 import { sql, type DB, type Kysely } from '@bvr/db';
 import {
   AttemptIdParamsSchema, CodBodySchema, CodOtpBodySchema, EmptyBodySchema, MenuVersionBodySchema, SessionIdParamsSchema,
-  type ErrorCode,
+  type DoorstepCheckout, type ErrorCode,
 } from '@bvr/contracts';
 import {
   executeCommandInTx, extendCheckoutForClassB, GatewayError, regenerateStatusToken, runClassB, STORE_OPEN_FOR_CHECKOUT,
@@ -19,6 +19,7 @@ import { claimFor, commandClassA, COOKIE_MAX_AGE_S, resultToHttp, sendOut, type 
 import { ApiError } from '../plugins/errorHandler.js';
 import { clientIp } from '../plugins/clientIp.js';
 import type { Adapters } from '../adapters/index.js';
+import { CF_ORDER_EXPIRY_MIN } from '../adapters/cashfree.js';
 import { codLimits, currentMenuVersion, GST_MODE, lookupCart, priceLines, storeNow, zoneById, zoneFees, type PricedLine } from '../checkout/catalog.js';
 import { custSessPhone, mintOrderSess, orderSessCheckout, orderSessMinter } from '../plugins/customerSessions.js';
 
@@ -348,6 +349,33 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
        LIMIT 1`.execute(db)).rows[0];
     const token = o ? regenerateStatusToken(bridge.exec.keys, o.id, o.status_token) : null;
     return { attempt_status: a.status, ...(o && token ? { order_id: o.id, status_token: token } : {}) };
+  } });
+
+  // --------------------------------------------------------------------------------------------- A-23
+
+  // The customer's page behind a hosted doorstep QR (BD-78), also Cashfree's return page. Public: whoever holds the QR
+  // may pay that order, and learns only the amount. Anything that is not a doorstep QR somebody was shown is a 404.
+  // Cashfree is asked each time because we never store a payment session; only an attempt still PENDING costs a call.
+  routes.register('A-23', { handler: async (req, reply): Promise<DoorstepCheckout> => {
+    void reply.header('cache-control', 'no-store');
+    const { attemptId } = AttemptIdParamsSchema.parse(req.params);
+    const read = async () => (await sql<{ status: string; gid: string; amount: number }>`
+      SELECT status, gateway_order_id AS gid, amount_paise AS amount FROM payment_attempts
+       WHERE id = ${attemptId}::uuid AND purpose = 'DOORSTEP_COD_UPI' AND status <> 'INITIATED'`.execute(db)).rows[0];
+    let a = await read();
+    if (!a) throw new ApiError('NOT_FOUND');
+    if (a.status === 'PENDING') {
+      const o = await adapters.cashfree.getOrder(a.gid);
+      if (o.kind !== 'ok' || (o.value.status === 'ACTIVE' && o.value.paymentSessionId === null)) throw new ApiError('GATEWAY_TIMEOUT_RETRY', { retryAfterS: 2 });
+      if (o.value.status === 'ACTIVE') {
+        return { status: 'OPEN', payment_session_id: o.value.paymentSessionId!, amount_paise: a.amount, expires_at: o.value.expiresAt ?? new Date(deps.now() + CF_ORDER_EXPIRY_MIN.doorstep * 60_000).toISOString() };
+      }
+      if (o.value.status !== 'PAID') return { status: 'CLOSED' };
+      await deps.reconcile(attemptId); // back from paying, before the webhook: settle it now
+      a = (await read())!;
+      if (a.status === 'PENDING') throw new ApiError('GATEWAY_TIMEOUT_RETRY', { retryAfterS: 2 }); // paid but not readable yet
+    }
+    return { status: a.status === 'CAPTURED' ? 'PAID' : 'CLOSED' };
   } });
 }
 

@@ -35,6 +35,7 @@ describe('loadConfig (DX §4.2)', () => {
     expect(c.NODE_ENV).toBe('development');
     expect(c.PORT).toBe(3000);
     expect(c.CASHFREE_ADAPTER).toBe('mock');
+    expect(c.CASHFREE_DOORSTEP_QR_MODE).toBe('hosted_url'); // BD-78: works without Cashfree's S2S approval
     expect(c.SMS_FALLBACK_ENABLED).toBe(false);
     expect(c.JWT_SECRET_PREV).toBeUndefined();
     expect(c.OTP_ENC_KEY_PREV).toBeUndefined();
@@ -53,6 +54,7 @@ describe('loadConfig (DX §4.2)', () => {
     ['APP_ORIGIN', 'not a url'],
     ['PORT', '70000'],
     ['CASHFREE_ADAPTER', 'stripe'],
+    ['CASHFREE_DOORSTEP_QR_MODE', 'upi'],
     ['WA_ADAPTER', 'twilio'],
     ['LOG_LEVEL', 'verbose'],
     ['DATABASE_URL', ''],

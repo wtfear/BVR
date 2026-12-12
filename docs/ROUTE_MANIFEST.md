@@ -142,6 +142,7 @@ its DTO **before** any code; it is listed here only once defined.
 | A-20 | POST | `/api/admin/devices/:id/revoke` | ADMIN | **DEFINED: BD-08.4** (BD-64) |
 | A-21 | POST | `/api/admin/security/recovery-codes` | ADMIN (sends an OTP step-up) | **DEFINED: BD-08.4** (BD-64) |
 | A-22 | POST | `/api/admin/security/recovery-codes/confirm` | ADMIN | **DEFINED: BD-08.4** (BD-64) |
+| A-23 | GET | `/api/payments/:attemptId/doorstep` | Public (attempt id from the doorstep QR; zero PII) | **DEFINED: BD-08.7** (BD-78) |
 | A-9 | * | `/api/dev/*` (mock WA ring buffer, `simulate-131042`, …) — **only when `NODE_ENV !== 'production'`** | dev | PENDING |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.

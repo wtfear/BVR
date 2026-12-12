@@ -144,6 +144,8 @@ export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
   { id: 'A-20', method: 'POST', path: '/api/admin/devices/:id/revoke', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
   { id: 'A-21', method: 'POST', path: '/api/admin/security/recovery-codes', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '10/h/user' },
   { id: 'A-22', method: 'POST', path: '/api/admin/security/recovery-codes/confirm', decision: 'BD-08.4', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '30/m/user' },
+  // The customer's side of the hosted doorstep QR (BD-78)
+  { id: 'A-23', method: 'GET', path: '/api/payments/:attemptId/doorstep', decision: 'BD-08.7', auth: 'Public (attempt id from the QR)', roles: [], idempotency: 'NONE', rateLimit: '30/m/IP' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

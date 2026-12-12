@@ -29,6 +29,8 @@ const ApiEnvSchema = z.object({
   CASHFREE_ENV: z.enum(['sandbox', 'production']),
   CASHFREE_CLIENT_ID: z.string().min(1),
   CASHFREE_CLIENT_SECRET: z.string().min(1),
+  /** What the rider's doorstep QR opens (BD-78). `s2s_qrcode` needs Cashfree's server-to-server approval. */
+  CASHFREE_DOORSTEP_QR_MODE: z.preprocess(blankToUndefined, z.enum(['hosted_url', 's2s_qrcode']).default('hosted_url')),
 
   WA_ADAPTER: z.enum(['mock', 'meta']),
   META_WA_ACCESS_TOKEN: z.string().min(1),

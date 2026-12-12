@@ -66,12 +66,16 @@ describe('createOrder (POST /pg/orders)', () => {
     });
   });
 
-  it('a doorstep order (no checkout session) carries no return_url and lives 5 minutes (C1:L225)', async () => {
+  it('a doorstep order (no checkout session) lives 5 minutes (C1:L225) and returns only to the page it was given (BD-78)', async () => {
     let body = '';
     agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('ACTIVE') }; });
     await cf().createOrder({ ...input, checkoutSessionId: null });
     expect(JSON.parse(body)).toMatchObject({ order_meta: { payment_methods: 'upi' }, order_expiry_time: '2026-12-11T15:35:01+05:30' });
     expect((JSON.parse(body) as { order_meta: unknown }).order_meta).toEqual({ payment_methods: 'upi' });
+    const returnUrl = `${ORIGIN}/pay/doorstep?aid=${input.attemptId}`;
+    agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('ACTIVE') }; });
+    await cf().createOrder({ ...input, checkoutSessionId: null, returnUrl });
+    expect((JSON.parse(body) as { order_meta: unknown }).order_meta).toEqual({ return_url: returnUrl, payment_methods: 'upi' });
   });
 
   it('refuses amounts outside 1 … 5000 rupees (RT-14) and bad ids before any network call', async () => {

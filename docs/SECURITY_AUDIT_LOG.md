@@ -465,3 +465,16 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Found in this pass | **FIXED** | Recon would have moved an unseen doorstep attempt to `PENDING`, so the rider could neither show a QR nor open another one. |
 | Mutants | **PASS** | 28 mutants: 26 caught (two after adding the missing assertion: another rider's history, a cash note with a phone number), 1 equivalent (Txn 2 checks the QR state again), 1 showed a duplicate check, which was removed. |
 | Unbuilt | **OPEN** | Cashfree server-to-server access for the QR (owner, before launch); sandbox check of the QR call; sweep of unseen `INITIATED` attempts (2.13); live screens (2.12). |
+
+### 2026-12-12 — Hosted doorstep checkout and public lookup A-23 (BD-78) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 public access | **PASS** | A-23 opens only a doorstep attempt that was shown to a rider. An unknown id, a checkout attempt and an unshown QR are the same 404. It can only lead to paying that order. |
+| S2 PII | **PASS** | The strict response has the payment session, amount and expiry only; the QR address has the attempt id only (`delivery.pg16`). |
+| S6 money | **PASS** | Paid but not yet reported → settled once by the normal recon path. After expiry, cash or a failed try the page is closed. A failed try also closes the Cashfree order, so a second try is not paid into a closed attempt. |
+| S8 limits | **PASS** | 30/min per IP; only a `PENDING` attempt costs a Cashfree call; `no-store`. |
+| S3 / S4 / S7 | **PASS** | Read by GET, no cookies; the id is validated as a UUID and passed as a parameter; no Cashfree credential leaves the server (a payment session is made for the browser). |
+| Found in this pass | **FIXED** | An open order returned without its session showed the customer "closed"; now it asks to retry. |
+| Mutants | **PASS** | 10: all caught (one after adding the missing return-page assertion). |
+| Unbuilt | **OPEN** | The `/pay/doorstep` page (Slice 3): until then the hosted QR opens nothing. Cashfree sandbox run and domain whitelisting before launch. |

@@ -24,9 +24,10 @@ export interface CreateOrderInput {
   /** Cashfree customer_id: alphanumeric, 3-50. */
   customerId: string;
   phoneE164: string;
-  /** Checkout orders carry the G1 return URL; doorstep (rider QR) orders have none. */
+  /** Checkout orders carry the G1 return URL; a doorstep order has none unless `returnUrl` names its page (BD-78). */
   checkoutSessionId: string | null;
   attemptId: string;
+  returnUrl?: string;
 }
 export interface RefundInput { gatewayOrderId: string; refundId: string; amountPaise: number; speed: 'STANDARD' | 'INSTANT'; note: string }
 
@@ -189,10 +190,11 @@ export function createCashfree(c: CashfreeConfig, deps: HttpDeps & { now?: () =>
       const phone = IN_MOBILE_RE.exec(i.phoneE164)?.[1];
       if (!phone) throw new Error('customer phone must be an Indian mobile in E.164');
       const meta: Record<string, string> = { payment_methods: 'upi' }; // RT-14: UPI only
-      if (i.checkoutSessionId !== null) {
-        // G1 (DX:L17): the WebView-safe return page; Cashfree allows 250 characters.
-        meta.return_url = `${c.appOrigin}/order/return?sid=${encodeURIComponent(i.checkoutSessionId)}&aid=${encodeURIComponent(i.attemptId)}`;
-        if (meta.return_url.length > 250) throw new Error('return_url longer than 250 characters');
+      // G1 (DX:L17): the WebView-safe return page; Cashfree allows 250 characters.
+      const back = i.checkoutSessionId !== null ? `${c.appOrigin}/order/return?sid=${encodeURIComponent(i.checkoutSessionId)}&aid=${encodeURIComponent(i.attemptId)}` : i.returnUrl;
+      if (back !== undefined) {
+        if (back.length > 250) throw new Error('return_url longer than 250 characters');
+        meta.return_url = back;
       }
       const body = withAmount({
         order_id: i.gatewayOrderId, order_currency: 'INR',

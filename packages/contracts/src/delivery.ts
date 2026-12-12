@@ -49,8 +49,17 @@ export const SubmitOtpBodySchema = z.strictObject({ expected_version: version, o
 export const OfflineHandoverBodySchema = z.strictObject(CompleteOfflineHandoverInputSchema.shape);
 export const RequestFailureBodySchema = z.strictObject({ expected_version: version, reason: text(200) });
 export const ReportRevokedCashBodySchema = z.strictObject({ note: text(200).optional() });
+/** HOSTED_URL: draw `qr_payload` (= `payment_link_url`, our /pay/doorstep page) as a QR. UPI_QR: `qr_payload` is a ready PNG data URL (BD-78). */
+export const DOORSTEP_QR_MODES = ['HOSTED_URL', 'UPI_QR'] as const;
 export const DoorstepQrResponseSchema = z.strictObject({
-  attempt_id: z.uuid(), gateway_order_id: z.string(), payment_link_url: z.url().nullable(),
-  /** A ready PNG (data URL) of one dynamic UPI QR. */
+  attempt_id: z.uuid(), gateway_order_id: z.string(), qr_mode: z.enum(DOORSTEP_QR_MODES), payment_link_url: z.url().nullable(),
   qr_payload: z.string(), expires_at: ts,
 });
+
+// ---- A-23 (BD-08.7): what the customer's phone needs to open Cashfree's hosted checkout. Public, so nothing personal.
+export const DoorstepCheckoutResponseSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('OPEN'), payment_session_id: z.string(), amount_paise: paise, expires_at: ts }),
+  z.strictObject({ status: z.literal('PAID') }),
+  z.strictObject({ status: z.literal('CLOSED') }),
+]);
+export type DoorstepCheckout = z.infer<typeof DoorstepCheckoutResponseSchema>;

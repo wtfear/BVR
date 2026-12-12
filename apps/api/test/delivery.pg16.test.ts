@@ -1,8 +1,8 @@
 // Delivery Boy routes #40-#49 on live PG16 (Slice 2.11, BD-77): API:L194-L203; C1 SM4/SM5 rows; AT-03; AT-04 server
 // side; RT-03, RT-04. Requests go through the real login, guards, idempotency and executor.
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { randomUUID } from 'node:crypto';
-import { DoorstepQrResponseSchema, RiderBagsResponseSchema, RiderHistoryResponseSchema, type RiderBag } from '@bvr/contracts';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { createHmac, randomUUID } from 'node:crypto';
+import { DoorstepCheckoutResponseSchema, DoorstepQrResponseSchema, RiderBagsResponseSchema, RiderHistoryResponseSchema, type RiderBag } from '@bvr/contracts';
 import { ASSIGNMENT_PIN_PURPOSE, open as unseal } from '@bvr/fsm';
 import { MockCashfree } from '../src/adapters/cashfree.js';
 import { AuthHarness, code, COUNTER, reason, RIDER, RIDER2, type Res } from './support/authHarness.js';
@@ -153,14 +153,28 @@ describe('#42 / #43 / #46 / #48 the doorstep steps', () => {
   });
 });
 
+/** The app with the other doorstep setting (BD-78); a restart also opens new rate-limit windows. */
+const qrMode = async (m: 'hosted_url' | 's2s_qrcode') => { h.config = { ...h.config, CASHFREE_DOORSTEP_QR_MODE: m }; await h.restart(); };
+const payUrl = (attemptId: string) => `${h.config.APP_ORIGIN}/pay/doorstep?aid=${attemptId}`;
+
 describe('#44 doorstep QR (RT-03, AT-03)', () => {
-  it('two taps at once share one attempt; the QR can be shown again; a UPI payment settles the COD and no cash is owed', async () => {
+  afterAll(() => qrMode('hosted_url'));
+  it.each([
+    { mode: 'hosted_url', shows: 'the address of the hosted checkout page', upiQrCalls: 0, answer: (id: string) => ({ qr_mode: 'HOSTED_URL', payment_link_url: payUrl(id), qr_payload: payUrl(id) }) },
+    { mode: 's2s_qrcode', shows: 'a ready UPI QR', upiQrCalls: 3, answer: () => ({ qr_mode: 'UPI_QR', payment_link_url: null, qr_payload: expect.stringMatching(/^data:image\/png;base64,/) }) },
+  ] as const)('$mode shows $shows: two taps at once share one attempt; the QR can be shown again; a UPI payment settles the COD and no cash is owed', async (m) => {
+    await qrMode(m.mode);
+    const upiQr = vi.spyOn(cf, 'createUpiQr'), create = vi.spyOn(cf, 'createOrder');
     const p = await atDoor();
     const taps = await Promise.all([act(p.aid, 'doorstep-qr'), act(p.aid, 'doorstep-qr')]);
     const [a] = await attempts(p.order);
     for (const r of [...taps, await act(p.aid, 'doorstep-qr')]) { // the third: the rider's page reloaded
-      expect([r.statusCode, DoorstepQrResponseSchema.parse(r.json())]).toEqual([201, { attempt_id: a!.id, gateway_order_id: a!.gid, payment_link_url: null, qr_payload: expect.stringMatching(/^data:image\/png;base64,/), expires_at: expect.any(String) }]);
+      expect([r.statusCode, DoorstepQrResponseSchema.parse(r.json())]).toEqual([201, { attempt_id: a!.id, gateway_order_id: a!.gid, ...m.answer(a!.id), expires_at: expect.any(String) }]);
     }
+    expect(upiQr).toHaveBeenCalledTimes(m.upiQrCalls);
+    expect(create.mock.calls.find(([i]) => i.attemptId === a!.id)![0].returnUrl).toBe(m.mode === 'hosted_url' ? payUrl(a!.id) : undefined); // where Cashfree sends the customer after paying
+    upiQr.mockRestore();
+    create.mockRestore();
     const ttl = Date.parse((taps[0]!.json() as { expires_at: string }).expires_at) - Date.now();
     expect(ttl).toBeGreaterThan(4 * 60_000);
     expect(ttl).toBeLessThanOrEqual(5 * 60_000 + 1000); // what the customer really has (C1:L225), not our 17 min recon window
@@ -176,11 +190,12 @@ describe('#44 doorstep QR (RT-03, AT-03)', () => {
   });
 
   it.each([
-    { name: 'create timed out', script: () => cf.next('createOrder', { kind: 'unknown' }), first: 'INITIATED', after: ['PENDING'] },
-    { name: 'the QR call timed out', script: () => cf.next('createUpiQr', { kind: 'unknown' }), first: 'INITIATED', after: ['PENDING'] },
-    { name: 'create refused', script: () => cf.next('createOrder', { kind: 'failed', value: { status: 400, code: 'x' } }), first: 'FAILED', after: ['FAILED', 'PENDING'] },
-    { name: 'the QR call refused', script: () => cf.next('createUpiQr', { kind: 'failed', value: { status: 400, code: 'request_failed' } }), first: 'FAILED', after: ['FAILED', 'PENDING'] },
-  ])('$name: 503 to retry, the COD stays UNCOLLECTED, and the next tap shows a QR', async (c) => {
+    { mode: 'hosted_url', name: 'create timed out', script: () => cf.next('createOrder', { kind: 'unknown' }), first: 'INITIATED', after: ['PENDING'] },
+    { mode: 's2s_qrcode', name: 'the QR call timed out', script: () => cf.next('createUpiQr', { kind: 'unknown' }), first: 'INITIATED', after: ['PENDING'] },
+    { mode: 'hosted_url', name: 'create refused', script: () => cf.next('createOrder', { kind: 'failed', value: { status: 400, code: 'x' } }), first: 'FAILED', after: ['FAILED', 'PENDING'] },
+    { mode: 's2s_qrcode', name: 'the QR call refused', script: () => cf.next('createUpiQr', { kind: 'failed', value: { status: 400, code: 'request_failed' } }), first: 'FAILED', after: ['FAILED', 'PENDING'] },
+  ] as const)('$mode, $name: 503 to retry, the COD stays UNCOLLECTED, and the next tap shows a QR', async (c) => {
+    await qrMode(c.mode);
     const p = await atDoor(), key = randomUUID();
     c.script();
     const r = await act(p.aid, 'doorstep-qr', {}, RIDER, key);
@@ -217,6 +232,70 @@ describe('#44 doorstep QR (RT-03, AT-03)', () => {
     const late = await act(p.aid, 'doorstep-qr');
     expect([...status(late), reason(late)]).toEqual([409, 'INVALID_STATE_TRANSITION', 'QR_EXPIRED_SWITCH_TO_CASH']);
     expect((await act(p.aid, 'switch-cash')).json()).toMatchObject({ cod_status: 'CASH_COLLECTED' });
+  });
+});
+
+describe('A-23 the customer opens the hosted doorstep checkout (BD-78)', () => {
+  beforeAll(() => h.restart());
+  const open = (id: string) => h.t.app.inject({ method: 'GET', url: `/api/payments/${id}/doorstep`, headers: { 'x-real-ip': h.ip() } });
+  const seen = async (id: string) => { const r = await open(id); expect(r.statusCode, r.body).toBe(200); return DoorstepCheckoutResponseSchema.parse(r.json()); };
+  const withQr = async () => { const p = await atDoor(); expect((await act(p.aid, 'doorstep-qr')).statusCode).toBe(201); return { ...p, a: (await attempts(p.order))[0]! }; };
+  const webhook = (type: string, gid: string, paise: number) => {
+    const raw = JSON.stringify({ type, data: { order: { order_id: gid }, payment: { cf_payment_id: randomUUID(), payment_amount: paise / 100, payment_message: 'Wrong UPI PIN', payment_group: 'upi' } } });
+    const ts = String(h.clock);
+    return h.t.app.inject({ method: 'POST', url: '/api/webhooks/cashfree', payload: raw, headers: { 'content-type': 'application/json', 'x-real-ip': h.ip(), 'x-webhook-timestamp': ts,
+      'x-webhook-signature': createHmac('sha256', h.config.CASHFREE_CLIENT_SECRET).update(ts + raw).digest('base64') } });
+  };
+
+  it('without signing in: only a shown doorstep QR opens, with nothing personal; paid is settled at once, even before the webhook', async () => {
+    const p = await withQr();
+    const r = await open(p.a.id);
+    expect([r.statusCode, r.headers['cache-control'], DoorstepCheckoutResponseSchema.parse(r.json())]).toEqual([200, 'no-store',
+      { status: 'OPEN', payment_session_id: `session_mock_${p.a.gid}`, amount_paise: p.total, expires_at: expect.any(String) }]);
+
+    for (const o of [{ kind: 'unknown' }, { kind: 'ok', value: { cfOrderId: null, orderId: p.a.gid, status: 'ACTIVE', paymentSessionId: null } }] as const) {
+      cf.next('getOrder', o); // no answer, or an open order without its session: try again, never "closed"
+      expect(status(await open(p.a.id))).toEqual([503, 'GATEWAY_TIMEOUT_RETRY']);
+    }
+    cf.markPaid(p.a.gid); // Cashfree sends the customer back to the page before its webhook arrives
+    expect([await seen(p.a.id), await seen(p.a.id)]).toEqual([{ status: 'PAID' }, { status: 'PAID' }]);
+    expect(await bag(p.aid)).toMatchObject({ status: 'AWAITING_OTP', cod_status: 'SETTLED_VIA_PG', collect_paise: 0 });
+
+    const checkout = (await h.q<{ id: string }>(`SELECT id FROM payment_attempts WHERE purpose = 'CHECKOUT_PREPAID' LIMIT 1`)).rows[0]!.id;
+    const q = await atDoor();
+    cf.next('createOrder', { kind: 'unknown' });
+    await act(q.aid, 'doorstep-qr');
+    for (const id of [randomUUID(), checkout, (await attempts(q.order))[0]!.id]) expect(status(await open(id)), id).toEqual([404, 'NOT_FOUND']); // unknown; a checkout payment; a QR nobody was shown
+    expect(status(await open('not-a-uuid'))).toEqual([400, 'VALIDATION_ERROR']);
+  });
+
+  it('closed means closed: after expiry, after cash, and after a failed try, which also closes the Cashfree order so no second try can be paid into it', async () => {
+    const late = await withQr();
+    cf.setStatus(late.a.gid, 'EXPIRED');
+    expect(await seen(late.a.id)).toEqual({ status: 'CLOSED' });
+
+    const paidCash = await withQr();
+    expect((await act(paidCash.aid, 'switch-cash')).statusCode).toBe(200);
+    expect(await seen(paidCash.a.id)).toEqual({ status: 'CLOSED' });
+
+    for (const [type, to] of [['PAYMENT_FAILED_WEBHOOK', 'FAILED'], ['PAYMENT_USER_DROPPED_WEBHOOK', 'USER_DROPPED']] as const) {
+      const p = await withQr();
+      if (to === 'USER_DROPPED') cf.next('terminateOrder', { kind: 'unknown' }); // best effort: Cashfree still gets its 200
+      expect((await webhook(type, p.a.gid, p.total)).statusCode).toBe(200);
+      expect([(await attempts(p.order))[0]!.status, await cf.getOrder(p.a.gid)]).toMatchObject([to, { value: { status: to === 'FAILED' ? 'TERMINATED' : 'ACTIVE' } }]);
+      expect(await seen(p.a.id)).toEqual({ status: 'CLOSED' });
+      const again = await act(p.aid, 'doorstep-qr');
+      expect([...status(again), reason(again)]).toEqual([409, 'INVALID_STATE_TRANSITION', 'QR_EXPIRED_SWITCH_TO_CASH']);
+      expect((await act(p.aid, 'switch-cash')).json()).toMatchObject({ cod_status: 'CASH_COLLECTED' });
+    }
+
+    await qrMode('s2s_qrcode'); // a native QR ends by itself on a failed try: nothing more is sent
+    const native = await withQr();
+    const stop = vi.spyOn(cf, 'terminateOrder');
+    expect((await webhook('PAYMENT_FAILED_WEBHOOK', native.a.gid, native.total)).statusCode).toBe(200);
+    expect([(await attempts(native.order))[0]!.status, stop.mock.calls.length]).toEqual(['FAILED', 0]);
+    stop.mockRestore();
+    await qrMode('hosted_url');
   });
 });
 

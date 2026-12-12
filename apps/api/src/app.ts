@@ -164,10 +164,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerStaffOrderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRiderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRefundRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters });
-    registerAssignmentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
+    registerAssignmentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id),
+      qrMode: deps.config.CASHFREE_DOORSTEP_QR_MODE, appOrigin: deps.config.APP_ORIGIN });
     registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
-    registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, now: deps.now ?? Date.now });
+    registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });
   }
   return app;
 }

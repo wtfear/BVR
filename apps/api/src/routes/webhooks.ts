@@ -57,7 +57,7 @@ export function cashfreeSignatureOk(secret: string, ts: string | null, sig: stri
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; clientSecret: string; now: () => number }): void {
+export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; clientSecret: string; now: () => number; /** hosted doorstep checkout (BD-78) */ closeFailedDoorstep: boolean }): void {
   const { db, bridge, adapters } = deps;
 
   routes.register(80, {
@@ -86,7 +86,7 @@ export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       if (!attemptId) { req.log.warn({ gid }, 'cashfree webhook for an unknown order'); return { ok: true }; }
       // The customer can pay before the create's Txn 2 commits (attempt still INITIATED): not a refusal, just early.
       // Answer 503 with nothing recorded so Cashfree retries; recon also settles it (BD-44d).
-      const st = (await sql<{ status: string }>`SELECT status FROM payment_attempts WHERE id = ${attemptId}::uuid`.execute(db)).rows[0];
+      const st = (await sql<{ status: string; purpose: string }>`SELECT status, purpose FROM payment_attempts WHERE id = ${attemptId}::uuid`.execute(db)).rows[0];
       if (st?.status === 'INITIATED') throw new ApiError('SERVICE_UNAVAILABLE');
 
       // 4. stale or future-dated: Cashfree's live order state decides (Invariant 2)
@@ -125,6 +125,14 @@ export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       }
       if (r === 'DUPLICATE') return { ok: true };
       if (r.refused) { req.log.warn({ gid, type, refused: r.refused }, 'cashfree webhook refused'); return { ok: true }; }
+
+      // C1:L228-L229 close the attempt on its first failed or dropped try, but Cashfree's hosted page would let the
+      // customer try again and we would only refund that money. So the Cashfree order is closed too (owner, BD-78).
+      // Best effort after COMMIT: a payment that still arrives is refunded as a late capture (C1:L233).
+      if (deps.closeFailedDoorstep && event !== 'PAYMENT_SUCCESS' && st?.purpose === 'DOORSTEP_COD_UPI') {
+        const t = await adapters.cashfree.terminateOrder(gid).catch(() => null);
+        if (t?.kind !== 'ok') req.log.warn({ gid }, 'failed doorstep payment: Cashfree order not closed');
+      }
 
       // The customer's ngr_order_sess now also names the order (readers join on the checkout session anyway).
       const order = r.transitions.find((t) => t.machine === 'order' && t.from === null)?.id;

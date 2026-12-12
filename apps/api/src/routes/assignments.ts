@@ -5,7 +5,7 @@ import { sql, type DB, type Kysely } from '@bvr/db';
 import { GatewayError, OTP_MAX_ATTEMPTS, executeCommandInTx, lockRows, openDoorstepAttempt, reportRevokedCash, runClassA, runClassB, type Command, type ExternalOutcome, type IdempotentResult, type TxCtx } from '@bvr/fsm';
 import {
   AssignmentIdParamsSchema, ERROR_CATALOG, HandoverStepBodySchema, OfflineHandoverBodySchema, ReportRevokedCashBodySchema, RequestFailureBodySchema, RiderHistoryQuerySchema,
-  SubmitOtpBodySchema, type ErrorCode,
+  SubmitOtpBodySchema, type DOORSTEP_QR_MODES, type ErrorCode,
 } from '@bvr/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Registry } from '../registry.js';
@@ -55,6 +55,8 @@ const moved = (d: Door) => refuse(d.status === 'REVOKED' ? 'ASSIGNMENT_REVOKED' 
 
 export function registerAssignmentRoutes(routes: Registry, deps: {
   db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; now: () => number; reconcile: (attemptId: string) => Promise<ReconResult>;
+  /** CASHFREE_DOORSTEP_QR_MODE and the site the hosted page lives on (BD-78). */
+  qrMode: 'hosted_url' | 's2s_qrcode'; appOrigin: string;
 }): void {
   const { db, bridge } = deps;
   const cf = deps.adapters.cashfree;
@@ -123,11 +125,14 @@ export function registerAssignmentRoutes(routes: Registry, deps: {
   // ------------------------------------------------------------------------------------------------ #44 doorstep QR
 
   interface QrIntent { attemptId: string; gid: string; amountPaise: number; phone: string; customerId: string; sessionId: string; shown: boolean }
-  interface Qr { png: string; expiresAt: string }
+  interface Qr { mode: (typeof DOORSTEP_QR_MODES)[number]; payload: string; expiresAt: string }
+  const hosted = deps.qrMode === 'hosted_url';
+  /** The customer's page: it asks A-23 for the payment session and opens Cashfree's hosted UPI checkout. Only the attempt id, nothing personal. */
+  const payPage = (attemptId: string) => `${deps.appOrigin}/pay/doorstep?aid=${attemptId}`;
 
   async function qrCall(i: QrIntent): Promise<ExternalOutcome<Qr>> {
     const o = i.shown ? await cf.getOrder(i.gid)
-      : await cf.createOrder({ gatewayOrderId: i.gid, amountPaise: i.amountPaise, customerId: `c${i.customerId.replaceAll('-', '')}`, phoneE164: i.phone, checkoutSessionId: null, attemptId: i.attemptId });
+      : await cf.createOrder({ gatewayOrderId: i.gid, amountPaise: i.amountPaise, customerId: `c${i.customerId.replaceAll('-', '')}`, phoneE164: i.phone, checkoutSessionId: null, attemptId: i.attemptId, ...(hosted ? { returnUrl: payPage(i.attemptId) } : {}) });
     if (o.kind !== 'ok') return o;
     if (o.value.status === 'PAID') {
       await deps.reconcile(i.attemptId);
@@ -135,9 +140,11 @@ export function registerAssignmentRoutes(routes: Registry, deps: {
     }
     if (o.value.status !== 'ACTIVE') return { kind: 'failed', value: 'CLOSED' };
     if (o.value.paymentSessionId === null) return { kind: 'unknown' };
+    const expiresAt = o.value.expiresAt ?? new Date(deps.now() + CF_ORDER_EXPIRY_MIN.doorstep * 60_000).toISOString();
+    if (hosted) return { kind: 'ok', value: { mode: 'HOSTED_URL', payload: payPage(i.attemptId), expiresAt } };
     const q = await cf.createUpiQr(o.value.paymentSessionId);
     if (q.kind !== 'ok') return q;
-    return { kind: 'ok', value: { png: q.value.qrPayload, expiresAt: o.value.expiresAt ?? new Date(deps.now() + CF_ORDER_EXPIRY_MIN.doorstep * 60_000).toISOString() } };
+    return { kind: 'ok', value: { mode: 'UPI_QR', payload: q.value.qrPayload, expiresAt } };
   }
 
   // Txn 1 leaves the COD UNCOLLECTED; only a QR we can show turns it UPI_QR_PENDING (C1:L394). Until then every tap works
@@ -187,7 +194,7 @@ export function registerAssignmentRoutes(routes: Registry, deps: {
           }
           return stored(moved(d));
         }
-        return stored({ status: 201, body: { attempt_id: i.attemptId, gateway_order_id: i.gid, payment_link_url: null, qr_payload: o.value.png, expires_at: o.value.expiresAt } });
+        return stored({ status: 201, body: { attempt_id: i.attemptId, gateway_order_id: i.gid, qr_mode: o.value.mode, payment_link_url: o.value.mode === 'HOSTED_URL' ? o.value.payload : null, qr_payload: o.value.payload, expires_at: o.value.expiresAt } });
       },
     });
     if (stop !== null) await cf.terminateOrder(stop).catch(() => undefined); // best effort: a payment that still arrives is refunded (C1:L233)
