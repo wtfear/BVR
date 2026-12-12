@@ -199,6 +199,8 @@ export interface StaffAuth {
   /** BD-64(1): every session of `staffId` below `minTokenVersion` just ended (the SSE hub closes its streams). */
   onSessionsRevoked(fn: RevokedListener): () => void;
   notifySessionsRevoked(staffId: string, minTokenVersion: number): void;
+  /** Accounts that still have a usable session: active, with an open refresh token. Missing = the session is over. */
+  liveSessions(staffIds: string[]): Promise<Map<string, { role: string; tokenVersion: number }>>;
   readonly keys: SecretKeys;
 }
 
@@ -385,6 +387,13 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
     verifyEstimateMs: () => estimateMs,
     onSessionsRevoked(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     notifySessionsRevoked: notify,
+
+    async liveSessions(staffIds) {
+      const rows = await db.selectFrom('staff_users as u').select(['u.id', 'u.role', 'u.token_version']).where('u.id', 'in', staffIds).where('u.is_active', '=', true)
+        .where((eb) => eb.exists(eb.selectFrom('staff_refresh_tokens as t').select('t.id').whereRef('t.staff_user_id', '=', 'u.id')
+          .where('t.revoked_at', 'is', null).where('t.expires_at', '>', new Date(deps.now())))).execute();
+      return new Map(rows.map((r) => [r.id, { role: r.role, tokenVersion: r.token_version }]));
+    },
 
     async authenticate(req) {
       const tok = req.cookies?.[AT_COOKIE];
@@ -585,6 +594,7 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
 
     async logout(who, reply) {
       if (UUID_RE.test(who.sessionId)) await revokeChain(db, who.sessionId, deps.now());
+      notify(who.id, who.tokenVersion + 1); // one device per person (BD-64(1)): their live streams end with it
       void reply.clearCookie(AT_COOKIE, { httpOnly: true, secure: true, sameSite: 'lax', path: AT_PATH });
       void reply.clearCookie(RT_COOKIE, { httpOnly: true, secure: true, sameSite: 'strict', path: RT_PATH });
     },

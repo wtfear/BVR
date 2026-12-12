@@ -16,6 +16,7 @@ import { findAttemptByGatewayOrderId, type Command, type ExecResult, type TxCtx 
 import type { FastifyRequest } from 'fastify';
 import type { Registry } from '../registry.js';
 import type { BridgeDeps } from '../bridge.js';
+import type { StaffEventSink } from '../realtime/staffEvents.js';
 import type { Adapters } from '../adapters/index.js';
 import { railOf, rupeesToPaise } from '../adapters/cashfree.js';
 import { ApiError } from '../plugins/errorHandler.js';
@@ -57,7 +58,7 @@ export function cashfreeSignatureOk(secret: string, ts: string | null, sig: stri
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; clientSecret: string; now: () => number; /** hosted doorstep checkout (BD-78) */ closeFailedDoorstep: boolean }): void {
+export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; clientSecret: string; now: () => number; /** hosted doorstep checkout (BD-78) */ closeFailedDoorstep: boolean; events: StaffEventSink }): void {
   const { db, bridge, adapters } = deps;
 
   routes.register(80, {
@@ -86,7 +87,7 @@ export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       if (!attemptId) { req.log.warn({ gid }, 'cashfree webhook for an unknown order'); return { ok: true }; }
       // The customer can pay before the create's Txn 2 commits (attempt still INITIATED): not a refusal, just early.
       // Answer 503 with nothing recorded so Cashfree retries; recon also settles it (BD-44d).
-      const st = (await sql<{ status: string; purpose: string }>`SELECT status, purpose FROM payment_attempts WHERE id = ${attemptId}::uuid`.execute(db)).rows[0];
+      const st = (await sql<{ status: string; purpose: string; amount_paise: number }>`SELECT status, purpose, amount_paise FROM payment_attempts WHERE id = ${attemptId}::uuid`.execute(db)).rows[0];
       if (st?.status === 'INITIATED') throw new ApiError('SERVICE_UNAVAILABLE');
 
       // 4. stale or future-dated: Cashfree's live order state decides (Invariant 2)
@@ -119,8 +120,13 @@ export function registerWebhookRoutes(routes: Registry, deps: { db: Kysely<DB>; 
         if (!isUniqueViolation(e) && !isDeterministicRefusal(e)) throw e;
         // a guard refusal (amount mismatch, wrong state) or a cf_payment_id already on another attempt (audit
         // L208): recorded so Cashfree's retries stop, and logged for the Admin.
-        req.log.error({ gid, attemptId, type, refusal: isUniqueViolation(e) ? 'CF_PAYMENT_ID_REUSED' : (e as { detail?: unknown }).detail ?? 'INVALID_STATE_TRANSITION' }, 'cashfree webhook refused');
-        await sql`INSERT INTO webhook_events (provider, event_id, event_type) VALUES ('CASHFREE', ${eventId}, ${type}) ON CONFLICT DO NOTHING`.execute(db);
+        const refusal = isUniqueViolation(e) ? 'CF_PAYMENT_ID_REUSED' : (e as { detail?: unknown }).detail ?? 'INVALID_STATE_TRANSITION';
+        req.log.error({ gid, attemptId, type, refusal }, 'cashfree webhook refused');
+        const first = await sql`INSERT INTO webhook_events (provider, event_id, event_type) VALUES ('CASHFREE', ${eventId}, ${type}) ON CONFLICT DO NOTHING RETURNING 1`.execute(db);
+        // BD-75(c): the customer may have paid and there is no order to show it on. Once per payment, not per retry.
+        if (refusal === 'AMOUNT_MISMATCH' && st && first.rows.length === 1) {
+          deps.events.publish('PAYMENT_ALERT', { reason: refusal, gateway_order_id: gid, expected_paise: st.amount_paise, received_paise: Number.isNaN(amountPaise) ? null : amountPaise, detected_at: new Date(deps.now()).toISOString() });
+        }
         return { ok: true };
       }
       if (r === 'DUPLICATE') return { ok: true };

@@ -2,7 +2,7 @@
 // Wire format (C2:L470): `id: <event_seq>\nevent: <TYPE>\ndata: <JSON>\n\n`; HEARTBEAT is a comment frame
 // (`: heartbeat <epoch_sec>`) with no JSON payload. Schemas are strict: a producer can never smuggle extra
 // fields (e.g. customer PII to the kot channel). Where API §6 names a field but not its shape, the schema stays
-// minimal and is tightened by that field's BD-08 DTO.
+// minimal and is tightened by that field's BD-08 DTO. PAYMENT_ALERT is the 12th type (BD-08.8, owner 2026-12-12).
 import { z } from 'zod';
 import { PRINT_JOB_TYPES, PRINTER_ROLES, PRINTER_STATUSES, OVERRIDE_MODES } from './enums.js';
 
@@ -11,8 +11,11 @@ export const SSE_HEARTBEAT_SEC = 20;
 export const SSE_CHANNEL_NAMES = ['counter', 'kot', 'delivery', 'admin'] as const;
 export type SseChannel = (typeof SSE_CHANNEL_NAMES)[number];
 
+/** #83 query (API:L229). */
+export const SseStreamQuerySchema = z.strictObject({ channel: z.enum(SSE_CHANNEL_NAMES) });
+
 export const SSE_EVENT_TYPES = ['ORDER_EVENT', 'MENU_UPDATED', 'STORE_STATUS_UPDATED', 'RIDER_DUTY_UPDATED', 'RIDER_DEACTIVATED_WITH_BAGS',
-  'WA_BILLING_BLOCKED', 'PRINTER_HEALTH', 'KOT_PRINT_ALERT', 'HEARTBEAT', 'FULL_RESYNC', 'SERVER_RESTART'] as const;
+  'WA_BILLING_BLOCKED', 'PRINTER_HEALTH', 'KOT_PRINT_ALERT', 'HEARTBEAT', 'FULL_RESYNC', 'SERVER_RESTART', 'PAYMENT_ALERT'] as const;
 export type SseEventType = (typeof SSE_EVENT_TYPES)[number];
 
 const ALL = SSE_CHANNEL_NAMES;
@@ -28,6 +31,7 @@ export const SSE_CHANNELS = {
   HEARTBEAT: ALL,
   FULL_RESYNC: ALL,
   SERVER_RESTART: ALL,
+  PAYMENT_ALERT: ['counter', 'admin'],
 } as const satisfies Record<SseEventType, readonly SseChannel[]>;
 
 const uuid = z.uuid();
@@ -65,6 +69,12 @@ export const SSE_PAYLOAD_SCHEMAS = {
   }),
   FULL_RESYNC: z.strictObject({ reason: z.literal('GAP_EXCEEDS_200'), latest_seq: seq }),
   SERVER_RESTART: z.strictObject({ retry_ms: z.literal(SSE_RETRY_MS) }),
+  /** Cashfree reports a payment we refused: no order was made and the money is at Cashfree. Nothing about the customer. */
+  PAYMENT_ALERT: z.strictObject({
+    reason: z.literal('AMOUNT_MISMATCH'), gateway_order_id: z.string(), expected_paise: z.number().int().nonnegative(),
+    /** null when Cashfree's amount is not a whole number of paise. */
+    received_paise: z.number().int().nullable(), detected_at: ts,
+  }),
 } as const;
 
 export type SsePayload<T extends keyof typeof SSE_PAYLOAD_SCHEMAS> = z.infer<(typeof SSE_PAYLOAD_SCHEMAS)[T]>;

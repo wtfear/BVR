@@ -478,3 +478,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Found in this pass | **FIXED** | An open order returned without its session showed the customer "closed"; now it asks to retry. |
 | Mutants | **PASS** | 10: all caught (one after adding the missing return-page assertion). |
 | Unbuilt | **OPEN** | The `/pay/doorstep` page (Slice 3): until then the hosted QR opens nothing. Cashfree sandbox run and domain whitelisting before launch. |
+
+### 2026-12-12 — Slice 2.12 live staff screens #83 (BD-79) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization | **PASS** | Every role against every channel: own portals only, 403 otherwise, 401 without a session. A rider receives only orders they hold and their own assignment rows; after a reassignment they see their own `REVOKED` and nothing later (`sse.pg16`). |
+| S1 ended sessions | **PASS** | New login and logout close that person's streams within a second and nobody else's; revoked while opening → 401; a change made straight in the database is caught by the re-check. |
+| S2 PII | **PASS** | Payloads pass the strict contract schemas; a staff event with an extra field is dropped and its value is not logged. The raw bytes of all five screens for a full order hold no name, phone, address, UTR or status token. |
+| S3 CSRF | **PASS** | Read-only GET, `SameSite=Lax` cookie, no CORS header: another site cannot read the stream. |
+| S4 SQL / input | **PASS** | Parameterised only; channel is an enum, unknown or repeated query keys → 400; `Last-Event-ID` must be a BIGINT in digits. |
+| S6 races | **PASS** | AT-01 end to end; events committed while a screen opens arrive exactly once in both interleavings; swapped or lost commit signals cannot skip an event. |
+| S8 limits | **PASS** | 20 streams, 4 per person (oldest replaced), 64 KB slow-reader cut-off, bounded queue while opening. |
+| Found in this pass | **FIXED** | A live read that began before a replay could finish after it and send the same events twice. Logout did not signal the revoke. A first screen got events from before it connected as live ones while any other write transaction was open. |
+| Mutants | **PASS** | Mutation check: every seeded fault that changes behaviour is caught (survivors of the first run got stronger tests and were re-run); one is equivalent (revoke with the new session's own version). |
+| Unbuilt | **OPEN** | Place in the 12 s SIGTERM drain (2.16); load test with 20 screens on staging (AT-13). |

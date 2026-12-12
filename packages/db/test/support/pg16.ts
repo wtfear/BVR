@@ -62,6 +62,13 @@ export async function createTestDb(): Promise<TestDb> {
   };
 }
 
+/** An open admin connection, for tests that hold a transaction or a lock. The caller ends it. */
+export async function adminClient(db: TestDb): Promise<pg.Client> {
+  const c = new pg.Client({ connectionString: adminUrl(db.name) });
+  await c.connect();
+  return c;
+}
+
 /** Run one query as an admin inside the given test database. */
 export async function adminQuery<R extends pg.QueryResultRow = pg.QueryResultRow>(
   db: TestDb,

@@ -2,7 +2,8 @@
 // One SQL statement = one snapshot: the rows, their "committed before every open transaction" flag
 // (txid < pg_snapshot_xmin) and the safe head are read together, so the watermark can never pass a lower
 // event_seq that is still uncommitted (AT-01). The SSE hub (subscribe-first buffering, sentSeqs dedupe,
-// slow-consumer guard) is the api's job (Slice 2); this module only answers "what did this screen miss?".
+// slow-consumer guard) is the api's job (Slice 2.12); this module answers "what did this screen miss?" (replay)
+// and "what is new since the hub last looked, and who may see it?" (readNewEvents), with one set of role rules.
 //
 // Edge (Rule 4, recorded in BD-50): C2's rule "watermark = max(event_seq WHERE txid < snap_xmin)" alone could
 // pass an in-flight lower seq if an OLDER transaction committed a HIGHER seq after it. BD-07a makes that
@@ -39,10 +40,17 @@ export class ReplayInputError extends Error {
   }
 }
 
-function checkSeq(v: string): string {
+/** Throws unless `v` is a BIGINT in plain digits (a Last-Event-ID). */
+export function checkEventSeq(v: string): string {
   if (!SEQ_RE.test(v) || BigInt(v) > BIGINT_MAX) throw new ReplayInputError('last_event_id');
   return v;
 }
+/** R1: the aggregates a rider hears about, and whether assignment `da` lets its rider see event `e`. */
+const RIDER_AGGREGATES = sql`('order', 'assignment', 'cod')`;
+const riderMaySee = (e: 'e' | 'p') => sql`da.order_id = ${sql.ref(`${e}.order_id`)}
+                       AND CASE WHEN ${sql.ref(`${e}.aggregate`)} = 'assignment' THEN ${sql.ref(`${e}.aggregate_id`)} = da.id -- own assignment rows only
+                                ELSE da.status <> 'REVOKED' END`;
+
 function scopeFilter(scope: ReplayScope): RawBuilder<unknown> {
   switch (scope.channel) {
     case 'counter':
@@ -52,11 +60,9 @@ function scopeFilter(scope: ReplayScope): RawBuilder<unknown> {
       return sql`AND e.aggregate = 'order'`;
     case 'delivery': {
       if (typeof scope.riderId !== 'string' || !UUID_RE.test(scope.riderId)) throw new ReplayInputError('rider_id');
-      return sql`AND e.aggregate IN ('order', 'assignment', 'cod')
+      return sql`AND e.aggregate IN ${RIDER_AGGREGATES}
         AND EXISTS (SELECT 1 FROM delivery_assignments da
-                     WHERE da.order_id = e.order_id AND da.rider_id = ${scope.riderId}::uuid
-                       AND CASE WHEN e.aggregate = 'assignment' THEN e.aggregate_id = da.id -- own assignment rows only
-                                ELSE da.status <> 'REVOKED' END)`;
+                     WHERE da.rider_id = ${scope.riderId}::uuid AND ${riderMaySee('e')})`;
     }
     default:
       throw new ReplayInputError('channel');
@@ -68,13 +74,16 @@ function scopeFilter(scope: ReplayScope): RawBuilder<unknown> {
  * with NULL event columns when nothing matched.
  */
 export function buildReplayQuery(scope: ReplayScope, lastSeq: string): RawBuilder<ReplayRow> {
-  const filter = scopeFilter(scope);
-  return sql<ReplayRow>`
+  return pageQuery<ReplayRow>(scopeFilter(scope), lastSeq);
+}
+
+function pageQuery<R>(filter: RawBuilder<unknown>, lastSeq: string, extraColumns: RawBuilder<unknown> = sql``): RawBuilder<R> {
+  return sql<R>`
     WITH snap AS MATERIALIZED (SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xmin),
     page AS (
-      SELECT e.event_seq, e.txid, e.aggregate, e.order_id, e.from_status, e.to_status, e.metadata_json, e.created_at
+      SELECT e.event_seq, e.txid, e.aggregate, e.aggregate_id, e.order_id, e.from_status, e.to_status, e.metadata_json, e.created_at
         FROM order_state_events e
-       WHERE e.event_seq > ${checkSeq(lastSeq)}::bigint AND e.order_id IS NOT NULL ${filter}
+       WHERE e.event_seq > ${checkEventSeq(lastSeq)}::bigint AND e.order_id IS NOT NULL ${filter}
        ORDER BY e.event_seq
        LIMIT ${REPLAY_LIMIT + 1})
     SELECT h.head, r.*
@@ -87,7 +96,7 @@ export function buildReplayQuery(scope: ReplayScope, lastSeq: string): RawBuilde
                to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at,
                o.display_code, o.area_tag, o.kot_emergency_flagged, o.exception_reasons,
                (SELECT da.rider_id::text FROM delivery_assignments da
-                 WHERE da.order_id = o.id AND da.status <> 'REVOKED' ORDER BY da.created_at DESC, da.id DESC LIMIT 1) AS assigned_rider_id
+                 WHERE da.order_id = o.id AND da.status <> 'REVOKED' ORDER BY da.created_at DESC, da.id DESC LIMIT 1) AS assigned_rider_id${extraColumns}
           FROM page p CROSS JOIN snap JOIN orders o ON o.id = p.order_id
       ) r ON true
      ORDER BY r.seq_num NULLS FIRST`;
@@ -128,7 +137,7 @@ function payload(r: ReplayRow & { event_seq: string }): OrderEventPayload {
  * open transaction, so an uncommitted lower seq is re-read on the next reconnect instead of lost (RT-01).
  */
 export async function replayEvents<DB>(db: Kysely<DB>, scope: ReplayScope, lastEventId: string | null): Promise<ReplayResult> {
-  const last = lastEventId === null ? null : checkSeq(lastEventId);
+  const last = lastEventId === null ? null : checkEventSeq(lastEventId);
   const rows = (await buildReplayQuery(scope, last ?? String(BIGINT_MAX)).execute(db)).rows;
   const head = rows[0]?.head ?? '0';
   if (last === null) return { kind: 'EVENTS', events: [], safeSeq: head };
@@ -137,4 +146,43 @@ export async function replayEvents<DB>(db: Kysely<DB>, scope: ReplayScope, lastE
   let safe = BigInt(last);
   for (const r of found) if (r.safe === true && BigInt(r.event_seq) > safe) safe = BigInt(r.event_seq);
   return { kind: 'EVENTS', events: found.map(payload), safeSeq: safe.toString() };
+}
+
+/**
+ * Where a hub with no screens starts: the safe head, plus the events already committed above it (an older write
+ * transaction is still open). Those are the past: a first screen loads its own data and must not get them as news.
+ */
+export async function liveStart<DB>(db: Kysely<DB>): Promise<{ safeSeq: string; sent: string[] }> {
+  const r = (await sql<{ head: string; sent: string[] }>`
+    WITH snap AS MATERIALIZED (SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xmin),
+    h AS MATERIALIZED (SELECT COALESCE((SELECT x.event_seq FROM order_state_events x WHERE x.txid < (SELECT xmin FROM snap) ORDER BY x.event_seq DESC LIMIT 1), 0) AS head)
+    SELECT h.head::text AS head, ARRAY(SELECT e.event_seq::text FROM order_state_events e WHERE e.event_seq > h.head) AS sent FROM h`.execute(db)).rows[0]!;
+  return { safeSeq: r.head, sent: r.sent };
+}
+
+/** One new event with the riders who may see it (R1). counter and admin see all; kot only `order` rows (R2). */
+export interface NewEvent { event: OrderEventPayload; riders: readonly string[] }
+export interface NewEvents {
+  events: NewEvent[];
+  /** Everything up to here is committed and was returned by this call or an earlier one: the next `afterSeq`. */
+  safeSeq: string;
+  /** More rows are waiting: call again. */
+  more: boolean;
+}
+
+/**
+ * Order-linked events above `afterSeq` that the hub has not sent yet (`sent` = the ones it sent while an older
+ * transaction was still open). Read in event_seq order from one snapshot, so it does not matter in which order the
+ * post-commit signals arrive, or whether one is lost (BD-79).
+ */
+export async function readNewEvents<DB>(db: Kysely<DB>, afterSeq: string, sent: readonly string[]): Promise<NewEvents> {
+  const riders = sql`,
+               CASE WHEN p.aggregate IN ${RIDER_AGGREGATES}
+                    THEN ARRAY(SELECT DISTINCT da.rider_id::text FROM delivery_assignments da WHERE ${riderMaySee('p')}) ELSE '{}' END AS riders`;
+  const rows = (await pageQuery<ReplayRow & { riders: string[] }>(sql`AND e.event_seq <> ALL (${sent}::bigint[])`, afterSeq, riders).execute(db)).rows;
+  const found = rows.filter((r): r is ReplayRow & { riders: string[]; event_seq: string } => r.event_seq !== null);
+  const more = found.length > REPLAY_LIMIT;
+  const head = BigInt(rows[0]?.head ?? '0'), last = BigInt(found.at(-1)?.event_seq ?? '0'), after = BigInt(afterSeq);
+  const reached = more && last < head ? last : head;
+  return { events: found.map((r) => ({ event: payload(r), riders: r.riders })), safeSeq: (reached > after ? reached : after).toString(), more };
 }

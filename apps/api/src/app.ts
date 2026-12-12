@@ -27,7 +27,9 @@ import { registerRefundRoutes } from './routes/refunds.js';
 import { registerMenuAvailabilityRoutes } from './routes/menuAvailability.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
 import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
-import { NO_STAFF_EVENTS, type StaffEventSink } from './realtime/staffEvents.js';
+import type { StaffEventSink } from './realtime/staffEvents.js';
+import { createSseHub, type SseHub, type SseHubTimings } from './realtime/sseHub.js';
+import { registerStreamRoute } from './routes/stream.js';
 import { createReauthStore } from './customer/reauthStore.js';
 import { createReconciler, type ReconResult } from './workers/cfRecon.js';
 import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
@@ -51,10 +53,10 @@ export interface AppDeps {
   authDelay?: (ms: number) => Promise<void>;
   /** pg-boss enqueuer (server.ts, 2.16); absent = jobs dropped (the outbox sweep recovers). */
   jobs?: JobEnqueuer;
-  /** SSE hub (2.12); absent = no live order events. Print pushes always go to the app's own print hub. */
-  rt?: Pick<RealtimePublisher, 'emitEvents'>;
-  /** Live staff events that are not order events (PRINTER_HEALTH, KOT_PRINT_ALERT); the SSE hub (2.12). */
+  /** Test override: where staff events (PRINTER_HEALTH, KOT_PRINT_ALERT, …) go instead of the SSE hub. */
   staffEvents?: StaffEventSink;
+  /** Test override of the SSE heartbeat and session re-check times. */
+  sse?: SseHubTimings;
   /** Test override of the print socket's ping, pong and ACK times. */
   printHub?: PrintHubTimings;
   /** Cashfree / WhatsApp / Turnstile; default from config (mocks in dev, BD-65). */
@@ -70,7 +72,7 @@ export interface AppDeps {
 
 declare module 'fastify' {
   interface FastifyInstance {
-    commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters; printHub: PrintHub;
+    commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters; printHub: PrintHub; sseHub: SseHub;
     /** cf-recon for one attempt (worker jobs and the #12 live sync; BD-69). */
     reconcileAttempt(attemptId: string): Promise<ReconResult>;
   }
@@ -140,12 +142,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDeviceRoutes(app.bvrRoutes, { db: deps.db, auth: staffAuth, now: deps.now ?? Date.now });
   const cache = new CacheStore();
   app.decorate('cache', cache);
+  const sseHub = createSseHub({ db: deps.db, auth: staffAuth, log: app.log, maxConnections: routePolicy(83).rate.maxConnections!, ...(deps.sse ? { timings: deps.sse } : {}) });
+  app.decorate('sseHub', sseHub);
+  app.addHook('preClose', async () => { sseHub.close(); });
+  const staffEvents = deps.staffEvents ?? sseHub;
   const printHub = createPrintHub({
-    db: deps.db, ports: () => app.commandDeps.ports, events: deps.staffEvents ?? NO_STAFF_EVENTS, log: app.log, maxConnections: routePolicy(84).rate.maxConnections!,
+    db: deps.db, ports: () => app.commandDeps.ports, events: staffEvents, log: app.log, maxConnections: routePolicy(84).rate.maxConnections!,
     ...(deps.printHub ? { timings: deps.printHub } : {}),
   });
   app.decorate('printHub', printHub);
-  const rt: RealtimePublisher = { emitEvents: (e) => deps.rt?.emitEvents(e), pushPrintJob: (id) => printHub.pushPrintJob(id) };
+  const rt: RealtimePublisher = { emitEvents: (e) => sseHub.emitEvents(e), pushPrintJob: (id) => printHub.pushPrintJob(id) };
   app.decorate('commandDeps', {
     db: deps.db,
     ports: buildPorts({ cache, log: app.log, rt, ...(deps.jobs ? { jobs: deps.jobs } : {}) }),
@@ -160,7 +166,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
     registerOrderRoutes(app.bvrRoutes, { db: deps.db, keys: app.commandDeps.exec.keys });
     registerCustomerRoutes(app.bvrRoutes, { db: deps.db, adapters: app.adapters, reauth: createReauthStore({ keys: app.commandDeps.exec.keys, now: deps.now ?? Date.now }) });
-    const staffEvents = deps.staffEvents ?? NO_STAFF_EVENTS;
     registerStaffOrderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRiderRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents });
     registerRefundRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters });
@@ -168,7 +173,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       qrMode: deps.config.CASHFREE_DOORSTEP_QR_MODE, appOrigin: deps.config.APP_ORIGIN });
     registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
-    registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });
+    registerStreamRoute(app.bvrRoutes, sseHub);
+    registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, events: staffEvents, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });
   }
   return app;
 }

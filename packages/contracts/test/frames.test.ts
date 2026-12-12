@@ -12,9 +12,13 @@ const sseStart = api.findIndex((l) => l.startsWith('## 6. Typed SSE & WSS Event 
 const sseRows = api.slice(sseStart).filter((l) => /^\| `[A-Z_]+` \|/.test(l)).map(cells);
 
 describe('SSE events (API §6)', () => {
-  it('exactly the 11 documented event types', () => {
+  it('the 11 documented event types, then the approved addition (BD-08.8)', () => {
     expect(sseRows).toHaveLength(11);
-    expect([...SSE_EVENT_TYPES]).toEqual(sseRows.map((c) => unTick(c[0] ?? '')));
+    expect([...SSE_EVENT_TYPES]).toEqual([...sseRows.map((c) => unTick(c[0] ?? '')), 'PAYMENT_ALERT']);
+    expect([...SSE_CHANNELS.PAYMENT_ALERT]).toEqual(['counter', 'admin']); // money: never the kitchen or a rider
+    const alert = { reason: 'AMOUNT_MISMATCH', gateway_order_id: 'bvr_x', expected_paise: 43000, received_paise: 42999, detected_at: '2026-12-11T07:30:00.000Z' };
+    expect(SSE_PAYLOAD_SCHEMAS.PAYMENT_ALERT.parse(alert)).toEqual(alert);
+    expect(SSE_PAYLOAD_SCHEMAS.PAYMENT_ALERT.safeParse({ ...alert, customer_phone: '+91' }).success).toBe(false);
   });
   it('channels per event match the table ("All 4 channels" = counter, kot, delivery, admin)', () => {
     for (const c of sseRows) {

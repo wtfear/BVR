@@ -1,11 +1,12 @@
 // POST /api/webhooks/cashfree (#80) on live PG16 (Slice 2.7; C2 §7.2 L505-L510, API:L227, AT-11 part, RT-18a,
 // RT-11a, Invariants 2 and 4; BD-69). Cashfree signs Base64(HMAC-SHA256(client secret, x-webhook-timestamp +
 // raw body)); the timestamp is in milliseconds. Bodies are sent as exact text so "430.00" survives to the HMAC.
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { AuthHarness, code, type Res } from './support/authHarness.js';
 import { LUNCH, prepaidAttempt, newPhone, nextIp, type Prepaid } from './support/checkoutFlow.js';
 import { MockCashfree, type CfOrder, type CfPayment } from '../src/adapters/cashfree.js';
+import { SSE_PAYLOAD_SCHEMAS } from '@bvr/contracts';
 import type { ExternalOutcome } from '@bvr/fsm';
 
 class SpyCashfree extends MockCashfree {
@@ -126,12 +127,23 @@ describe('capture (C1:L227, Invariant 4)', () => {
     expect(await orders(p.sid)).toHaveLength(1);
   });
 
-  it('a success whose amount differs from the attempt creates no order and the attempt stays PENDING (Invariant 4)', async () => {
+  it('a success whose amount differs from the attempt creates no order, the attempt stays PENDING (Invariant 4), and Counter/Admin are alerted once per payment (BD-75 c, BD-08.8)', async () => {
     const p = await pending();
+    const alerts: unknown[] = [];
+    const publish = vi.spyOn(h.t.app.sseHub, 'publish').mockImplementation((type, payload) => { alerts.push({ type, ...SSE_PAYLOAD_SCHEMAS[type].parse(payload) }); });
     for (const paise of [p.total - 1, p.total + 1]) {
-      expect((await send(body('PAYMENT_SUCCESS_WEBHOOK', p.gid, paise))).statusCode).toBe(200);
+      const raw = body('PAYMENT_SUCCESS_WEBHOOK', p.gid, paise);
+      const sent = [...await Promise.all([send(raw), send(raw)]), await send(raw)]; // Cashfree's retries do not alert again
+      expect(sent.map((r) => r.statusCode)).toEqual([200, 200, 200]);
     }
-    expect((await attempt(p.aid))!.status).toBe('PENDING');
+    // a failed try takes no money, and another refusal (this attempt is now closed) is not an amount problem
+    await send(body('PAYMENT_FAILED_WEBHOOK', p.gid, p.total + 5));
+    await send(body('PAYMENT_USER_DROPPED_WEBHOOK', p.gid, p.total));
+    expect(alerts).toEqual([p.total - 1, p.total + 1].map((received) => ({
+      type: 'PAYMENT_ALERT', reason: 'AMOUNT_MISMATCH', gateway_order_id: p.gid, expected_paise: p.total, received_paise: received, detected_at: new Date(h.clock).toISOString(),
+    })));
+    publish.mockRestore();
+    expect((await attempt(p.aid))!.status).toBe('FAILED');
     expect(await orders(p.sid)).toEqual([]);
   });
 
@@ -149,8 +161,10 @@ describe('capture (C1:L227, Invariant 4)', () => {
     const a = await pending();
     const b = await pending();
     expect((await send(body('PAYMENT_SUCCESS_WEBHOOK', a.gid, a.total, { cfPaymentId: '5114000000077777' }))).statusCode).toBe(200);
+    const publish = vi.spyOn(h.t.app.sseHub, 'publish');
     const r = await send(body('PAYMENT_SUCCESS_WEBHOOK', b.gid, b.total, { cfPaymentId: '5114000000077777' }));
     expect(r.statusCode).toBe(200);
+    expect(publish).not.toHaveBeenCalled(); // not an amount problem
     expect((await attempt(b.aid))!.status).toBe('PENDING');
     expect(await orders(b.sid)).toEqual([]);
     // recorded, so Cashfree's retries stop
