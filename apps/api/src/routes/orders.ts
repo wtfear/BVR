@@ -45,15 +45,25 @@ async function cookieOwns(db: Kysely<DB>, req: FastifyRequest, o: OrderRow): Pro
   return phone !== null && phone === o.customer_phone_e164;
 }
 
+/** #13 and #17: the `?t=` link, or without one the order's own cookie (BD-83). A `?t=` that was sent must be right: a
+ *  cookie never rescues a wrong one. Every refusal is the same null. */
+async function customerOrder(db: Kysely<DB>, req: FastifyRequest, id: string, t: string | undefined): Promise<OrderRow | null> {
+  if (t !== undefined) return tokenOrder(db, id, t);
+  const o = await orderById(db, id);
+  return o !== null && (await cookieOwns(db, req, o)) ? o : null;
+}
+
 export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; keys: SecretKeys }): void {
   const { db } = deps;
 
-  // #13: the customer tracker behind the WhatsApp link. Zero PII, zero PIN (G2, RT-19c, C1:L548).
-  routes.register(13, { handler: async (req): Promise<PublicStatusResponse> => {
+  // #13: the customer tracker behind the WhatsApp link and the order history (A-11). Zero PII, zero PIN either way (G2,
+  // RT-19c, C1:L548).
+  routes.register(13, { handler: async (req, reply): Promise<PublicStatusResponse> => {
     const { id } = OrderIdParamsSchema.parse(req.params);
     const { t } = StatusTokenQuerySchema.parse(req.query);
-    const o = await tokenOrder(db, id, t);
+    const o = await customerOrder(db, req, id, t);
     if (!o) throw new ApiError('NOT_FOUND');
+    void reply.header('cache-control', 'no-store'); // the same address answers differently per cookie
     const x = (await sql<{ eta: number | null; items: number; total: number; rider: string | null; can_rate: boolean; rated: number | null; refund: string | null }>`
       SELECT o.estimated_delivery_min AS eta, o.total_paise AS total,
              (SELECT COALESCE(sum((l->>'qty')::int), 0)::int FROM jsonb_array_elements(o.items_snapshot_json) l) AS items,
@@ -138,7 +148,7 @@ export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; ke
     const { id } = OrderIdParamsSchema.parse(req.params);
     const { t } = StatusTokenQuerySchema.parse(req.query);
     const body = RatingBodySchema.parse(req.body);
-    const o = await tokenOrder(db, id, t);
+    const o = await customerOrder(db, req, id, t);
     if (!o) throw new ApiError('NOT_FOUND');
     const note = body.rating_note === undefined ? null : sanitizeFreeText(body.rating_note) || null;
     const done = (await sql<{ rating_score: number; rated_at: Date }>`

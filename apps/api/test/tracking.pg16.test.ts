@@ -242,6 +242,26 @@ describe('#17 rating (PRD §5; 7-day window from delivered_at)', () => {
     expect((await h.q('SELECT rating_score FROM orders WHERE id = $1', [d.order])).rows[0]).toEqual({ rating_score: 5 });
   });
 
+  it('without ?t=, the order\'s own cookie opens #13 and #17 (BD-83); every other cookie is 404 and a wrong ?t= is never rescued', async () => {
+    const [d, other] = [await delivered(), await placedOrder(h)];
+    const mine = { ngr_cust_sess: await custSess(d.phone) }, checkout = { ngr_order_sess: d.orderSess };
+    const read = (cookies: Record<string, string>, q = '') => get(`/api/orders/${d.order}/public-status${q}`, { cookies });
+    const score = (cookies: Record<string, string>, q = '') => post(h, 'POST', `/api/orders/${d.order}/rating${q}`, { rating_score: 5 }, { cookies });
+    for (const c of [mine, checkout]) {
+      const r = await read(c);
+      expect([r.statusCode, r.headers['cache-control']], r.body).toEqual([200, 'no-store']);
+      expect(PublicStatusResponseSchema.parse(r.json())).toMatchObject({ public_stage: 'DELIVERED', can_rate: true });
+      noPii(r.body, d); // the same zero-PII answer as with ?t= (G2)
+    }
+    const strangers: Array<[string, Record<string, string>]> = [['no cookie', {}], ['another customer', { ngr_cust_sess: await custSess(other.phone) }], ['another checkout', { ngr_order_sess: other.orderSess }],
+      ['signed out', { ngr_cust_sess: await custSess(d.phone, { revoked: true }) }], ['staff', { ngr_staff_at: (await h.adminSession()).at }], ['forged', { ngr_cust_sess: 'x'.repeat(43) }]];
+    for (const [who, c] of strangers) expect([code(await read(c)), code(await score(c))], who).toEqual(['NOT_FOUND', 'NOT_FOUND']);
+    for (const q of [`?t=${other.token}`, '?t=']) expect([code(await read(mine, q)), code(await score(mine, q))], q).toEqual(['NOT_FOUND', 'NOT_FOUND']);
+    expect((await h.q('SELECT rated_at FROM orders WHERE id = $1', [d.order])).rows[0]).toEqual({ rated_at: null });
+    expect((await score(mine)).statusCode).toBe(201);
+    expect(code(await score(checkout))).toBe('ALREADY_RATED');
+  });
+
   it('five ratings at once: exactly one 201, the rest ALREADY_RATED', async () => {
     const d = await delivered();
     const rs = await Promise.all([1, 2, 3, 4, 5].map((s) => rate(d.order, d.token, { rating_score: s })));

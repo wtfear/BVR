@@ -352,6 +352,9 @@ describe('checklist #3, BD-52(b): the timers against a capture webhook, 50 times
   it('no deadlock, no lock timeout, and every rupee either pays the one order or is refunded once', async () => {
     const N = 50, WAVE = 5;
     const end: string[] = [];
+    // The side that wins a wave starts later in the next (lag > 0: the timers wait; < 0: the webhooks do), by a step that
+    // doubles until the winner changes and then halves. So the two meet at any machine speed and each side gets to win.
+    let lag = 0, step = 10, lastWinner = 0;
     const sign = (ts: string, raw: string) => createHmac('sha256', h.config.CASHFREE_CLIENT_SECRET).update(ts + raw).digest('base64');
     const pay = (gid: string, paise: number) => {
       const raw = `{"data":{"order":{"order_id":"${gid}"},"payment":{"cf_payment_id":"${randomUUID().slice(0, 12)}","payment_status":"SUCCESS","payment_amount":${(paise / 100).toFixed(2)},"bank_reference":"412345678901","payment_group":"upi"}},"type":"PAYMENT_SUCCESS_WEBHOOK"}`;
@@ -367,9 +370,9 @@ describe('checklist #3, BD-52(b): the timers against a capture webhook, 50 times
       await h.q(`UPDATE payment_attempts SET expires_at = now() - interval '5 seconds' WHERE id = ANY($1)`, [batch.map((b) => b.p.aid)]);
       await h.q(`UPDATE checkout_sessions SET expires_at = now() - interval '5 seconds' WHERE id = ANY($1)`, [batch.map((b) => b.p.sid)]);
       const after = async <T>(ms: number, fn: () => Promise<T>): Promise<T> => { await new Promise((r) => setTimeout(r, ms)); return fn(); };
-      const lag = (w / WAVE) * 6; // the timers start 0 to 54 ms after the first webhook, so each side gets to win
-      const [webhooks] = await Promise.all([Promise.all(batch.map(({ p }, i) => after(i * 4, () => pay(p.gid, p.total)))), after(lag, tick), after(lag + 10, tick),
-        ...batch.map(({ p }, i) => after(lag + i * 3, () => h.t.app.reconcileAttempt(p.aid)))]);
+      const hooks = Math.max(0, -lag), timers = Math.max(0, lag);
+      const [webhooks] = await Promise.all([Promise.all(batch.map(({ p }, i) => after(hooks + i * 4, () => pay(p.gid, p.total)))), after(timers, tick), after(timers + 10, tick),
+        ...batch.map(({ p }, i) => after(timers + i * 3, () => h.t.app.reconcileAttempt(p.aid)))]);
       for (const r of webhooks) expect(r.statusCode, r.body).toBe(200);
       for (const { p, dropped } of batch) {
         const x = await one<{ attempt: string; session: string; orders: number; refunds: number; refunded: number | null }>(`SELECT a.status AS attempt, s.status AS session,
@@ -379,6 +382,11 @@ describe('checklist #3, BD-52(b): the timers against a capture webhook, 50 times
         else expect(x).toMatchObject({ orders: 0, refunds: 1, refunded: p.total });
         end.push(`${dropped ? 'dropped' : 'expired'}:${x.orders === 1 ? 'webhook first' : 'timer first'}`);
       }
+      const timerWins = end.slice(-WAVE).filter((e) => e === 'expired:timer first').length, webhookWins = end.slice(-WAVE).filter((e) => e === 'expired:webhook first').length;
+      const winner = timerWins >= webhookWins ? 1 : -1;
+      step = lastWinner === 0 || winner === lastWinner ? step * 2 : Math.max(5, step / 4);
+      lag += winner * step;
+      lastWinner = winner;
     }
     expect(errors()).toEqual([]);
     expect(end).toHaveLength(N);

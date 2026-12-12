@@ -538,3 +538,12 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Found in this pass | **FIXED** | (1) An import met a hand-made default portion with a 500. (2) An import without a photo name wiped the uploaded photo's name. (3) A NUL in an import file was a 500. (4) A category name already in use was a 500. (5) `DELETE` without a body was a 400 on every route. (6) A long wait for a row was a 500. (7) The import held the menu for seconds, and three at once failed on a busy machine (found by the first full gate); it now takes one statement per level. |
 | Mutants | **PASS** | 39 mutants: 35 killed at once, 3 after stronger scenarios (two edits held at the same row, crumbs behind an image, who edited a zone). 1 not reproduced by a test: the key order of dishes inside one import statement, kept as a guard against two imports that share dishes but no category. |
 | Unbuilt | **OPEN** | Cloudflare R2 storage for photos (Slice 4); until then production uploads answer 503. |
+
+### 2026-12-12 — Cookie access to #13 and #17 (BD-83) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 IDOR | **PASS** | No cookie, another customer, another checkout, a signed-out session, a staff session and a forged cookie are all 404 on both routes; a wrong or empty `?t=` is 404 even with the right cookie (`tracking.pg16`). |
+| S2 PII | **PASS** | The #13 body with a cookie has no name, phone, address or PIN. `no-store` is set. |
+| S3 CSRF | **PASS** | #17 still refuses a request without our origin or with another content type (registry, `tracking.pg16`). |
+| Mutants | **PASS** | 3 of 3 killed: ownership not checked, an empty `?t=` rescued, a wrong `?t=` rescued. |
