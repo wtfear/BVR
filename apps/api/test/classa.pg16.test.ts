@@ -27,7 +27,7 @@ beforeAll(async () => {
   tdb = await createTestDb();
   await migrate({ connectionString: tdb.url('app_migrator') });
   db = createKysely<DB>('api', tdb.url('app_runtime'));
-  deps = { db, ports: buildPorts({ cache: new CacheStore(), log: { warn: () => {} } }), exec: { keys: secretKeys(`v1:${randomBytes(32).toString('hex')}`), render: () => 'SLIP' }, minters: { ngr_order_sess: minter } };
+  deps = { db, ports: buildPorts({ cache: new CacheStore(), log: { warn: () => {} } }), exec: { keys: secretKeys(`v1:${randomBytes(32).toString('hex')}`), slips: { bill: () => 'SLIP', kot: () => 'SLIP' } }, minters: { ngr_order_sess: minter } };
 }, 60_000);
 afterAll(async () => { await db?.destroy(); await tdb?.drop(); });
 

@@ -4,6 +4,7 @@ import { migrate, createKysely, sql, type DB, type Kysely } from '@bvr/db';
 import { uuidv7 } from 'uuidv7';
 import { createTestDb, type TestDb } from '../../../db/test/support/pg16.js';
 import type { GatewayPorts } from '../../src/gateway/index.js';
+import type { SlipRenderer } from '../../src/effects/index.js';
 
 export interface GatewayEnv { tdb: TestDb; db: Kysely<DB>; close(): Promise<void> }
 
@@ -13,6 +14,12 @@ export async function gatewayEnv(): Promise<GatewayEnv> {
   const db = createKysely<DB>('api', tdb.url('app_runtime'));
   return { tdb, db, close: async () => { await db.destroy(); await tdb.drop(); } };
 }
+
+/** A plain-text stand-in for the api's ESC/POS layouts. */
+export const fakeSlips: SlipRenderer = {
+  bill: (v) => `BILL ${v.displayCode} ${v.customerName} ${v.customerPhone}`,
+  kot: (t, v) => (t === 'KOT_CANCEL_SLIP' ? `*** CANCEL ${v.displayCode} ***` : `KOT ${v.displayCode}\nArea : ${v.areaTag}\n1 x CHICKEN BIRYANI`),
+};
 
 export interface FakePorts extends GatewayPorts { log: string[] }
 export function fakePorts(opts: { failJobs?: boolean } = {}): FakePorts {

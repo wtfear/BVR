@@ -15,7 +15,7 @@ import { runTransition, type GatewayPorts, type TxCtx } from '../gateway/transac
 import { InvariantViolation, E164_IN, UUID_RE } from '../effects/common.js';
 import { allocateDisplayCode, assertAssignableRider, createCodSettlement, createRefundDue, recordCashPendingHandover, setCashLedgerStatus } from '../effects/ledgers.js';
 import { enqueueWa, type Wa2Reason, type WaInput } from '../effects/outbox.js';
-import { enqueuePrint } from '../effects/print.js';
+import { queueSlip } from '../effects/print.js';
 import { hashCode, issueStatusToken, newCode, newSalt, seal } from '../effects/secrets.js';
 import { MACHINES } from '../machines/index.js';
 import { classifyPaymentSuccess } from '../machines/payment.js';
@@ -23,7 +23,7 @@ import { OTP_MAX_ATTEMPTS } from '../machines/assignment.js';
 import { resolveTransition, type Actor, type Effect, type MachineDef } from '../machines/types.js';
 import { currentAssignment, loadCtx, orderCreateCtx, refundCtx, type AnyCtx, type LoadEnv } from './context.js';
 import { discoverAndLock, GraphChanged, type Graph } from './graph.js';
-import { EXEC_MACHINES, MACHINE_TABLE, type Command, type ExecMachine, type ExecResult, type ExecutorDeps, type PrintView } from './types.js';
+import { EXEC_MACHINES, MACHINE_TABLE, type Command, type ExecMachine, type ExecResult, type ExecutorDeps } from './types.js';
 
 const MAX_GRAPH_RETRIES = 3;
 /** Cascades that legitimately find no row: the target already moved on (C1 SM4 L347, SM2 sibling terminate). */
@@ -376,7 +376,8 @@ async function apply(run: Run, m: ExecMachine, id: string, ctx: AnyCtx, e: Effec
     case 'ENQUEUE_PRINT': {
       const oid = orderIdOf(run);
       if (oid === null) throw new InvariantViolation('PRINT_WITHOUT_ORDER');
-      await enqueuePrint(tx, { orderId: oid, printerRole: e.printerRole, jobType: e.jobType, payload: run.deps.render(e.jobType, await printView(run, oid)) });
+      const q = await queueSlip(tx, run.deps.slips, { orderId: oid, printerRole: e.printerRole, jobType: e.jobType, reason: run.cmd.facts?.reason ?? null });
+      if (q.noteWithheld) run.result.alerts.push({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: oid });
       return;
     }
     case 'SKIP_PRINT_JOBS':
@@ -435,15 +436,6 @@ async function capturedAttemptOf(run: Run): Promise<string> {
      ORDER BY pa.created_at DESC LIMIT 1`.execute(run.tx.trx)).rows[0];
   if (!r) throw new InvariantViolation('REFUND_NOT_CAPTURED', 'no captured attempt for this order');
   return r.id;
-}
-
-async function printView(run: Run, orderId: string): Promise<PrintView> {
-  const o = (await sql<{ display_code: string; area_tag: string; items_snapshot_json: unknown; payment_mode: PaymentMode; total_paise: number; special_instructions: string | null; customer_name: string; customer_phone_e164: string; delivery_address_json: unknown }>`
-    SELECT display_code, area_tag, items_snapshot_json, payment_mode, total_paise, special_instructions, customer_name, customer_phone_e164, delivery_address_json
-      FROM orders WHERE id = ${orderId}::uuid`.execute(run.tx.trx)).rows[0];
-  if (!o) throw new InvariantViolation('PRINT_WITHOUT_ORDER');
-  return { orderId, displayCode: o.display_code, areaTag: o.area_tag, items: o.items_snapshot_json, paymentMode: o.payment_mode, totalPaise: o.total_paise,
-    specialInstructions: o.special_instructions, customerName: o.customer_name, customerPhone: o.customer_phone_e164, address: o.delivery_address_json };
 }
 
 async function waInput(run: Run, m: ExecMachine, id: string, message: WaInput['message'], to: string, local: Local): Promise<WaInput | null> {

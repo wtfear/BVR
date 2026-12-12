@@ -3,12 +3,13 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
+import websocket from '@fastify/websocket';
 import { uuidv7 } from 'uuidv7';
 import type { DB, Kysely } from '@bvr/db';
 import type { ApiConfig } from './config.js';
-import { registerErrorHandling } from './plugins/errorHandler.js';
+import { errorKind, registerErrorHandling } from './plugins/errorHandler.js';
 import { registerHealthRoutes } from './routes/health.js';
-import { createRegistry, type AuthenticateStaff } from './registry.js';
+import { createRegistry, routePolicy, type AuthenticateStaff } from './registry.js';
 import { clientIp } from './plugins/clientIp.js';
 import { createStaffAuth } from './plugins/auth.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -19,11 +20,15 @@ import { registerPaymentRoutes } from './routes/payments.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
 import { registerOrderRoutes } from './routes/orders.js';
 import { registerCustomerRoutes } from './routes/customer.js';
+import { registerPrintAgentRoute } from './routes/printAgent.js';
+import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
+import { NO_STAFF_EVENTS, type StaffEventSink } from './realtime/staffEvents.js';
 import { createReauthStore } from './customer/reauthStore.js';
 import { createReconciler, type ReconResult } from './workers/cfRecon.js';
 import { custSessMinter, orderSessMinter } from './plugins/customerSessions.js';
-import { secretKeys, type JobEnqueuer, type PrintView, type RealtimePublisher } from '@bvr/fsm';
+import { secretKeys, type JobEnqueuer, type RealtimePublisher } from '@bvr/fsm';
 import { CacheStore } from './cache/store.js';
+import { createSlipRenderer } from './print/layouts.js';
 import { buildPorts } from './ports.js';
 import { buildAdapters, type Adapters } from './adapters/index.js';
 import type { BridgeDeps } from './bridge.js';
@@ -41,8 +46,12 @@ export interface AppDeps {
   authDelay?: (ms: number) => Promise<void>;
   /** pg-boss enqueuer (server.ts, 2.16); absent = jobs dropped (the outbox sweep recovers). */
   jobs?: JobEnqueuer;
-  /** SSE/print hubs (2.9, 2.12); absent = no realtime. */
-  rt?: RealtimePublisher;
+  /** SSE hub (2.12); absent = no live order events. Print pushes always go to the app's own print hub. */
+  rt?: Pick<RealtimePublisher, 'emitEvents'>;
+  /** Live staff events that are not order events (PRINTER_HEALTH, KOT_PRINT_ALERT); the SSE hub (2.12). */
+  staffEvents?: StaffEventSink;
+  /** Test override of the print socket's ping, pong and ACK times. */
+  printHub?: PrintHubTimings;
   /** Cashfree / WhatsApp / Turnstile; default from config (mocks in dev, BD-65). */
   adapters?: Adapters;
   /**
@@ -56,7 +65,7 @@ export interface AppDeps {
 
 declare module 'fastify' {
   interface FastifyInstance {
-    commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters;
+    commandDeps: BridgeDeps; cache: CacheStore; adapters: Adapters; printHub: PrintHub;
     /** cf-recon for one attempt (worker jobs and the #12 live sync; BD-69). */
     reconcileAttempt(attemptId: string): Promise<ReconResult>;
   }
@@ -79,9 +88,6 @@ export function redactUrl(url: string): string {
   const names = url.slice(q + 1).split('&').filter(Boolean).map((p) => `${p.split('=')[0]}=[REDACTED]`);
   return `${url.slice(0, q)}?${names.join('&')}`;
 }
-
-/** Until the ESC/POS renderers land (2.9): a slip that names the job and order only, never customer data. */
-export const placeholderSlip = (jobType: string, v: PrintView): string => `${jobType} ${v.displayCode}`;
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
@@ -110,6 +116,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Rate limits are per route, built by the registry from the manifest cells (global: false).
   await app.register(rateLimit, { global: false });
   await app.register(cookie); // parses Cookie in onRequest, before the registry's per-route hooks
+  // permessage-deflate stays off (ws default): frames are small and a compressed bomb is one less thing to bound
+  await app.register(websocket, {
+    options: { maxPayload: MAX_FRAME_BYTES },
+    preClose: function (done) { app.printHub.close(); this.websocketServer.close(() => done()); },
+    // ws has already started the right close (1009, 1002, …) for a protocol error; only our own failure needs one
+    errorHandler: (err, socket, req) => { req.log.warn({ error: errorKind(err) }, 'websocket error'); if (socket.readyState === 1) socket.close(1011); },
+  });
   app.decorateRequest('staff', null);
   app.decorateRequest('idempotencyKey', null);
   app.decorate('adapters', deps.adapters ?? buildAdapters(deps.config));
@@ -122,10 +135,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDeviceRoutes(app.bvrRoutes, { db: deps.db, auth: staffAuth, now: deps.now ?? Date.now });
   const cache = new CacheStore();
   app.decorate('cache', cache);
+  const printHub = createPrintHub({
+    db: deps.db, ports: () => app.commandDeps.ports, events: deps.staffEvents ?? NO_STAFF_EVENTS, log: app.log, maxConnections: routePolicy(84).rate.maxConnections!,
+    ...(deps.printHub ? { timings: deps.printHub } : {}),
+  });
+  app.decorate('printHub', printHub);
+  const rt: RealtimePublisher = { emitEvents: (e) => deps.rt?.emitEvents(e), pushPrintJob: (id) => printHub.pushPrintJob(id) };
   app.decorate('commandDeps', {
     db: deps.db,
-    ports: buildPorts({ cache, log: app.log, ...(deps.jobs ? { jobs: deps.jobs } : {}), ...(deps.rt ? { rt: deps.rt } : {}) }),
-    exec: { keys: secretKeys(deps.config.OTP_ENC_KEY, deps.config.OTP_ENC_KEY_PREV ?? null), render: placeholderSlip },
+    ports: buildPorts({ cache, log: app.log, rt, ...(deps.jobs ? { jobs: deps.jobs } : {}) }),
+    exec: { keys: secretKeys(deps.config.OTP_ENC_KEY, deps.config.OTP_ENC_KEY_PREV ?? null), slips: createSlipRenderer({ supportHost: new URL(deps.config.APP_ORIGIN).host }) },
     minters: { ngr_order_sess: orderSessMinter(deps.db), ngr_cust_sess: custSessMinter(deps.db) }, // BD-68
   });
   app.decorate('reconcileAttempt', createReconciler({ db: deps.db, bridge: app.commandDeps, cashfree: app.adapters.cashfree, now: deps.now ?? Date.now }));
@@ -136,6 +155,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
     registerOrderRoutes(app.bvrRoutes, { db: deps.db, keys: app.commandDeps.exec.keys });
     registerCustomerRoutes(app.bvrRoutes, { db: deps.db, adapters: app.adapters, reauth: createReauthStore({ keys: app.commandDeps.exec.keys, now: deps.now ?? Date.now }) });
+    registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, now: deps.now ?? Date.now });
   }
   return app;

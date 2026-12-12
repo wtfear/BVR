@@ -272,6 +272,25 @@ describe('print writer (SM7, E25/BD-07c, zero PII on kitchen slips)', () => {
     expect(await rule(kot(payload, 'KOT_REPRINT', 'COUNTER_BILL'))).toBe('KOT_PII');
   });
 
+  it('whole words only, and text the restaurant prints anyway is not a leak (BD-59, BD-74)', async () => {
+    const o = (await world(env.db)).order;
+    await sql`UPDATE orders SET customer_name = 'Pal', delivery_address_json = delivery_address_json || '{"house_no":"042"}' WHERE id = ${o}`.execute(env.db);
+    const put = (payload: string, publicText?: string[]) => rule(withOrder(o, (t) => enqueuePrint(t, { orderId: o, printerRole: 'KITCHEN_KOT', jobType: 'KOT_REPRINT', payload, ...(publicText ? { publicText } : {}) })));
+    expect(await put('1 x PALAK PANEER')).toBe('ok');
+    expect(await put('1 x BIRYANI FOR PAL')).toBe('KOT_PII');
+    expect(await put('Order NLG-261210-042')).toBe('KOT_PII');
+    expect(await put('Order NLG-261210-042', ['NLG-261210-042'])).toBe('ok');
+  });
+
+  it('the payload is stored as Base64 bytes (C1:L452); a string that is not bytes is refused', async () => {
+    const o = (await world(env.db)).order;
+    const put = (payload: string) => withOrder(o, (t) => enqueuePrint(t, { orderId: o, printerRole: 'COUNTER_BILL', jobType: 'REPRINT', payload }));
+    const { id } = await put('\x1B@Bill\x1DVB\x00');
+    const row = (await sql<{ p: string }>`SELECT payload_escpos AS p FROM print_jobs WHERE id = ${id}`.execute(env.db)).rows[0]!;
+    expect(Buffer.from(row.p, 'base64').toString('latin1')).toBe('\x1B@Bill\x1DVB\x00');
+    expect(await rule(put('తెలుగు'))).toBe('PRINT_PAYLOAD');
+  });
+
   it('the area tag may appear (NFR §6.4 prints "Area : RAMAGIRI") even when it equals the address locality', async () => {
     const o = (await world(env.db)).order;
     expect(await rule(withOrder(o, (t) => enqueuePrint(t, { orderId: o, printerRole: 'KITCHEN_KOT', jobType: 'KOT_SLIP', payload: 'Area  : RAMAGIRI\n1 x BIRYANI' })))).toBe('ok');
@@ -292,7 +311,7 @@ describe('print writer (SM7, E25/BD-07c, zero PII on kitchen slips)', () => {
     const ports = fakePorts();
     await expect(withOrder(w.order, async (t) => { await enqueuePrint(t, { orderId: w.order, printerRole: 'COUNTER_BILL', jobType: 'REPRINT', payload: 'r' }); throw new Error('boom'); }, ports)).rejects.toThrow('boom');
     expect(ports.log).toEqual([]);
-    expect(await rule(withOrder(w.order, (t) => enqueuePrint(t, { orderId: w.order, printerRole: 'COUNTER_BILL', jobType: 'KOT_CANCEL_SLIP', payload: 'c' })))).toBe('INVALID_PRINTER_ROLE:KOT_CANCEL_SLIP on COUNTER_BILL');
+    expect(await rule(withOrder(w.order, (t) => enqueuePrint(t, { orderId: w.order, printerRole: 'COUNTER_BILL', jobType: 'KOT_CANCEL_SLIP', payload: 'c' })))).toBe('ok'); // E26 (C1:L1025)
     expect(await rule(withOrder(w.order, (t) => enqueuePrint(t, { orderId: w.order, printerRole: 'KITCHEN_KOT', jobType: 'ORDER_BILL', payload: 'b' })))).toBe('INVALID_PRINTER_ROLE:ORDER_BILL on KITCHEN_KOT');
     expect(await rule(tx((t) => enqueuePrint(t, { orderId: w.order, printerRole: 'COUNTER_BILL', jobType: 'REPRINT', payload: 'r' })))).toBe('PARENT_LOCK_REQUIRED');
   });

@@ -8,6 +8,7 @@
 // never costs a parse.
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
+import type { WebSocket } from '@fastify/websocket';
 import { ADDENDUM_ROUTES, PIN_CHANGE_ALLOWED_ROUTES, ROUTES, normalizeIndianMobile, type RouteDef, type StaffRole } from '@bvr/contracts';
 import { ApiError } from './plugins/errorHandler.js';
 import { clientIp } from './plugins/clientIp.js';
@@ -90,6 +91,10 @@ export function routePolicy(n: RouteId): RoutePolicy {
 
 export interface RegisterOptions {
   handler: RouteHandlerMethod;
+  /** A non-staff credential checked in onRequest, before any upgrade or body (#84 device token). */
+  authorize?: (req: FastifyRequest) => Promise<void>;
+  /** Takes the socket of a WebSocket upgrade; `handler` still answers plain requests (#84). */
+  wsHandler?: (socket: WebSocket, req: FastifyRequest) => void;
   /** Body field holding the phone, for a route with a per-phone tier (#15). */
   phoneField?: string;
   /**
@@ -180,6 +185,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
           req.staff = who;
           for (const l of userTiers) await check(req, l, `#${n}:user:${who.id}`);
         },
+        async (req: FastifyRequest) => { await opts.authorize?.(req); },
         async (req: FastifyRequest) => {
           // After the guard (an unauthenticated caller learns nothing), before the body is parsed.
           if (p.def.idempotency !== 'CLASS_A' && p.def.idempotency !== 'CLASS_B') return;
@@ -207,6 +213,7 @@ export function createRegistry(app: FastifyInstance, deps: { appOrigin: string; 
         ...(opts.rawBody ? { preParsing: rawBodyHook(opts.rawBody.verify, opts.bodyLimit ?? app.initialConfig.bodyLimit ?? 1_048_576) } : {}),
         config: typeof n === 'number' ? { bvrRoute: n } : { bvrAddendum: n },
         handler: opts.handler as (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>,
+        ...(opts.wsHandler ? { wsHandler: opts.wsHandler } : {}),
       });
       done.add(n);
     },

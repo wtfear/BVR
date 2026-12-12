@@ -1,0 +1,184 @@
+// Thermal slips (Slice 2.9, BD-74): Layouts A-D against the frozen text of NFR §6.1-6.4, the ESC/POS control bytes
+// of C2:L659-L662, and hostile text (PRD §3.5). The expected text is read from the frozen document itself.
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import type { BillView, KotView } from '@bvr/fsm';
+import { EscPos } from '../src/print/escpos.js';
+import { createSlipRenderer } from '../src/print/layouts.js';
+
+const NFR = readFileSync(new URL('../../../docs/02_NFR_COMPLIANCE.md', import.meta.url), 'utf8').split('## 6. Statutory 48-Column')[1]!;
+const [A, C, D] = [...NFR.matchAll(/```text\n([\s\S]*?)```/g)].map((m) => m[1]!.trimEnd().split('\n')) as [string[], string[], string[]];
+const slips = createSlipRenderer({ supportHost: 'order.nagarajurestaurant.in' });
+
+// eslint-disable-next-line no-control-regex -- the exact command bytes the builder may emit
+const COMMANDS = /\x1B@|\x1BE[\x00\x01]|\x1BB[\x01-\x09][\x01-\x09]|\x1D[B!][\x00\x01]|\x1DV\x42\x00/g;
+const text = (raw: string) => raw.replace(COMMANDS, '').trimEnd().split('\n');
+const KOT_BUZZ = '\x1BB\x03\x02', CANCEL_BUZZ = '\x1BB\x05\x03', CUT = '\x1DVB\x00';
+
+const bill = (o: Partial<BillView> = {}): BillView => ({
+  displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', orderedAtMs: Date.UTC(2026, 11, 10, 14, 44), riderFirstName: 'Ravi', paymentMode: 'COD',
+  items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', totalPaise: 34000 }, { qty: 1, name: 'Butter Naan', variant: 'Standard', totalPaise: 4500 },
+    { qty: 1, name: 'Thumbs Up 500ml', variant: 'Standard', totalPaise: 1300 }],
+  subtotalPaise: 39800, packagingFeePaise: 0, deliveryFeePaise: 2500, taxableValuePaise: 40286, cgstPaise: 1007, sgstPaise: 1007, roundOffPaise: 0, totalPaise: 42300,
+  gstMode: 'INCLUSIVE', gstRateBps: 500, sacCode: '996331', note: 'Less spicy, extra raita',
+  customerName: 'Ramesh Kumar', customerPhone: '+919848012345', houseNo: '4-2-118', colonyOrStreet: 'Prakasham Bazar', landmark: 'Opp. SBI Main Branch',
+  merchant: { name: 'Nagaraju Restaurant', addressLine: 'Near Shivaji Statue, Nalgonda, TS 508001', phone: '+919000000000', gstin: '36XXXXX0000X1Z5', fssai: '13624000000000' },
+  ...o,
+});
+const kot = (o: Partial<KotView> = {}): KotView => ({
+  displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', atMs: Date.UTC(2026, 11, 10, 14, 44), copy: 'ORIGINAL', note: 'Less spicy, extra raita', reason: null,
+  items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full' }, { qty: 2, name: 'Butter Naan', variant: 'Standard' }, { qty: 1, name: 'Thumbs Up 500ml', variant: 'Standard' }],
+  ...o,
+});
+
+describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
+  it('prints the frozen layout line for line (the "(For Prepaid …)" line is an annotation)', () => {
+    expect(text(slips.bill(bill()))).toEqual(A.filter((l) => !l.startsWith('(For Prepaid')));
+  });
+
+  it('a prepaid order says PREPAID UPI - DO NOT COLLECT and never names an amount to collect', () => {
+    const t = text(slips.bill(bill({ paymentMode: 'PREPAID' })));
+    expect(t).toContain('*       PREPAID UPI - DO NOT COLLECT           *');
+    expect(t.join('\n')).not.toMatch(/COD|RS\. 423\.00 {5}/);
+  });
+
+  it('a packaging fee gets its own line, so the printed lines add up to the total', () => {
+    const t = text(slips.bill(bill({ packagingFeePaise: 1000, totalPaise: 43300, taxableValuePaise: 41238, cgstPaise: 1031, sgstPaise: 1031 })));
+    expect(t).toContain('Packaging Fee                              10.00');
+    expect(t).toContain('GRAND TOTAL (Incl. 5% GST)            RS. 433.00');
+  });
+
+  it('a negative round-off keeps its sign (EXCLUSIVE rounding)', () => {
+    expect(text(slips.bill(bill({ gstMode: 'EXCLUSIVE', roundOffPaise: -15 })))).toContain('Round Off                                  -0.15');
+  });
+
+  it('the GST rate is printed only when it explains the frozen tax: after an Admin rate change an old order shows no rate', () => {
+    const t = text(slips.bill(bill({ gstRateBps: 1800 }))).join('\n');
+    expect(t).not.toContain('%');
+    expect(t).toMatch(/^CGST {39}10\.07$/m);
+    expect(t).toMatch(/^GRAND TOTAL \(Incl\. GST\) +RS\. 423\.00$/m);
+  });
+
+  it('missing licence or GSTIN settings are printed as NOT SET, never as a blank or an exception (FSSAI line is mandatory)', () => {
+    const t = text(slips.bill(bill({ merchant: { ...bill().merchant, fssai: '', gstin: '' } }))).join('\n');
+    expect(t).toContain('FSSAI Lic: NOT SET');
+    expect(t).toContain('GSTIN: NOT SET');
+  });
+
+  it('only the first five digits of the customer phone are printed, as in the frozen sample', () => {
+    const raw = slips.bill(bill());
+    expect(raw).toContain('(+91 98480 XXXXX)');
+    expect(raw).not.toContain('12345');
+  });
+
+  it('a house number already written with "H.No" is not prefixed twice; no rider or note prints no such line', () => {
+    const t = text(slips.bill(bill({ houseNo: 'H.No 4-2-118', riderFirstName: null, note: null })));
+    expect(t).toContain('Address  : H.No 4-2-118, Prakasham Bazar');
+    expect(t.some((l) => l.startsWith('Rider') || l.startsWith('Note '))).toBe(false);
+  });
+});
+
+describe('Layout B — BILL OF SUPPLY (NFR §6.2)', () => {
+  const b = (gstMode: BillView['gstMode'], o: Partial<BillView> = {}) => text(slips.bill(bill({ gstMode, cgstPaise: 0, sgstPaise: 0, taxableValuePaise: 42300, ...o })));
+  it('COMPOSITION: the declaration and the GSTIN, no tax lines', () => {
+    const t = b('COMPOSITION');
+    expect(t.map((l) => l.trim()).join(' ')).toContain('DIRECT DELIVERY - BILL OF SUPPLY');
+    expect(t.map((l) => l.trim()).join(' ')).toContain('Composition Taxable Person - Not Eligible to Collect Tax on Supplies');
+    expect(t.join('\n')).toContain('GSTIN: 36XXXXX0000X1Z5');
+    expect(t.join('\n')).toContain('FSSAI Lic: 13624000000000');
+    expect(t.join('\n')).not.toMatch(/Taxable Value|CGST|SGST|Round Off|Incl\.|TAX INVOICE/);
+    expect(t).toContain('GRAND TOTAL                           RS. 423.00');
+  });
+  it('UNREGISTERED: no GSTIN and no composition line; FSSAI stays', () => {
+    const t = b('UNREGISTERED').join('\n');
+    expect(t).not.toMatch(/GSTIN|Composition/);
+    expect(t).toContain('FSSAI Lic: 13624000000000');
+  });
+  it('COMPOSITION without a GSTIN omits the line', () => {
+    expect(b('COMPOSITION', { merchant: { ...bill().merchant, gstin: '' } }).join('\n')).not.toContain('GSTIN');
+  });
+});
+
+describe('Layouts C and D — kitchen slips (NFR §6.4)', () => {
+  const ascii = (l: string) => l.replace('—', '-');
+  it('KOT_SLIP prints the frozen layout, then 3 beeps and the partial cut', () => {
+    const raw = slips.kot('KOT_SLIP', kot());
+    expect(text(raw)).toEqual(C.slice(0, -1).map(ascii));
+    expect(raw.endsWith(KOT_BUZZ + CUT)).toBe(true);
+  });
+
+  it('KOT_CANCEL_SLIP prints the frozen layout, then 5 beeps and the partial cut', () => {
+    const raw = slips.kot('KOT_CANCEL_SLIP', kot({ atMs: Date.UTC(2026, 11, 10, 14, 49), reason: 'Customer requested stop / Item OOS' }));
+    expect(text(raw)).toEqual(D.slice(0, -1));
+    expect(raw.endsWith(CANCEL_BUZZ + CUT)).toBe(true);
+  });
+
+  it('the copy line: REPRINT KOT, and the E26 fallback text on the Counter printer (NFR:L230)', () => {
+    expect(text(slips.kot('KOT_REPRINT', kot({ copy: 'REPRINT' })))).toContain('Area  : RAMAGIRI             Copy: REPRINT KOT');
+    for (const type of ['KOT_REPRINT', 'KOT_CANCEL_SLIP'] as const) {
+      expect(text(slips.kot(type, kot({ copy: 'FALLBACK' })))).toContain('Copy: FALLBACK ON COUNTER - WALK TO KITCHEN');
+    }
+  });
+
+  it('no note, no box; no reason says so', () => {
+    expect(text(slips.kot('KOT_SLIP', kot({ note: null }))).join('\n')).not.toMatch(/SPECIAL NOTE|\+--/);
+    expect(text(slips.kot('KOT_CANCEL_SLIP', kot()))).toContain('Reason: NOT GIVEN');
+  });
+
+  it('a 150-character note wraps inside the box and loses nothing', () => {
+    const note = `${'no onion '.repeat(11)}${'x'.repeat(51)}`;
+    const t = text(slips.kot('KOT_SLIP', kot({ note })));
+    const inside = t.filter((l) => l.startsWith('| ') && !l.includes('SPECIAL NOTE')).map((l) => l.slice(2, -1).trimEnd());
+    expect(inside.join('').replaceAll(' ', '')).toBe(note.replaceAll(' ', ''));
+  });
+});
+
+describe('the byte builder on its own', () => {
+  it('cleans text even when a layout forgot to, and keeps the layout spaces', () => {
+    expect(new EscPos().line('  a\x1BE\x01\x1D!\x11b   c\x00\n').cut()).toBe(`\x1B@  aE!b   c\n${CUT}`);
+  });
+});
+
+describe('every slip', () => {
+  const hostile = 'a\x1B\x1D\x10\x00\x9B\tb తెలుగు';
+  const all = (t: string): Array<[string, string]> => [
+    ['ORDER_BILL', slips.bill(bill({ areaTag: t, riderFirstName: t, note: t, customerName: t, houseNo: t, colonyOrStreet: t, landmark: t, sacCode: t, displayCode: t,
+      items: [{ qty: 20, name: t, variant: t, totalPaise: 500_000_00 }], merchant: { name: t, addressLine: t, phone: t, gstin: t, fssai: t } }))],
+    ['KOT_SLIP', slips.kot('KOT_SLIP', kot({ areaTag: t, note: t, displayCode: t, items: [{ qty: 20, name: t, variant: t }] }))],
+    ['KOT_REPRINT', slips.kot('KOT_REPRINT', kot({ copy: 'FALLBACK', areaTag: t, note: t, items: [{ qty: 20, name: t, variant: t }] }))],
+    ['KOT_CANCEL_SLIP', slips.kot('KOT_CANCEL_SLIP', kot({ reason: t, areaTag: t, items: [{ qty: 20, name: t, variant: t }] }))],
+  ];
+
+  it.each(all(hostile))('%s: data can never inject a printer command or a non-ASCII byte (PRD §3.5)', (_n, raw) => {
+    const clean = all('a b ??????');
+    expect(raw.match(COMMANDS)).toEqual(clean.find(([n]) => n === _n)![1].match(COMMANDS)); // exactly the template's own commands
+    expect(raw.replace(COMMANDS, '')).toMatch(/^[\x20-\x7E\n]*$/);
+  });
+
+  it.each([...all('Extra long value with many words '.repeat(6).trim()), ...all('W'.repeat(150))])('%s: no line is wider than 48 columns', (_n, raw) => {
+    for (const l of text(raw)) expect(l.length, l).toBeLessThanOrEqual(48);
+  });
+
+  it('starts with ESC @ so a previous job can never leave the printer inverted, and ends with GS V 66 0; only kitchen slips beep', () => {
+    for (const [n, raw] of all('x')) {
+      expect(raw.startsWith('\x1B@'), n).toBe(true);
+      expect(raw.endsWith(CUT), n).toBe(true);
+      expect(raw.includes('\x1BB'), n).toBe(n !== 'ORDER_BILL');
+    }
+  });
+
+  it('every style switched on is switched off again', () => {
+    for (const [n, raw] of all('x')) {
+      for (const cmd of ['\x1BE', '\x1DB', '\x1D!']) {
+        const on = raw.split(`${cmd}\x01`).length, off = raw.split(`${cmd}\x00`).length;
+        expect([n, on]).toEqual([n, off]);
+      }
+    }
+  });
+
+  it('the largest cart (30 lines) with long names stays under the 16 KiB payload limit', () => {
+    const items = Array.from({ length: 30 }, () => ({ qty: 20, name: 'N'.repeat(80), variant: 'V'.repeat(40), totalPaise: 100 }));
+    expect(slips.kot('KOT_SLIP', kot({ items })).length).toBeLessThan(16_384);
+    expect(slips.bill(bill({ items })).length).toBeLessThan(16_384);
+  });
+});

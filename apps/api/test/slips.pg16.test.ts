@@ -1,0 +1,106 @@
+// Slips as the executor queues them (Slice 2.9, BD-59, BD-74): real renderer, real rows. Base64 ESC/POS in
+// print_jobs (C1:L452), zero customer data on kitchen slips (NFR §6.4), and a note or name never blocks an order.
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { AuthHarness, COUNTER, RIDER } from './support/authHarness.js';
+import { LUNCH, dispatch, placedOrder, runCmd, type Placed } from './support/checkoutFlow.js';
+
+const h = new AuthHarness();
+let counter = '';
+beforeAll(async () => {
+  await h.setup();
+  h.clock = LUNCH;
+  counter = (await h.staffRow(COUNTER)).id;
+  await h.q(`UPDATE store_settings SET value_json = value_json || '{"gstin":"36ABCDE1234F1Z5","fssai_number":"13624000000000"}' WHERE key = 'merchant_legal'`);
+}, 120_000);
+afterAll(async () => { await h.teardown(); });
+
+const job = async (order: string, type: string) => (await h.q<{ payload_escpos: string; printer_role: string }>(
+  'SELECT payload_escpos, printer_role FROM print_jobs WHERE order_id = $1 AND job_type = $2', [order, type])).rows[0]!;
+const slip = async (order: string, type: string) => {
+  const { payload_escpos: p } = await job(order, type);
+  expect(p).toMatch(/^[A-Za-z0-9+/]+=*$/);
+  const raw = Buffer.from(p, 'base64').toString('latin1');
+  expect(raw.startsWith('\x1B@')).toBe(true);
+  return raw;
+};
+const accept = (order: string) => runCmd(h, { machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: counter });
+const cancel = (order: string, reason: string) => runCmd(h, { machine: 'order', id: order, event: 'COUNTER_CANCEL_OVERRIDE', actor: 'COUNTER', actorId: counter, facts: { reason, verbalKitchenStopConfirmed: true } });
+const note = (order: string, text: string | null) => h.q('UPDATE orders SET special_instructions = $2 WHERE id = $1', [order, text]);
+const noPii = (raw: string, p: Placed) => { for (const s of [p.phone.slice(3), 'LAKSHMI', 'PRAKASHAM', 'SBI']) expect(raw.toUpperCase()).not.toContain(s); };
+
+describe('KOT_SLIP', () => {
+  it('holds the order, the area, the dishes and the note, and nothing about the customer', async () => {
+    const p = await placedOrder(h);
+    await note(p.order, 'Less spicy, extra raita');
+    const r = await accept(p.order);
+    const raw = await slip(p.order, 'KOT_SLIP');
+    const code = (await h.q<{ c: string }>('SELECT display_code AS c FROM orders WHERE id = $1', [p.order])).rows[0]!.c;
+    for (const s of [code, 'RAMAGIRI', 'CHICKEN DUM BIRYANI', '>>> [FULL] <<<', 'Less spicy, extra raita', 'ORIGINAL KOT']) expect(raw).toContain(s);
+    noPii(raw, p);
+    expect(raw).not.toMatch(/\d\.\d\d/); // zero prices
+    expect(r.alerts.map((a) => a.what)).not.toContain('KOT_NOTE_WITHHELD');
+  });
+
+  it.each([
+    ['the phone', (p: Placed) => `call ${p.phone.slice(3, 8)} ${p.phone.slice(8)}`], ['the phone broken up by words', (p: Placed) => `${p.phone.slice(3, 8)} and then ${p.phone.slice(8)}`], ['the name', () => 'for lakshmi devi'], ['the landmark', () => 'come to SBI main branch'],
+    ['the name at the end of a word too long for one line', () => `${'x'.repeat(44)}lakshmi devi`],
+  ])('a note with %s is withheld, the order still goes to the kitchen and the Counter is told', async (_w, text) => {
+    const p = await placedOrder(h);
+    await note(p.order, text(p));
+    const r = await accept(p.order);
+    expect(r.status).toBe('KOT_PREPARING');
+    const raw = await slip(p.order, 'KOT_SLIP');
+    expect(raw).toContain('NOTE WITHHELD - ASK COUNTER');
+    noPii(raw, p);
+    expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
+  });
+
+  it('a customer whose name or house number is on every slip anyway never blocks the order', async () => {
+    for (const set of [`customer_name = 'Biryani'`, `customer_name = 'Direct Delivery'`, `customer_name = 'Special Note'`,
+      `delivery_address_json = delivery_address_json || jsonb_build_object('house_no', right(display_code, 3))`]) {
+      const p = await placedOrder(h);
+      await h.q(`UPDATE orders SET ${set} WHERE id = $1`, [p.order]);
+      await note(p.order, 'no onion');
+      expect((await accept(p.order)).status, set).toBe('KOT_PREPARING');
+      expect(await slip(p.order, 'KOT_SLIP'), set).toContain('no onion');
+    }
+  });
+});
+
+describe('ORDER_BILL', () => {
+  it('prints the frozen money, the merchant identity, the rider first name and a masked phone', async () => {
+    const p = await placedOrder(h);
+    await dispatch(h, p.order, RIDER, COUNTER);
+    const raw = await slip(p.order, 'ORDER_BILL');
+    const o = (await h.q<{ total_paise: number; cgst_paise: number }>('SELECT total_paise, cgst_paise FROM orders WHERE id = $1', [p.order])).rows[0]!;
+    const rs = (n: number) => `${Math.trunc(n / 100)}.${String(n % 100).padStart(2, '0')}`;
+    for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'GSTIN: 36ABCDE1234F1Z5', 'FSSAI Lic: 13624000000000', 'SAC : 996331', 'PREPAID UPI - DO NOT COLLECT',
+      'Lakshmi Devi (+91 ', 'XXXXX)', 'H.No 4-2, Prakasham Bazar', 'Landmark : SBI Main Branch', `RS. ${rs(o.total_paise)}`, rs(o.cgst_paise), 'CGST @ 2.5%', 'Support: localhost:5173']) expect(raw).toContain(s);
+    const rider = (await h.q<{ name: string }>('SELECT name FROM staff_users WHERE phone_e164 = $1', [RIDER])).rows[0]!.name;
+    expect(raw).toContain(`Rider : ${rider.split(' ')[0]}\n`);
+    expect(raw).not.toContain(p.phone.slice(-5));
+    expect((await job(p.order, 'ORDER_BILL')).printer_role).toBe('COUNTER_BILL');
+  });
+});
+
+describe('KOT_CANCEL_SLIP', () => {
+  const printed = async () => {
+    const p = await placedOrder(h);
+    await accept(p.order);
+    await h.q(`UPDATE print_jobs SET status = 'PRINTED', printed_at = now() WHERE order_id = $1`, [p.order]);
+    return p;
+  };
+  it('names the dishes and the reason', async () => {
+    const p = await printed();
+    await cancel(p.order, 'Out of chicken');
+    const raw = await slip(p.order, 'KOT_CANCEL_SLIP');
+    for (const s of ['CANCELLED - STOP COOKING!', 'CHICKEN DUM BIRYANI [FULL]', 'Reason: Out of chicken', 'Verbal Counter Stop Confirmed: YES']) expect(raw).toContain(s);
+  });
+  it('a reason that names the customer prints ASK COUNTER; the cancel goes through', async () => {
+    const p = await printed();
+    expect((await cancel(p.order, `Lakshmi Devi called from ${p.phone}`)).status).toBe('CANCELLED_BY_COUNTER');
+    const raw = await slip(p.order, 'KOT_CANCEL_SLIP');
+    expect(raw).toContain('Reason: ASK COUNTER');
+    noPii(raw, p);
+  });
+});

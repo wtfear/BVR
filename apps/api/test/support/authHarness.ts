@@ -8,6 +8,7 @@ import { createTestDb, adminQuery, type TestDb } from '../../../../packages/db/t
 import { seedDev, DEV_PIN } from '../../../../packages/db/src/seed.js';
 import { testApp, devConfig, jsonHeaders, type TestApp } from './app.js';
 import type { ApiConfig } from '../../src/config.js';
+import type { AppDeps } from '../../src/app.js';
 import { buildAdapters, type Adapters } from '../../src/adapters/index.js';
 import { MockWhatsApp } from '../../src/adapters/whatsapp.js';
 
@@ -35,6 +36,8 @@ export class AuthHarness {
   adapters: Partial<Adapters> = {};
   /** pg-boss sends the app made after COMMIT (queue, data, options), in order. */
   jobs: Array<{ queue: string; data: Record<string, unknown>; opts: { singletonKey?: string; startAfter?: number } | undefined }> = [];
+  /** Extra app dependencies for the next makeApp/restart (print hub timings, event sink). */
+  extra: Partial<AppDeps> = {};
   delays: number[] = [];
   private ipSeq = 0;
 
@@ -55,6 +58,7 @@ export class AuthHarness {
       db: this.db, now: () => this.clock, config, businessRoutes: true,
       jobs: { send: async (queue: string, data: Record<string, unknown>, opts?: { singletonKey?: string; startAfter?: number }) => { this.jobs.push({ queue, data, opts }); return null; } }, authDelay: async (ms) => { this.delays.push(ms); },
       adapters: { ...buildAdapters(config), ...this.adapters, whatsapp: this.wa },
+      ...this.extra,
     });
     a.app.bvrRoutes.register(26, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // COUNTER|KOT|ADMIN
     a.app.bvrRoutes.register(40, { handler: async (req) => ({ ok: true, role: req.staff?.role }) }); // DELIVERY_BOY

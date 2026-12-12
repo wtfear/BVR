@@ -409,3 +409,18 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Owner decision | **OPEN** | (1) A failed try then a success on the SAME Cashfree order is refunded with no order (C1:L228, L233 as written). (2) `order_expiry_time` is sent as 22 m; C1:L225 and C2 §7.2 say 10 m. (3) An amount mismatch is only logged: no refund, no staff alert. |
 | Unbuilt | **OPEN** | `REFUND_STATUS_WEBHOOK` is acknowledged and dropped, and no plan row owns it; WA #2 for an order-less late capture (BD-58, 2.13); `turnstile_token` on #6 (BD-R20); workers start in 2.16. |
 | Low | **OPEN** | No `Cache-Control: no-store` on #16 full and A-11; #10 honours the shown price instead of 409 `PRICE_OR_ZONE_CHANGED` (C1:L187); a late webhook that never arrives leaves a TERMINATION_PENDING capture unrefunded (accepted, BD-69 g). |
+
+### 2026-12-12 — Slice 2.9 thermal slips and print-agent WSS #84 (BD-74) — branch `main` — awaiting P3 review
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authentication | **PASS** | Missing, malformed, over-long, unknown, inactive and expired tokens get 401 before any upgrade; a plain GET with a good token is 400; a third device is 429, checked again when the socket attaches. A token switched off or expired while connected is closed (4401) on the next ping or heartbeat and its frame is not recorded (`print-wss.pg16`). |
+| S2 PII on kitchen slips | **PASS** | The KOT renderer's input type has no customer fields. Notes and cancel reasons that hold the phone's 10 digits or a whole name/address value are withheld and the Counter is alerted; the finished slip is scanned again before it is stored (`kotPrivacy.test`, `slips.pg16`, end-to-end KOT without the customer's name). `print_job` events carry refs and codes only. |
+| S3 CSRF / cross-site | **N/A** | The socket needs an `Authorization` header, which a browser page cannot set on a WebSocket; no cookie is read. |
+| S4 SQL | **PASS** | Parameterised `sql` only. |
+| S5 ESC/POS injection | **PASS** | All text passes `toThermalAscii`; ESC, GS, NUL, TAB and newline in customer text never reach the byte stream (`slips.test`). |
+| S6 race / replay | **PASS** | 50 races of claim + ACK against a Counter cancel: no deadlock, a sent KOT always gets its cancel slip, an unsent one never prints. Repeated, unknown, wrong-printer and out-of-state answers change nothing. Each job goes to one socket. |
+| S7 secrets | **PASS** | Tokens stored as SHA-256, never logged (asserted on the captured log). Bad frames are logged without content; `PRINT_FAIL.detail` is dropped. |
+| S8 resource limits | **PASS** | 16 KiB frames (1009), 100 unprocessed frames (1008), 2 devices, no compression, ping 20 s / pong 10 s. |
+| Owner review (P3) | **OPEN** | Phone masked on the bill; `NOT SET` for an empty FSSAI/GSTIN; BD-59 refinement: printed-anyway text is not treated as a leak. |
+| Unbuilt | **OPEN** | 90 s KOT alert and `OVERLAY_SYNC` (2.13); device-token provisioning (Slice 3); the live screens need the SSE hub (2.12). |

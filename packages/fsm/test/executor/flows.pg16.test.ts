@@ -9,7 +9,7 @@ import { adminQuery } from '../../../db/test/support/pg16.js';
 import { executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
 import { secretKeys, open, isSealed, issueStatusToken, verifyCode, OUTBOX_SEAL_PURPOSE } from '../../src/effects/index.js';
 import { GatewayError } from '../../src/gateway/index.js';
-import { gatewayEnv, fakePorts, uuidv7, type GatewayEnv, type FakePorts } from '../gateway/support.js';
+import { gatewayEnv, fakePorts, fakeSlips, uuidv7, type GatewayEnv, type FakePorts } from '../gateway/support.js';
 
 let env: GatewayEnv;
 const keys = secretKeys(`v1:${randomBytes(32).toString('hex')}`);
@@ -30,8 +30,7 @@ afterAll(async () => { await env?.close(); });
 
 const deps: ExecutorDeps = {
   keys,
-  render: (jobType, v) => (jobType === 'ORDER_BILL' || jobType === 'REPRINT' ? `BILL ${v.displayCode} ${v.customerName} ${v.customerPhone}`
-    : jobType === 'KOT_CANCEL_SLIP' ? `*** CANCEL ${v.displayCode} ***` : `KOT ${v.displayCode}\nArea : ${v.areaTag}\n1 x CHICKEN BIRYANI`),
+  slips: fakeSlips,
 };
 const exec = (cmd: Command, ports: FakePorts = fakePorts()) => executeCommand(env.db, ports, deps, cmd);
 const OPEN: Facts = { store: 'OPEN', stockValid: true, menuAndZoneCurrent: true, codAllowedByValue: true, openCodCap: 2, gstMode: 'INCLUSIVE' };
@@ -150,7 +149,9 @@ describe('F1 prepaid happy path', () => {
     const acc = await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER }, ports);
     expect(acc.status).toBe('KOT_PREPARING'); // PRINTER_KOT is the 0004 seed
     const kot = await one<{ id: string; payload_escpos: string }>(`SELECT id, payload_escpos FROM print_jobs WHERE order_id = $1 AND job_type = 'KOT_SLIP'`, [order]);
-    expect(kot.payload_escpos).not.toMatch(/Lakshmi|SBI|98480/);
+    const b64 = (s: string) => Buffer.from(s, 'base64').toString('latin1'); // C1:L452
+    expect(b64(kot.payload_escpos)).toMatch(/^KOT NLG-/);
+    expect(b64(kot.payload_escpos)).not.toMatch(/Lakshmi|SBI|98480/);
     expect(ports.log).toContain(`print:${kot.id}`);
 
     const disp = await exec({ machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: RIDER } });
@@ -164,7 +165,7 @@ describe('F1 prepaid happy path', () => {
       { template_name: 'delivery_boy_assigned', recipient_phone: '+919000000003', dedup_key: `BOY_WA:${aid}` },
       { template_name: 'out_for_delivery_dispatch', recipient_phone: phone, dedup_key: `assign:${aid}:wa3:r0` },
     ]);
-    expect(await one(`SELECT payload_escpos FROM print_jobs WHERE order_id = $1 AND job_type = 'ORDER_BILL'`, [order])).toMatchObject({ payload_escpos: expect.stringContaining('Lakshmi Devi') });
+    expect(b64((await one<{ payload_escpos: string }>(`SELECT payload_escpos FROM print_jobs WHERE order_id = $1 AND job_type = 'ORDER_BILL'`, [order])).payload_escpos)).toContain('Lakshmi Devi');
 
     expect((await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: RIDER })).status).toBe('AWAITING_OTP');
     expect(await code(exec({ machine: 'assignment', id: aid, event: 'SUBMIT_OTP', actor: 'DELIVERY_BOY', actorId: RIDER2, data: { pin } }))).toBe('FORBIDDEN_ROLE:NOT_ASSIGNED_RIDER');
@@ -212,7 +213,7 @@ describe('F1 prepaid happy path', () => {
   it('a failing effect rolls the whole command back: no status change, no event, no push', async () => {
     const { order } = await payPrepaid(await toPaymentMethod(newPhone()));
     const ports = fakePorts();
-    const boom: ExecutorDeps = { keys, render: () => { throw new Error('printer template broken'); } };
+    const boom: ExecutorDeps = { keys, slips: { bill: () => { throw new Error('printer template broken'); }, kot: () => { throw new Error('printer template broken'); } } };
     await expect(executeCommand(env.db, ports, boom, { machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER })).rejects.toThrow('printer template broken');
     expect(await status('orders', order)).toBe('ORDER_PLACED');
     expect(ports.log).toEqual([]);

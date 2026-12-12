@@ -1,7 +1,8 @@
 // Slice 1.10c command executor: public types (BD-49).
-import type { ErrorCode, FailureFaultClass, PaymentMode, PaymentRail, PrintJobType } from '@bvr/contracts/types';
+import type { ErrorCode, FailureFaultClass, PaymentRail } from '@bvr/contracts/types';
 import type { VersionedTable } from '../gateway/cas.js';
 import type { SecretKeys } from '../effects/secrets.js';
+import type { SlipRenderer } from '../effects/slipViews.js';
 import type { Actor } from '../machines/types.js';
 import type { PricingBreakdown } from '../pure/pricing.js';
 import type { StoreEffectiveState } from '../pure/storeAvailability.js';
@@ -94,24 +95,10 @@ export interface Command {
   facts?: Facts;
 }
 
-/** Everything a print payload may show. KOT renderers must not use the customer fields (checked on insert). */
-export interface PrintView {
-  orderId: string;
-  displayCode: string;
-  areaTag: string;
-  items: unknown;
-  paymentMode: PaymentMode;
-  totalPaise: number;
-  specialInstructions: string | null;
-  customerName: string;
-  customerPhone: string;
-  address: unknown;
-}
-
 export interface ExecutorDeps {
   keys: SecretKeys;
-  /** ESC/POS rendering is Slice 3; the api passes a renderer (BD-48 h). */
-  render(jobType: PrintJobType, view: PrintView): string;
+  /** ESC/POS layouts (apps/api print/layouts.ts, BD-74). */
+  slips: SlipRenderer;
 }
 
 export interface ExecResult {

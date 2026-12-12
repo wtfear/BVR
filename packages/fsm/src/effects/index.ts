@@ -4,3 +4,5 @@ export * from './secrets.js';
 export * from './outbox.js';
 export * from './ledgers.js';
 export * from './print.js';
+export * from './slipViews.js';
+export * from './printQueue.js';

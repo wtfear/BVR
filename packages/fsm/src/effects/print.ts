@@ -1,65 +1,58 @@
 // Print job writer + E25 cancel (Slice 1.10b; C1 SM7 L438-460, BD-07c, E26).
-// Printer roles: bills on COUNTER_BILL; KOT_CANCEL_SLIP on KITCHEN_KOT; KOT_SLIP / KOT_REPRINT on either
-// (E26 sends KOT copies to COUNTER_BILL when the kitchen printer is down).
+// Printer roles: bills on COUNTER_BILL; kitchen slips on either (E26, C1:L1025: KOT_REPRINT and KOT_CANCEL_SLIP go
+// to COUNTER_BILL when the kitchen printer is down).
 // BD-R22/R23: any KOT-type payload carries zero customer data on every printer; the writer checks the payload
 // against the order's own name, phone and address before inserting (NFR §6.4 L198: zero phone/address).
-// Real ESC/POS rendering is the print agent's (Slice 3); payloads come in from a renderer port.
+// Payloads are raw ESC/POS bytes from the api's renderer (2.9) and are stored as Base64 (C1:L452).
 import { sql } from '@bvr/db';
 import { uuidv7 } from 'uuidv7';
-import type { PrintJobType, PrinterRole } from '@bvr/contracts/types';
+import type { GstMode, PaymentMode, PrintJobType, PrinterRole } from '@bvr/contracts/types';
 import type { TxCtx } from '../gateway/transaction.js';
 import { GatewayError } from '../gateway/errors.js';
 import { planKotCancel, type KotCancelPlan, type KotJobView } from '../machines/e25.js';
 import { InvariantViolation, requireParentLock } from './common.js';
+import { customerDataOf, findCustomerData, noteHoldsCustomerData, type CustomerData } from '../pure/kotPrivacy.js';
+import { isKotJob, type KotView, type SlipLine, type SlipRenderer } from './slipViews.js';
 
 const ROLES: Record<PrintJobType, readonly PrinterRole[]> = {
   ORDER_BILL: ['COUNTER_BILL'], REPRINT: ['COUNTER_BILL'],
   KOT_SLIP: ['KITCHEN_KOT', 'COUNTER_BILL'], KOT_REPRINT: ['KITCHEN_KOT', 'COUNTER_BILL'],
-  KOT_CANCEL_SLIP: ['KITCHEN_KOT'],
+  KOT_CANCEL_SLIP: ['KITCHEN_KOT', 'COUNTER_BILL'],
 };
-const KOT_TYPES: readonly PrintJobType[] = ['KOT_SLIP', 'KOT_REPRINT', 'KOT_CANCEL_SLIP'];
 export const MAX_PRINT_PAYLOAD = 16_384;
 
-function strings(v: unknown, out: string[]): string[] {
-  if (typeof v === 'string') out.push(v);
-  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
-  else if (v && typeof v === 'object') Object.values(v).forEach((x) => strings(x, out));
-  return out;
-}
-
-/**
- * Customer values that must never appear on a kitchen slip (case-insensitive; phone by its 10 digits). Whole field
- * values are matched, not single words, so a dish name never trips it. The area tag is exempt: NFR §6.4 prints
- * "Area : RAMAGIRI" on every KOT, and it is the public routing label, often equal to the address locality.
- */
-async function kotForbidden(tx: TxCtx, orderId: string): Promise<{ words: string[]; phone: string }> {
+async function customerOf(tx: TxCtx, orderId: string): Promise<CustomerData> {
   const o = (await sql<{ customer_name: string; customer_phone_e164: string; delivery_address_json: unknown; area_tag: string }>`
     SELECT customer_name, customer_phone_e164, delivery_address_json, area_tag FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
   if (!o) throw new GatewayError('NOT_FOUND', { detail: 'orders' });
-  const words = [o.customer_name, ...strings(o.delivery_address_json, [])].map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 3 && s !== o.area_tag.trim().toLowerCase());
-  return { words, phone: o.customer_phone_e164.replace(/\D/g, '').slice(-10) };
+  return customerDataOf({ name: o.customer_name, phone: o.customer_phone_e164, address: o.delivery_address_json, areaTag: o.area_tag });
 }
 
-export function assertNoCustomerData(payload: string, f: { words: string[]; phone: string }): void {
-  const lower = payload.toLowerCase();
-  const digits = payload.replace(/\D/g, '');
-  if (f.phone.length === 10 && digits.includes(f.phone)) throw new InvariantViolation('KOT_PII', 'customer phone on a kitchen slip');
-  const hit = f.words.find((w) => lower.includes(w));
-  if (hit !== undefined) throw new InvariantViolation('KOT_PII', 'customer name or address on a kitchen slip');
+export interface PrintInput {
+  orderId: string;
+  printerRole: PrinterRole;
+  jobType: PrintJobType;
+  /** ESC/POS bytes, one char per byte. */
+  payload: string;
+  /** Kitchen slips: text the restaurant prints anyway, so a match inside it is not a leak (BD-74). */
+  publicText?: readonly string[];
 }
-
-export interface PrintInput { orderId: string; printerRole: PrinterRole; jobType: PrintJobType; payload: string }
 
 /** Inserts one job; ORDER_BILL and KOT_SLIP are once per order (partial unique indexes), so repeats are no-ops. */
 export async function enqueuePrint(tx: TxCtx, i: PrintInput): Promise<{ id: string; inserted: boolean }> {
   requireParentLock(tx, 'enqueuePrint', 'orders');
   if (!ROLES[i.jobType].includes(i.printerRole)) throw new GatewayError('INVALID_PRINTER_ROLE', { detail: `${i.jobType} on ${i.printerRole}` });
   if (i.payload.length === 0 || i.payload.length > MAX_PRINT_PAYLOAD) throw new InvariantViolation('PRINT_PAYLOAD', `length ${i.payload.length}`);
-  if (KOT_TYPES.includes(i.jobType)) assertNoCustomerData(i.payload, await kotForbidden(tx, i.orderId));
+  // eslint-disable-next-line no-control-regex -- one char must be one byte
+  if (/[^\x00-\xFF]/.test(i.payload)) throw new InvariantViolation('PRINT_PAYLOAD', 'not a byte string');
+  if (isKotJob(i.jobType)) {
+    const leak = findCustomerData(i.payload, await customerOf(tx, i.orderId), i.publicText ?? []);
+    if (leak !== null) throw new InvariantViolation('KOT_PII', `${leak} on a kitchen slip`);
+  }
   const id = uuidv7();
   const r = await sql<{ id: string }>`
     INSERT INTO print_jobs (id, order_id, job_type, printer_role, payload_escpos, status)
-    VALUES (${id}::uuid, ${i.orderId}::uuid, ${i.jobType}, ${i.printerRole}, ${i.payload}, 'PENDING')
+    VALUES (${id}::uuid, ${i.orderId}::uuid, ${i.jobType}, ${i.printerRole}, ${Buffer.from(i.payload, 'latin1').toString('base64')}, 'PENDING')
     ON CONFLICT DO NOTHING RETURNING id`.execute(tx.trx);
   if (r.rows[0]) {
     tx.effects.printJobIds.push(r.rows[0].id);
@@ -68,6 +61,76 @@ export async function enqueuePrint(tx: TxCtx, i: PrintInput): Promise<{ id: stri
   const ex = (await sql<{ id: string }>`SELECT id FROM print_jobs WHERE order_id = ${i.orderId}::uuid AND job_type = ${i.jobType}`.execute(tx.trx)).rows[0];
   if (!ex) throw new InvariantViolation('PRINT_DEDUP', 'insert conflicted but no row');
   return { id: ex.id, inserted: false };
+}
+
+export const NOTE_WITHHELD = 'NOTE WITHHELD - ASK COUNTER';
+export const REASON_WITHHELD = 'ASK COUNTER';
+
+export interface SlipRequest { orderId: string; jobType: PrintJobType; printerRole: PrinterRole; reason?: string | null }
+
+/**
+ * Renders one slip from the locked order and queues it. A kitchen slip is drawn from a view that has no customer
+ * fields; its free text (note, cancel reason) is screened first and withheld if it names the customer (BD-59), so
+ * neither a note nor a name can stop an order.
+ */
+export async function queueSlip(tx: TxCtx, slips: SlipRenderer, r: SlipRequest): Promise<{ id: string; inserted: boolean; noteWithheld: boolean }> {
+  requireParentLock(tx, 'queueSlip', 'orders');
+  const { orderId, jobType, printerRole } = r;
+  if (!isKotJob(jobType)) return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload: await renderBill(tx, slips, orderId) })), noteWithheld: false };
+
+  const o = (await sql<{ display_code: string; area_tag: string; items: unknown; note: string | null; at_ms: number }>`
+    SELECT display_code, area_tag, items_snapshot_json AS items, special_instructions AS note, (extract(epoch FROM now()) * 1000)::float8 AS at_ms
+      FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
+  if (!o) throw new GatewayError('NOT_FOUND', { detail: 'orders' });
+  const customer = await customerOf(tx, orderId);
+  const cancel = jobType === 'KOT_CANCEL_SLIP';
+  const base: KotView = {
+    displayCode: o.display_code, areaTag: o.area_tag, atMs: Math.trunc(o.at_ms), items: slipLines(o.items), note: null, reason: null,
+    copy: printerRole === 'COUNTER_BILL' ? 'FALLBACK' : jobType === 'KOT_REPRINT' ? 'REPRINT' : 'ORIGINAL',
+  };
+  // the same slip with no free text: everything on it is the restaurant's own
+  const publicText = [slips.kot(jobType, { ...base, note: cancel ? null : '.' })];
+  const free = (cancel ? r.reason : o.note)?.trim() || null;
+  const draw = (text: string | null) => slips.kot(jobType, cancel ? { ...base, reason: text } : { ...base, note: text });
+  let withheld = free !== null && noteHoldsCustomerData(free, customer);
+  let payload = withheld ? '' : draw(free);
+  // a long word broken over two lines can spell the name only once it is laid out
+  if (!withheld && findCustomerData(payload, customer, publicText) !== null) withheld = true;
+  if (withheld) payload = draw(cancel ? REASON_WITHHELD : NOTE_WITHHELD);
+  return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload, publicText })), noteWithheld: withheld && !cancel };
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const int = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) ? v : 0);
+const rec = (v: unknown) => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+function slipLines(items: unknown): Array<SlipLine & { totalPaise: number }> {
+  return (Array.isArray(items) ? items : []).map((x) => { const l = rec(x); return { qty: int(l['qty']), name: str(l['name']), variant: str(l['variant_label']), totalPaise: int(l['line_total_paise']) }; });
+}
+
+async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string): Promise<string> {
+  const o = (await sql<{
+    display_code: string; area_tag: string; at_ms: number; payment_mode: PaymentMode; items: unknown; gst_mode: GstMode; note: string | null; customer_name: string;
+    customer_phone_e164: string; address: unknown; subtotal_paise: number; packaging_fee_paise: number; delivery_fee_paise: number; taxable_value_paise: number;
+    cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number; legal: unknown; tax: unknown; rider: string | null;
+  }>`
+    SELECT display_code, area_tag, (extract(epoch FROM created_at) * 1000)::float8 AS at_ms, payment_mode, items_snapshot_json AS items, gst_mode, special_instructions AS note,
+           customer_name, customer_phone_e164, delivery_address_json AS address, subtotal_paise, packaging_fee_paise, delivery_fee_paise, taxable_value_paise,
+           cgst_paise, sgst_paise, round_off_paise, total_paise,
+           (SELECT value_json FROM store_settings WHERE key = 'merchant_legal') AS legal, (SELECT value_json FROM store_settings WHERE key = 'tax_config') AS tax,
+           (SELECT s.name FROM delivery_assignments a JOIN staff_users s ON s.id = a.rider_id
+             WHERE a.order_id = orders.id AND a.status <> 'REVOKED' ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS rider
+      FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
+  if (!o) throw new GatewayError('NOT_FOUND', { detail: 'orders' });
+  const [legal, tax, address] = [rec(o.legal), rec(o.tax), rec(o.address)];
+  return slips.bill({
+    displayCode: o.display_code, areaTag: o.area_tag, orderedAtMs: Math.trunc(o.at_ms), riderFirstName: o.rider?.trim().split(/\s+/)[0] || null, paymentMode: o.payment_mode,
+    items: slipLines(o.items), subtotalPaise: o.subtotal_paise, packagingFeePaise: o.packaging_fee_paise, deliveryFeePaise: o.delivery_fee_paise, taxableValuePaise: o.taxable_value_paise,
+    cgstPaise: o.cgst_paise, sgstPaise: o.sgst_paise, roundOffPaise: o.round_off_paise, totalPaise: o.total_paise, gstMode: o.gst_mode,
+    gstRateBps: typeof tax['gst_rate_bps'] === 'number' ? tax['gst_rate_bps'] : null, sacCode: str(tax['sac_code']), note: o.note,
+    customerName: o.customer_name, customerPhone: o.customer_phone_e164, houseNo: str(address['house_no']), colonyOrStreet: str(address['colony_or_street']), landmark: str(address['landmark']),
+    merchant: { name: str(legal['trade_name']) || str(legal['legal_name']), addressLine: str(legal['address_line']), phone: str(legal['support_phone_e164']), gstin: str(legal['gstin']), fssai: str(legal['fssai_number']) },
+  });
 }
 
 /**

@@ -12,7 +12,8 @@ import { adminQuery } from '../../../db/test/support/pg16.js';
 import { executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
 import { secretKeys } from '../../src/effects/index.js';
 import { GatewayError } from '../../src/gateway/index.js';
-import { gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
+import { claimPrintJob, settlePrintJob } from '../../src/effects/index.js';
+import { fakeSlips, gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
 
 const RACES = Number(process.env['BVR_RACES'] ?? 50); // AT-09: 50; raise locally to hunt rarer interleavings
 const WAVE = 4;
@@ -32,7 +33,7 @@ afterAll(async () => {
   await env?.close();
 });
 
-const deps: ExecutorDeps = { keys, render: (jobType, v) => `${jobType} ${v.displayCode}` };
+const deps: ExecutorDeps = { keys, slips: fakeSlips };
 const exec = (cmd: Command) => executeCommand(env.db, fakePorts(), deps, cmd);
 const OPEN: Facts = { store: 'OPEN', stockValid: true, menuAndZoneCurrent: true, codAllowedByValue: true, openCodCap: 2, gstMode: 'INCLUSIVE' };
 const PRICING = { subtotal_paise: 40000, packaging_fee_paise: 1000, delivery_fee_paise: 2000, taxable_value_paise: 40952, cgst_paise: 1024, sgst_paise: 1024, round_off_paise: 0, total_paise: 43000, gst_mode: 'INCLUSIVE' as const };
@@ -232,7 +233,7 @@ describe('DB-12 regression: E25 PRINTER_KOT cancel vs print ACK (50 races)', () 
       await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
       // the hub has pushed the KOT (C1:L453); half the races start from PENDING, half from CLAIMED
       if (i % 2 === 1) await adminQuery(env.tdb, `UPDATE print_jobs SET status = 'CLAIMED' WHERE order_id = $1 AND job_type = 'KOT_SLIP'`, [order]);
-      // print ACK (C1:L457): one statement, one row — the Slice 3 agent writer must keep this shape or BD-07b order
+      // a bare one-row ACK; the print hub's own writer is raced below
       // i % 4 === 3: the ACK lands 100 ms late, so the cancel sees the CLAIMED job (both orderings guaranteed)
       const ack = new Promise((r) => setTimeout(r, i % 4 === 3 ? 100 : 0)).then(() => env.db.transaction().execute(async (trx) => {
         const r = await sql`UPDATE print_jobs SET status = 'PRINTED', printed_at = now() WHERE order_id = ${order}::uuid AND job_type = 'KOT_SLIP' AND status = 'CLAIMED'`.execute(trx);
@@ -250,6 +251,28 @@ describe('DB-12 regression: E25 PRINTER_KOT cancel vs print ACK (50 races)', () 
       else expect([kot.status, slips]).toEqual([kot.status === 'PRINTED' ? 'PRINTED' : 'CLAIMED', 1]);
     });
     assertNoLockFailures('D', ['ok', 'INVALID_STATE_TRANSITION']);
+  }, 240_000);
+});
+
+describe('the print hub against a Counter cancel (Slice 2.9, BD-74): claim and ACK lock the order first', () => {
+  it('50 races: no deadlock or lock failure; a KOT that was sent always gets its cancel slip, one that was not never prints', async () => {
+    const device = uuidv7();
+    await waves(RACES, async (i) => {
+      const sid = await toPaymentMethod(await returningCustomer());
+      const order = created(await exec({ machine: 'checkout', id: sid, event: 'SELECT_COD_VERIFIED', actor: 'CUSTOMER', facts: { ...OPEN, custSessionBound: true }, data: { pricing: PRICING } }), 'order');
+      await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
+      const job = (await one<{ id: string }>(`SELECT id FROM print_jobs WHERE order_id = $1`, [order])).id;
+      let sent = false;
+      const hub = (async () => {
+        if (i % 3 === 2) await new Promise((r) => setTimeout(r, 5 * (i % 7)));
+        sent = (await claimPrintJob(env.db, fakePorts(), job)).kind === 'SEND';
+        if (sent) await settlePrintJob(env.db, fakePorts(), device, { event: 'PRINT_ACK', jobId: job, printerRole: 'KITCHEN_KOT' });
+      })();
+      await Promise.all([outcome('P', hub), outcome('P', exec({ machine: 'order', id: order, event: 'COUNTER_CANCEL_OVERRIDE', actor: 'COUNTER', actorId: COUNTER, facts: { reason: 'x', verbalKitchenStopConfirmed: true } }))]);
+      const jobs = await all<{ job_type: string; status: string }>(`SELECT job_type, status FROM print_jobs WHERE order_id = $1 ORDER BY job_type DESC`, [order]);
+      expect(jobs).toEqual(sent ? [{ job_type: 'KOT_SLIP', status: 'PRINTED' }, { job_type: 'KOT_CANCEL_SLIP', status: 'PENDING' }] : [{ job_type: 'KOT_SLIP', status: 'STALE_SKIPPED' }]);
+    });
+    assertNoLockFailures('P', ['ok']);
   }, 240_000);
 });
 

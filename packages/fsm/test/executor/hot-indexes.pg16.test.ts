@@ -9,11 +9,11 @@ import { sql } from '@bvr/db';
 import { adminQuery } from '../../../db/test/support/pg16.js';
 import { executeCommand, type ExecutorDeps, type Facts } from '../../src/executor/index.js';
 import { secretKeys } from '../../src/effects/index.js';
-import { gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
+import { fakeSlips, gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
 
 let env: GatewayEnv;
 const N = 20_000;
-const deps: ExecutorDeps = { keys: secretKeys(`v1:${randomBytes(32).toString('hex')}`), render: (t, v) => `${t} ${v.displayCode}` };
+const deps: ExecutorDeps = { keys: secretKeys(`v1:${randomBytes(32).toString('hex')}`), slips: fakeSlips };
 const OPEN: Facts = { store: 'OPEN', stockValid: true, menuAndZoneCurrent: true, codAllowedByValue: true, openCodCap: 2, gstMode: 'INCLUSIVE' };
 const PRICING = { subtotal_paise: 40000, packaging_fee_paise: 1000, delivery_fee_paise: 2000, taxable_value_paise: 40952, cgst_paise: 1024, sgst_paise: 1024, round_off_paise: 0, total_paise: 43000, gst_mode: 'INCLUSIVE' as const };
 const q = (text: string, v: unknown[] = []) => adminQuery(env.tdb, text, v);

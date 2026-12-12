@@ -9,7 +9,7 @@ import { adminQuery } from '../../../db/test/support/pg16.js';
 import { executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
 import { secretKeys, open, isSealed, OUTBOX_SEAL_PURPOSE } from '../../src/effects/index.js';
 import { GatewayError } from '../../src/gateway/index.js';
-import { gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
+import { fakeSlips, gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
 
 let env: GatewayEnv;
 const keys = secretKeys(`v1:${randomBytes(32).toString('hex')}`);
@@ -22,7 +22,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await env?.close(); });
 
-const deps: ExecutorDeps = { keys, render: (t, v) => (t === 'ORDER_BILL' || t === 'REPRINT' ? `BILL ${v.displayCode} ${v.customerName}` : `KOT ${v.displayCode}`) };
+const deps: ExecutorDeps = { keys, slips: fakeSlips };
 const exec = (cmd: Command) => executeCommand(env.db, fakePorts(), deps, cmd);
 const OPEN: Facts = { store: 'OPEN', stockValid: true, menuAndZoneCurrent: true, codAllowedByValue: true, openCodCap: 2, gstMode: 'INCLUSIVE' };
 const PRICING = { subtotal_paise: 40000, packaging_fee_paise: 1000, delivery_fee_paise: 2000, taxable_value_paise: 40952, cgst_paise: 1024, sgst_paise: 1024, round_off_paise: 0, total_paise: 43000, gst_mode: 'INCLUSIVE' as const };

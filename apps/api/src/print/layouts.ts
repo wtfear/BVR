@@ -1,0 +1,141 @@
+// The four frozen slips (NFR §6.1-6.4; styling C2:L659-L662; decisions BD-74). Text, columns and indents are the
+// document's; the renderer only fills values in. It never throws for odd data: a slip that cannot be drawn would
+// block the order it belongs to.
+import { roundHalfUp, toThermalAscii, type BillView, type KotJobType, type KotView, type SlipRenderer } from '@bvr/fsm';
+import { COLUMNS, EscPos, wrap } from './escpos.js';
+
+const LEFT = 29; // where the second column of the header rows starts
+const t = toThermalAscii;
+const centre = (s: string) => ' '.repeat(Math.max(0, Math.floor((COLUMNS - s.length) / 2))) + s;
+/** The document's own indent for a fixed line; a longer value is wrapped and centred instead. */
+const at = (indent: number, s: string) => (indent + s.length <= COLUMNS ? [' '.repeat(indent) + s] : wrap(s, COLUMNS).map(centre));
+const centred = (s: string) => wrap(t(s), COLUMNS).map(centre);
+const pair = (l: string, r: string) => (l.length < LEFT && LEFT + r.length <= COLUMNS ? [l.padEnd(LEFT) + r] : [...wrap(l, COLUMNS), ...wrap(r, COLUMNS)]);
+/** "Label    : value", continuation lines under the value. */
+const field = (label: string, value: string) => wrap(value, COLUMNS - label.length).map((l, i) => (i === 0 ? label : ' '.repeat(label.length)) + l);
+
+function rupees(paise: number): string {
+  const a = Math.abs(paise);
+  return `${paise < 0 ? '-' : ''}${Math.trunc(a / 100)}.${String(a % 100).padStart(2, '0')}`;
+}
+const amount = (label: string, value: string) => label.padEnd(COLUMNS - value.length) + value;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const IST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function ist(ms: number): { day: string; month: string; time: string } {
+  const p = Object.fromEntries(IST.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { day: p.day!, month: MONTHS[Number(p.month) - 1]!, time: `${p.hour}:${p.minute}` };
+}
+
+const phoneText = (e164: string) => { const m = /^\+91(\d{5})(\d{5})$/.exec(e164); return m ? `+91 ${m[1]} ${m[2]}` : t(e164); };
+/** Only the first five digits, as the frozen sample prints it: paper slips get lost; the rider's app has the number. */
+const phoneMasked = (e164: string) => { const m = /^\+91(\d{5})\d{5}$/.exec(e164); return m ? `+91 ${m[1]} XXXXX` : 'XXXXX'; };
+const isStandard = (variant: string) => variant === '' || /^standard$/i.test(variant);
+
+/** The rate text ("5", "2.5") if the live rate explains this order's frozen tax, else null (the rate was changed since). */
+function frozenRate(v: BillView): number | null {
+  if (v.gstRateBps === null) return null;
+  const gst = v.cgstPaise + v.sgstPaise;
+  const expected = v.gstMode === 'INCLUSIVE' ? roundHalfUp((v.taxableValuePaise + gst) * v.gstRateBps, 10_000 + v.gstRateBps) : roundHalfUp(v.taxableValuePaise * v.gstRateBps, 10_000);
+  return expected === gst ? v.gstRateBps : null;
+}
+const percent = (bps: number) => String(bps / 100);
+
+function bill(v: BillView, supportHost: string): string {
+  const taxInvoice = v.gstMode === 'INCLUSIVE' || v.gstMode === 'EXCLUSIVE';
+  const m = v.merchant;
+  const p = new EscPos();
+  p.rule('=').lines(centred(m.name.toUpperCase()), { bold: true }).lines(centred(m.addressLine)).lines(centred(`Phone: ${phoneText(m.phone)}`));
+  // Layout A always carries the GSTIN; Layout B only COMPOSITION, and only when set (NFR:L188)
+  const gstin = t(m.gstin);
+  if (taxInvoice || (v.gstMode === 'COMPOSITION' && gstin !== '')) p.lines(at(10, `GSTIN: ${gstin || 'NOT SET'}`));
+  p.lines(at(9, `FSSAI Lic: ${t(m.fssai) || 'NOT SET'}`)).rule('-');
+  p.line(' '.repeat(10) + (taxInvoice ? 'DIRECT DELIVERY - TAX INVOICE' : 'DIRECT DELIVERY - BILL OF SUPPLY'), { bold: true });
+  if (v.gstMode === 'COMPOSITION') p.lines(centred('Composition Taxable Person - Not Eligible to Collect Tax on Supplies'));
+  p.rule('-');
+
+  const d = ist(v.orderedAtMs);
+  p.lines(pair(`Order : ${t(v.displayCode)}`, `Date: ${d.day}-${d.month} ${d.time}`));
+  p.lines(pair(`Area  : ${t(v.areaTag).toUpperCase()}`, `SAC : ${t(v.sacCode)}`), { bold: true });
+  if (v.riderFirstName !== null) p.lines(field('Rider : ', t(v.riderFirstName)));
+  p.rule('-').rule('*');
+  const box = (s: string) => `*       ${s}`.padEnd(COLUMNS - 1) + '*';
+  if (v.paymentMode === 'COD') p.line(box(`COD - COLLECT RS. ${rupees(v.totalPaise)}`), { bold: true, invert: true }).line(box('(OR DOORSTEP CASHFREE QR)'), { invert: true });
+  else p.line(box('PREPAID UPI - DO NOT COLLECT'), { bold: true, invert: true });
+  p.rule('*').rule('-');
+
+  const house = t(v.houseNo);
+  p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
+  p.lines(field('Address  : ', `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}, ${t(v.colonyOrStreet)}`));
+  p.lines(field('Landmark : ', t(v.landmark)));
+  const note = v.note === null ? '' : t(v.note);
+  if (note !== '') p.lines(field('Note     : ', note));
+
+  p.rule('-').line(amount('QTY ITEM', 'AMOUNT')).rule('-');
+  for (const i of v.items) {
+    const price = rupees(i.totalPaise);
+    const name = wrap(`${t(i.name)}${isStandard(t(i.variant)) ? '' : ` [${t(i.variant)}]`}`, COLUMNS - 4 - price.length - 1);
+    p.line(amount(`${String(i.qty).padStart(2)}  ${name[0]}`, price));
+    for (const rest of name.slice(1)) p.line(`    ${rest}`);
+  }
+  p.rule('-').line(amount('Item Subtotal', rupees(v.subtotalPaise)));
+  if (v.packagingFeePaise > 0) p.line(amount('Packaging Fee', rupees(v.packagingFeePaise)));
+  p.line(amount('Delivery Fee', rupees(v.deliveryFeePaise)));
+  let total = 'GRAND TOTAL';
+  if (taxInvoice) {
+    const rate = frozenRate(v);
+    const half = rate === null ? '' : ` @ ${percent(rate / 2)}%`;
+    p.rule('-').line(amount('Taxable Value', rupees(v.taxableValuePaise))).line(amount(`CGST${half}`, rupees(v.cgstPaise)))
+      .line(amount(`SGST${half}`, rupees(v.sgstPaise))).line(amount('Round Off', rupees(v.roundOffPaise)));
+    total += rate === null ? ' (Incl. GST)' : ` (Incl. ${percent(rate)}% GST)`;
+  }
+  p.rule('=').line(amount(total, `RS. ${rupees(v.totalPaise)}`), { bold: true }).rule('=');
+  p.lines(at(7, 'Thank you for ordering direct!')).lines(at(4, `Support: ${t(supportHost)}`));
+  return p.cut();
+}
+
+const upper = (s: string) => t(s).toUpperCase();
+
+function kot(type: KotJobType, v: KotView): string {
+  const p = new EscPos();
+  const cancel = type === 'KOT_CANCEL_SLIP';
+  const loud = { bold: true, invert: true, tall: true };
+  const stop = '***       CANCELLED - STOP COOKING!          ***';
+  const order = pair(`Order : ${t(v.displayCode)}`, `Time: ${ist(v.atMs).time} IST`);
+  const fallback = 'Copy: FALLBACK ON COUNTER - WALK TO KITCHEN';
+  const itemName = (name: string) => upper(name) || '(UNNAMED ITEM)';
+
+  if (cancel) {
+    p.rule('=').rule('*').line(stop, loud).rule('*').rule('=').lines(order);
+    if (v.copy === 'FALLBACK') p.line(fallback, { bold: true });
+    p.lines(field('Reason: ', v.reason === null ? 'NOT GIVEN' : t(v.reason) || 'NOT GIVEN')).line('Verbal Counter Stop Confirmed: YES').rule('-');
+    p.line('DO NOT COOK / DO NOT PACK THESE ITEMS:', { bold: true });
+    for (const i of v.items) {
+      const l = wrap(`${itemName(i.name)} [${upper(i.variant) || 'STANDARD'}]`, COLUMNS - 5);
+      p.lines(l.map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
+    }
+    return p.rule('=').line(stop, loud).rule('=').buzz(5, 3).cut();
+  }
+
+  p.rule('=').line('*******    DIRECT DELIVERY KOT           *******', loud).rule('=').lines(order);
+  const area = `Area  : ${upper(v.areaTag)}`;
+  if (v.copy === 'FALLBACK') p.lines(wrap(area, COLUMNS), { bold: true }).line(fallback, { bold: true });
+  else p.lines(pair(area, `Copy: ${v.copy === 'REPRINT' ? 'REPRINT KOT' : 'ORIGINAL KOT'}`), { bold: true });
+  p.rule('-').line('QTY  ITEM & PORTION VARIANT').rule('-');
+  for (const i of v.items) {
+    p.lines(wrap(itemName(i.name), COLUMNS - 5).map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
+    p.line(`     >>> [${upper(i.variant) || 'STANDARD'}] <<<`, { bold: true });
+  }
+  p.rule('-');
+  const note = v.note === null ? '' : t(v.note);
+  if (note !== '') {
+    const edge = `+${'-'.repeat(COLUMNS - 2)}+`;
+    const row = (s: string) => `| ${s}`.padEnd(COLUMNS - 1) + '|';
+    p.line(edge).line(row('SPECIAL NOTE:'), { bold: true }).lines(wrap(note, COLUMNS - 4).map(row), { bold: true }).line(edge);
+  }
+  return p.rule('=').line('  NO PRICES / NO PHONE - DIRECT DELIVERY ONLY').rule('=').buzz(3, 2).cut();
+}
+
+export function createSlipRenderer(o: { supportHost: string }): SlipRenderer {
+  return { bill: (v) => bill(v, o.supportHost), kot };
+}
