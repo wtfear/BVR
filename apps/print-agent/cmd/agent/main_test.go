@@ -103,9 +103,10 @@ func TestSelfCheckPrintsTheVersion(t *testing.T) {
 
 // C2:L667: the new binary waits for the old one to exit (it holds :9191) before starting.
 func TestWaitParentPID(t *testing.T) {
-	child := exec.Command("ping", "-n", "2", "127.0.0.1") // about 1 s
+	child := exec.Command(os.Args[0], "-test.run=^TestHelperSleep$") // this test binary, sleeping about 1 s
+	child.Env = append(os.Environ(), "BVR_HELPER_SLEEP=1")
 	if err := child.Start(); err != nil {
-		t.Skip("ping not available:", err)
+		t.Fatal(err)
 	}
 	go child.Wait()
 	cfg := writeConfig(t, "ws://127.0.0.1:3000/api/wss/print-agent", "dev_token_value_here_32_chars_min", "")
@@ -121,6 +122,13 @@ func TestWaitParentPID(t *testing.T) {
 	run([]string{"--wait-parent-pid", "999999", "--config", cfg, "--check-config"}, &out, &errOut)
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("a pid that does not exist must not delay the start")
+	}
+}
+
+// TestHelperSleep is the parent process TestWaitParentPID waits for.
+func TestHelperSleep(t *testing.T) {
+	if os.Getenv("BVR_HELPER_SLEEP") == "1" {
+		time.Sleep(time.Second)
 	}
 }
 

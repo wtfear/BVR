@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Slice 3 gate (SLICE_3_PLAN 3.6, BD-90 D6): verify:slice2, the web build with the KYC pre-render, the customer
 // bundle budget + build isolation, then Chromium E2E against the built API (mock adapters, seeded dev DB) and
-// `vite preview` of the production build.
+// `vite preview` of the production build; then the Go print agent: its tests, govulncheck and the built-agent E2E
+// (3.7g, BD-97).
 //   pnpm verify:slice3              all steps (needs the local PG16 container: pnpm db:up)
 //   pnpm verify:slice3 --no-dev-db  passes --no-dev-db to verify:slice2 and skips the seed and E2E
 // Every step runs even if an earlier one fails; exit code 1 if any failed. Servers listen on loopback only, on free
@@ -9,9 +10,10 @@
 // files (local-only dev values) unless already set, and must point at loopback.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { resolve as resolvePath } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = new URL('../', import.meta.url);
@@ -93,12 +95,36 @@ export async function e2e() {
   }
 }
 
+/**
+ * 3.7g (BD-97): build the Go agent, then run it for real against the api's print hub and tools/mock-printer
+ * (apps/api/test/print-agent.e2e.pg16.test.ts, which is skipped unless BVR_AGENT_EXE is set).
+ */
+export async function agentE2e() {
+  const dir = mkdtempSync(join(tmpdir(), 'bvr-agent-build-'));
+  const exe = join(dir, process.platform === 'win32' ? 'agent.exe' : 'agent');
+  try {
+    run('go', ['-C', 'apps/print-agent', 'build', '-o', exe, './cmd/agent'])();
+    run('pnpm', ['exec', 'tsc', '-b', 'tsconfig.build.json'])(); // tools/mock-printer/dist
+    run('pnpm', ['exec', 'vitest', 'run', '-c', 'vitest.pg16.config.mjs', 'apps/api/test/print-agent.e2e.pg16.test.ts'], { ...process.env, BVR_AGENT_EXE: exe })();
+    return 'built agent vs api hub + mock printers';
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The Go unit tests use DPAPI, ACLs and Win32: on Windows here; elsewhere the print-agent (Go) CI job on
+// windows-latest runs them (with -race).
+const agentTests = () => (process.platform === 'win32' ? run('pnpm', ['agent:test'])() : 'skipped off Windows (print-agent CI job runs them)');
+
 const steps = [
   ['Slice 2 gate (verify:slice2)', run('pnpm', ['verify:slice2', ...(noDevDb ? ['--no-dev-db'] : [])])],
   ['web build + KYC pre-render (build:web)', run('pnpm', ['build:web'])],
   ['customer bundle budget + build isolation (check:bundle-budget, BD-90 a/b)', run('pnpm', ['check:bundle-budget'])],
   ['dev seed, idempotent (BD-51)', noDevDb ? () => 'skipped (--no-dev-db)' : () => run('pnpm', ['db:seed'], seedEnv())()],
   ['E2E: Chromium vs built API + vite preview', noDevDb ? () => 'skipped (--no-dev-db)' : e2e],
+  ['print agent: go vet + go test (agent:test)', agentTests],
+  ['print agent: govulncheck (agent:vuln)', run('pnpm', ['agent:vuln'])],
+  ['E2E: built Go print agent vs print hub + mock printers (3.7g)', noDevDb ? () => 'skipped (--no-dev-db)' : agentE2e],
 ];
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {

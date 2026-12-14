@@ -38,7 +38,7 @@ jobs:
   # The passwords are the local-only dev values of docker-compose.dev.yml / init-roles.sql (DX:L77, L122, L179);
   # the service is reachable only from this job.
   pg16:
-    name: verify:slice3 (PostgreSQL 16 + Chromium E2E)
+    name: verify:slice3 (PostgreSQL 16 + Chromium E2E + print agent E2E)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -64,6 +64,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # BD-97: verify:slice3 builds the Go print agent for its end-to-end step (and runs govulncheck).
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/print-agent/go.mod
+          cache-dependency-path: apps/print-agent/go.sum
       - name: Bootstrap roles and the dev DB (infra/dev, BD-31)
         env:
           PGPASSWORD: dev_super_pw
