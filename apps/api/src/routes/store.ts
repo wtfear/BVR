@@ -1,21 +1,13 @@
 // Public read routes #1–#3 (API §4.1 L135–L137; Slice 2.6a, BD-67). No customer data, no secrets: the zone list
 // leaves out the geometry and the manual-verify flag (admin data).
 import type { DB, Kysely } from '@bvr/db';
-import type { StoreAvailabilityResponse } from '@bvr/contracts';
 import type { Registry } from '../registry.js';
-import { activeZones, publicMenu, storeNow } from '../checkout/catalog.js';
+import { activeZones, publicMenu, storeNow, storeView } from '../checkout/catalog.js';
 
 export function registerStoreRoutes(routes: Registry, deps: { db: Kysely<DB>; now: () => number }): void {
   const { db } = deps;
 
-  routes.register(1, { handler: async (): Promise<StoreAvailabilityResponse> => {
-    const s = await storeNow(db, deps.now());
-    return {
-      state: s.state, checkout_allowed: s.checkoutAllowed,
-      ...(!s.checkoutAllowed && s.nextOpenIst ? { next_open_ist: s.nextOpenIst } : {}),
-      ...(s.override ? { active_override: { mode: s.override.mode, expires_at: s.override.expiresAt.toISOString() } } : {}),
-    };
-  } });
+  routes.register(1, { handler: async () => storeView(await storeNow(db, deps.now())) });
 
   routes.register(2, { handler: async () => publicMenu(db) });
 

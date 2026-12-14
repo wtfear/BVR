@@ -172,6 +172,8 @@ export interface StaffAuthDeps {
   whatsapp: WhatsAppPort;
   /** How a path that skips Argon2 waits (tests record it). */
   delay?: (ms: number) => Promise<void>;
+  /** Every Argon2 hash and verify (RT-09). Tests may hand in their own to hold it full. */
+  slots?: Semaphore;
 }
 
 export type LoginResult = { kind: 'session'; user: StaffProfile } | { kind: 'challenge'; challenge: StaffLoginChallenge };
@@ -199,6 +201,8 @@ export interface StaffAuth {
   /** BD-64(1): every session of `staffId` below `minTokenVersion` just ended (the SSE hub closes its streams). */
   onSessionsRevoked(fn: RevokedListener): () => void;
   notifySessionsRevoked(staffId: string, minTokenVersion: number): void;
+  /** #68, #69: a PIN an Admin sets for someone, hashed inside the same Semaphore(2) as a sign-in (RT-09); busy = 429. */
+  hashNewPin(pin: string): Promise<string>;
   /** Accounts that still have a usable session: active, with an open refresh token. Missing = the session is over. */
   liveSessions(staffIds: string[]): Promise<Map<string, { role: string; tokenVersion: number }>>;
   readonly keys: SecretKeys;
@@ -232,7 +236,7 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
   };
   const codeKeys = staffSecretKeys(deps.config);
   const delay = deps.delay ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const sem = new Semaphore(2, 4, 1500);
+  const sem = deps.slots ?? new Semaphore(2, 4, 1500);
   // In-process: one api process (C2 §2). Bounded, so a spray of phones or addresses cannot grow memory without limit.
   // Keys: a phone (PIN and Admin OTP/recovery failures share it, BD-64(3)) or "pair:<ip>" (pairing codes, BD-64(4)).
   const strikes = new LRUCache<string, Strikes>({ max: 10_000 });
@@ -322,16 +326,25 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
       WHERE id IN (SELECT id FROM chain) AND revoked_at IS NULL`.execute(exec);
   }
 
+  /** Is the account still the one whose PIN was checked? Call it with the staff row locked. */
+  interface SignInFacts { id: string; phone_e164: string; pin_hash: string; role: string }
+  async function unchanged(trx: Transaction<DB>, s: SignInFacts): Promise<boolean> {
+    const r = await trx.selectFrom('staff_users').select('id').where('id', '=', s.id).where('is_active', '=', true)
+      .where('pin_hash', '=', s.pin_hash).where('phone_e164', '=', s.phone_e164).where('role', '=', s.role).executeTakeFirst();
+    return r !== undefined;
+  }
+
   /**
    * Creates an Admin OTP challenge and sends the code. At most OTP_MAX_SENDS_PER_DAY sends per account in 24 h
    * (counted under the staff row lock, so parallel logins cannot overshoot). A WhatsApp failure answers 503 with the
    * challenge id: the challenge stays usable with a recovery code.
    */
-  async function sendNewChallenge(staff: { id: string; phone_e164: string }, kind: 'ADMIN_OTP' | 'ADMIN_STEP_UP', now: number): Promise<StaffLoginChallenge> {
+  async function sendNewChallenge(staff: SignInFacts, kind: 'ADMIN_OTP' | 'ADMIN_STEP_UP', now: number): Promise<StaffLoginChallenge> {
     const id = uuidv7();
     const otp = newOtp();
     await inTx(db, async (trx) => {
       await trx.selectFrom('staff_users').select('id').where('id', '=', staff.id).forUpdate().executeTakeFirstOrThrow();
+      if (!(await unchanged(trx, staff))) throw invalid();
       await assertDailySends(trx, staff.id, now);
       await trx.insertInto('staff_auth_challenges').values({
         id, staff_user_id: staff.id, kind, code_hmac: otpHmac(codeKeys, id, otp), sends: 1, last_sent_at: new Date(now),
@@ -387,6 +400,7 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
     verifyEstimateMs: () => estimateMs,
     onSessionsRevoked(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     notifySessionsRevoked: notify,
+    hashNewPin: (pin) => guarded(() => hashPin(pin)),
 
     async liveSessions(staffIds) {
       const rows = await db.selectFrom('staff_users as u').select(['u.id', 'u.role', 'u.token_version']).where('u.id', 'in', staffIds).where('u.is_active', '=', true)
@@ -420,7 +434,14 @@ export function createStaffAuth(deps: StaffAuthDeps): StaffAuth {
       // BD-64(3): the Admin's PIN is half the login; the failure count is only cleared by the second factor.
       if (row.role === 'ADMIN') return { kind: 'challenge', challenge: await sendNewChallenge(row, 'ADMIN_OTP', now) };
       strikes.delete(phone);
-      const { s } = await startSession(row.id, body.device_label ?? null, now, async () => {});
+      let s: Issued;
+      try {
+        // the row is locked here: a PIN, phone or account changed since the PIN was checked wins (BD-84)
+        ({ s } = await startSession(row.id, body.device_label ?? null, now, async (trx) => { if (!(await unchanged(trx, row))) throw new Refused(); }));
+      } catch (e) {
+        if (e instanceof Refused) throw invalid();
+        throw e;
+      }
       setSession(reply, s, now);
       return { kind: 'session', user: profileOf(row) };
     },

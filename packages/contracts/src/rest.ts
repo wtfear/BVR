@@ -130,7 +130,11 @@ export interface AddendumRouteDef {
   readonly rateLimit: string;
 }
 export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
-  // What the Admin screens read back (BD-08.11); the other approved rows join with their routes (2.14b, 2.14c)
+  // What the Admin screens read back (BD-08.11); the other approved rows join with their routes (2.14c)
+  { id: 'A-1', method: 'GET', path: '/api/admin/store/schedules', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-2', method: 'GET', path: '/api/admin/store/date-overrides', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-3', method: 'GET', path: '/api/admin/store/overrides', decision: 'BD-08.11', auth: 'COUNTER | ADMIN', roles: ['COUNTER', 'ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-4', method: 'GET', path: '/api/admin/device-tokens', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-5', method: 'GET', path: '/api/admin/menu', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-6', method: 'GET', path: '/api/admin/zones', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-10', method: 'GET', path: '/api/customer/me', decision: 'BD-08.1', auth: 'ngr_cust_sess', roles: [], idempotency: 'NONE', rateLimit: '60/m/IP' },

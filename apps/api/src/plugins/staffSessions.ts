@@ -35,6 +35,11 @@ export async function burnPairingCodes(trx: Transaction<DB>, staffId: string, no
     .where('staff_user_id', '=', staffId).where('kind', '=', 'DEVICE_PAIRING').where('consumed_at', 'is', null).execute();
 }
 
+/** Burns every sign-in or step-up still waiting for its code: whoever started it no longer has the right PIN or phone. */
+export async function burnChallenges(trx: Transaction<DB>, staffId: string, now: number): Promise<void> {
+  await trx.updateTable('staff_auth_challenges').set({ consumed_at: new Date(now) }).where('staff_user_id', '=', staffId).where('consumed_at', 'is', null).execute();
+}
+
 /** Replaces the whole recovery set of one account; returns the 10 display codes (shown once, never stored). */
 export async function replaceRecoveryCodes(trx: Transaction<DB>, staffId: string, keys: SecretKeys, now: number): Promise<string[]> {
   await trx.deleteFrom('staff_recovery_codes').where('staff_user_id', '=', staffId).execute();

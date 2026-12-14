@@ -92,7 +92,7 @@ describe('addendum routes (ROUTE_MANIFEST §B, DEFINED by BD-08.x)', () => {
     expect(routePolicy('A-19').rate).toEqual({ tiers: [{ scope: 'user', max: 10, windowMs: 3_600_000 }] });
     expect(routePolicy('A-13').rate).toEqual({ tiers: [{ scope: 'ip', max: 10, windowMs: 60_000 }] });
     expect(() => routePolicy('A-99')).toThrow(/unknown route/);
-    expect(() => routePolicy('A-1')).toThrow(/unknown route/); // PENDING rows are not routes
+    expect(() => routePolicy('A-9')).toThrow(/unknown route/); // PENDING rows are not routes
   });
 
   it('staff auth v2 (A-13…A-22, BD-64) is registered by the app; an addendum id cannot be registered twice', async () => {

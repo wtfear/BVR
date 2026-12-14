@@ -8,7 +8,7 @@ const ts = z.iso.datetime({ offset: true });
 const paise = z.number().int().nonnegative();
 export const AdminIdParamsSchema = z.strictObject({ id: z.uuid() });
 /** A PATCH changes what it names; `null` empties an optional text. An empty one is refused. */
-const some = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape).refine((o) => Object.values(o).some((v) => v !== undefined), { message: 'nothing to change' });
+export const some = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape).refine((o) => Object.values(o).some((v) => v !== undefined), { message: 'nothing to change' });
 
 // ---- #54-#56
 const categoryFields = { name: menuText(60), name_te: menuText(120).nullable(), sort_order: z.number().int().min(0).max(999), is_available: z.boolean() };

@@ -12,7 +12,7 @@ import { ApiError, errorKind, registerErrorHandling } from './plugins/errorHandl
 import { registerHealthRoutes } from './routes/health.js';
 import { createRegistry, routePolicy, type AuthenticateStaff } from './registry.js';
 import { clientIp } from './plugins/clientIp.js';
-import { createStaffAuth } from './plugins/auth.js';
+import { createStaffAuth, type Semaphore } from './plugins/auth.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerStoreRoutes } from './routes/store.js';
@@ -30,6 +30,9 @@ import { registerRefundRoutes } from './routes/refunds.js';
 import { registerMenuAvailabilityRoutes } from './routes/menuAvailability.js';
 import { registerAdminMenuRoutes } from './routes/adminMenu.js';
 import { registerAdminZoneRoutes } from './routes/adminZones.js';
+import { registerAdminStoreRoutes } from './routes/adminStore.js';
+import { registerAdminStaffRoutes } from './routes/adminStaff.js';
+import { registerAdminSettingsRoutes } from './routes/adminSettings.js';
 import { LocalMedia } from './adapters/media.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
 import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
@@ -63,6 +66,8 @@ export interface AppDeps {
   now?: () => number;
   /** Test hook: how a login that skips Argon2 waits. */
   authDelay?: (ms: number) => Promise<void>;
+  /** Test hook: the Argon2 Semaphore (default 2 running, 4 waiting, 1.5 s), so a test can hold it full. */
+  argonSlots?: Semaphore;
   /** pg-boss enqueuer (server.ts, 2.16); absent = jobs dropped (the outbox sweep recovers). */
   jobs?: JobEnqueuer;
   /** Test override: where staff events (PRINTER_HEALTH, KOT_PRINT_ALERT, …) go instead of the SSE hub. */
@@ -163,7 +168,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorateRequest('idempotencyKey', null);
   app.decorate('adapters', deps.adapters ?? buildAdapters(deps.config));
   const staffAuth = createStaffAuth({
-    db: deps.db, config: deps.config, now: deps.now ?? Date.now, whatsapp: app.adapters.whatsapp, ...(deps.authDelay ? { delay: deps.authDelay } : {}),
+    db: deps.db, config: deps.config, now: deps.now ?? Date.now, whatsapp: app.adapters.whatsapp, ...(deps.authDelay ? { delay: deps.authDelay } : {}), ...(deps.argonSlots ? { slots: deps.argonSlots } : {}),
   });
   app.decorate('staffAuth', staffAuth);
   app.decorate('bvrRoutes', createRegistry(app, { appOrigin: deps.config.APP_ORIGIN, authenticateStaff: deps.authenticateStaff ?? staffAuth.authenticate }));
@@ -213,6 +218,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerMenuAvailabilityRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents });
     registerAdminMenuRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, events: staffEvents, media: app.adapters.media });
     registerAdminZoneRoutes(app.bvrRoutes, { db: deps.db });
+    registerAdminStoreRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents, now: deps.now ?? Date.now });
+    registerAdminStaffRoutes(app.bvrRoutes, { db: deps.db, auth: staffAuth, events: staffEvents, now: deps.now ?? Date.now });
+    registerAdminSettingsRoutes(app.bvrRoutes, { db: deps.db, printHub });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerStreamRoute(app.bvrRoutes, sseHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, events: staffEvents, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });

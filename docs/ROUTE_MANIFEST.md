@@ -121,10 +121,10 @@ its DTO **before** any code; it is listed here only once defined.
 
 | # | Method | Path | Roles | Status |
 |---|---|---|---|---|
-| A-1 | GET | `/api/admin/store/schedules` | ADMIN | PENDING (Slice 1.7) |
-| A-2 | GET | `/api/admin/store/date-overrides` | ADMIN | PENDING |
-| A-3 | GET | `/api/admin/store/overrides` (active) | COUNTER, ADMIN | PENDING |
-| A-4 | GET | `/api/admin/device-tokens` | ADMIN | PENDING |
+| A-1 | GET | `/api/admin/store/schedules` | ADMIN | **DEFINED: BD-08.11** |
+| A-2 | GET | `/api/admin/store/date-overrides` | ADMIN | **DEFINED: BD-08.11** |
+| A-3 | GET | `/api/admin/store/overrides` | COUNTER, ADMIN (the one in force) | **DEFINED: BD-08.11** |
+| A-4 | GET | `/api/admin/device-tokens` | ADMIN | **DEFINED: BD-08.11** |
 | A-5 | GET | `/api/admin/menu` | ADMIN (incl. archived/unavailable) | **DEFINED: BD-08.11** |
 | A-6 | GET | `/api/admin/zones` | ADMIN (with GeoJSON, `is_active`) | **DEFINED: BD-08.11** |
 | A-7 | GET | `/api/refunds` (list, for Counter refund ids) | COUNTER, ADMIN | PENDING |

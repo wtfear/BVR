@@ -2,7 +2,7 @@
 // zone check. Everything is read from the database on each call (no LRU yet: invalidation arrives with the Admin
 // write routes in 2.14). Prices, fees and radii always come from rows, never from a request body.
 import { sql, type DB, type Kysely } from '@bvr/db';
-import { RadiusZoneGeojsonSchema, type CartLine, type MenuResponse, type OverrideMode } from '@bvr/contracts';
+import { RadiusZoneGeojsonSchema, type CartLine, type MenuResponse, type OverrideMode, type StoreAvailabilityResponse } from '@bvr/contracts';
 import {
   computeEta, computePricing, evaluateStoreAvailability, istClock,
   type Availability, type DateOverride, type PricingResult, type Shift, type ShiftTimes, type StoreScheduleConfig,
@@ -45,6 +45,13 @@ export async function storeNow(db: Exec, nowMs: number): Promise<StoreNow> {
   });
   return o && (a.state === 'FORCE_OPEN' || a.state === 'FORCE_CLOSED') ? { ...a, override: { mode: o.mode, expiresAt: o.expires_at } } : a;
 }
+
+/** #1 and the STORE_STATUS_UPDATED event. */
+export const storeView = (s: StoreNow): StoreAvailabilityResponse => ({
+  state: s.state, checkout_allowed: s.checkoutAllowed,
+  ...(!s.checkoutAllowed && s.nextOpenIst ? { next_open_ist: s.nextOpenIst } : {}),
+  ...(s.override ? { active_override: { mode: s.override.mode, expires_at: s.override.expiresAt.toISOString() } } : {}),
+});
 
 /** BD-04's clock: long enough to prove 90 minutes closed. */
 const CLOSED_LOOKBACK_MIN = 95;

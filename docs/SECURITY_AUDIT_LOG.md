@@ -547,3 +547,19 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | S2 PII | **PASS** | The #13 body with a cookie has no name, phone, address or PIN. `no-store` is set. |
 | S3 CSRF | **PASS** | #17 still refuses a request without our origin or with another content type (registry, `tracking.pg16`). |
 | Mutants | **PASS** | 3 of 3 killed: ownership not checked, an empty `?t=` rescued, a wrong `?t=` rescued. |
+
+### 2026-12-14 — Slice 2.14b store hours, staff, settings, print agent tokens (BD-84) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization | **PASS** | All 16 routes answer 401 without a session and 403 to a rider; the Counter gets only A-3, #52 and #53 and 403 elsewhere; reads are `no-store` (`admin-store.pg16`). Each staff change locks every active Admin and refuses a caller who stopped being one (401). Nobody changes their own role or PIN here or deactivates themselves; two Admins removing each other at once leave exactly one (3 rounds). |
+| Sessions and sign-in | **PASS** | A new PIN, phone or role, and deactivation, raise `token_version`, revoke refresh tokens and void half-finished sign-ins; a role change and deactivation also delete recovery codes. A sign-in whose PIN was checked before the PIN or account changed gets `INVALID_CREDENTIALS` and no session or WhatsApp code, for a rider and an Admin (held row lock). A code sent before deactivation does not open the account after a re-hire. `admin:reset-2fa` needs the phone when there are two Admins (`devices.pg16`). |
+| S2 PII | **PASS** | A-4 never returns a token or its hash, and the token is never logged. Staff logs carry ids and changed field names only. `RIDER_DEACTIVATED_WITH_BAGS` carries order ids, no customer data. |
+| S3 CSRF | **PASS** | JSON routes still need the JSON content type and our origin (registry). |
+| S4 SQL | **PASS** | Values are bound. Column names in a staff edit come from the strict schema; settings keys from a fixed list, written in key order. |
+| S5 printer text | **PASS** | Names go through `menuText` (control codes refused); bill and KOT text through printable-ASCII `line` (Telugu and prices on the KOT are refused). |
+| S6 races | **PASS** | Six override taps at once leave exactly one in force. Week saves queue on a table lock. A role change and a bag assignment lock the same rider row. |
+| S7 secrets | **PASS** | Device tokens are 256 random bits, shown once, stored as SHA-256; switching one off hangs up the live agent within 2 s, not at the next 20 s heartbeat. |
+| S8 Argon2 | **FIXED** | #68 and #69 hashed new PINs outside `Semaphore(2)`. With the queue held full both now answer 429 `Retry-After: 2` and save nothing; the test failed before the fix. |
+| Mutants | **PASS** | 19 planted faults: 16 caught at once (3 rewritten after they failed to compile), 2 after stronger tests (a code from before deactivation used after a re-hire; the hang-up timed at 2 s), 1 equivalent (settings read without the key filter: the answer is built from the known keys only). The S8 fix was proven the same way. |
+| Unbuilt | **OPEN** | The owner should confirm BD-84 (e) re-hiring by phone, (h) the sign-in re-check and (i) the reset-2fa phone argument. |

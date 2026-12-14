@@ -270,5 +270,12 @@ describe('pnpm admin:reset-2fa (BD-64(3))', () => {
     expect((await h.me(s.at)).statusCode).toBe(401);
     expect(reason(await h.refresh(s.rt))).toBe('SESSION_REPLACED');
     expect((await h.verify(await h.adminChallenge(), { recovery_code: out.codes[0]! })).statusCode).toBe(200);
+
+    // a second Admin (#68): say which one, or nothing happens (BD-84)
+    await h.q(`INSERT INTO staff_users (id, name, phone_e164, role, pin_hash) SELECT $1, 'Second', '+919812300099', 'ADMIN', pin_hash FROM staff_users WHERE phone_e164 = $2`, [crypto.randomUUID(), ADMIN]);
+    const reset = (phone?: string) => resetAdmin2fa(h.db, staffSecretKeys(h.config), new Date(h.clock), phone);
+    await expect(reset()).rejects.toThrow(/found 2/);
+    for (const p of ['9812300098', 'nonsense']) await expect(reset(p)).rejects.toThrow(/no active ADMIN/);
+    expect((await reset('9812300099')).adminId).toBe((await h.staffRow('+919812300099')).id);
   });
 });

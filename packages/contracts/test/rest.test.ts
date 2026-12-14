@@ -62,12 +62,12 @@ describe('frozen registry (86 operations)', () => {
 });
 
 describe('approved addendum (BD-08.x): only DEFINED rows are registered', () => {
-  it('registers exactly the DEFINED rows (A-5, A-6, A-10..A-25) with their BD reference', () => {
+  it('registers exactly the DEFINED rows (A-1..A-6, A-10..A-25) with their BD reference', () => {
     const defined = addendumRows.filter((c) => /DEFINED: (BD-08\.\d+)/.test(c[4] ?? ''));
     expect(ADDENDUM_ROUTES.map((r) => [r.id, r.method, r.path, r.decision]))
       .toEqual(defined.map((c) => [c[0], c[1], unTick(c[2] ?? ''), /BD-08\.\d+/.exec(c[4] ?? '')?.[0]]));
   });
-  it('pending provisional paths (A-1..A-9) are NOT registered', () => {
+  it('pending provisional paths are NOT registered', () => {
     const pending = addendumRows.filter((c) => /PENDING/.test(c[4] ?? '')).map((c) => unTick(c[2] ?? '').split(' ')[0]);
     for (const p of pending) expect(ADDENDUM_ROUTES.some((r) => r.path === p), p).toBe(false);
   });

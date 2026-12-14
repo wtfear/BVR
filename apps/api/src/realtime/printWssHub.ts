@@ -32,6 +32,10 @@ export interface PrintHub {
   /** Sends a frame to every connected agent; false when there is none. */
   broadcast(f: ServerToAgentFrame): boolean;
   online(): boolean;
+  /** Is this device's agent on the line? */
+  connected(deviceId: string): boolean;
+  /** Its token was switched off: hang up now, not at the next ping. */
+  revoke(deviceId: string): void;
   close(): void;
   /** Resolves when no claim or frame is in progress (tests, shutdown). */
   idle(): Promise<void>;
@@ -170,6 +174,8 @@ export function createPrintHub(d: PrintHubDeps): PrintHub {
 
     pushPrintJob(jobId) { if (!closed && target()) run('push', () => deliver(jobId)); },
     online: () => !closed && target() !== undefined,
+    connected: (id) => !closed && conns.some((c) => live(c) && c.device.id === id),
+    revoke(id) { for (const c of conns) if (c.device.id === id) c.ws.close(CLOSE.REVOKED); },
     broadcast(f) {
       const to = closed ? [] : conns.filter(live);
       for (const c of to) c.ws.send(JSON.stringify(f));
