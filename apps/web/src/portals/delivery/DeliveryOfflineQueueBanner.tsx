@@ -186,12 +186,12 @@ export function DeliveryOfflineQueueBanner({
                 </h3>
                 <p className="m-0 text-sm font-semibold">{copy.revokedBody}</p>
                 {rec.lastError ? (
-                  <p className="m-0 rounded bg-danger-soft px-3 py-2 text-xs font-bold text-non-veg-red">
+                  <p className="m-0 rounded border-l-4 border-non-veg-red bg-danger-soft px-3 py-2 text-xs font-bold text-dark-espresso">
                     {rec.lastError}
                   </p>
                 ) : null}
                 {errText ? (
-                  <p className="m-0 rounded bg-danger-soft px-3 py-2 text-xs font-bold text-non-veg-red">
+                  <p className="m-0 rounded border-l-4 border-non-veg-red bg-danger-soft px-3 py-2 text-xs font-bold text-dark-espresso">
                     {errText}
                   </p>
                 ) : null}
@@ -260,7 +260,7 @@ export function DeliveryOfflineQueueBanner({
               ) : null}
 
               {rec.lastError ? (
-                <p className="m-0 rounded bg-danger-soft px-3 py-2 text-xs font-bold text-non-veg-red">
+                <p className="m-0 rounded border-l-4 border-non-veg-red bg-danger-soft px-3 py-2 text-xs font-bold text-dark-espresso">
                   {rec.lastError}
                 </p>
               ) : null}
@@ -331,7 +331,7 @@ export function DeliveryOfflineQueueBanner({
               </div>
 
               {errText ? (
-                <p className="m-0 rounded bg-danger-soft px-3 py-2 text-xs font-bold text-non-veg-red">
+                <p className="m-0 rounded border-l-4 border-non-veg-red bg-danger-soft px-3 py-2 text-xs font-bold text-dark-espresso">
                   {errText}
                 </p>
               ) : null}
@@ -366,7 +366,7 @@ export function DeliveryOfflineQueueBanner({
               PIN {rec.otp}
             </p>
             {rec.lastError ? (
-              <p className="m-0 rounded bg-danger-soft px-2.5 py-1.5 text-xs font-bold text-non-veg-red">
+              <p className="m-0 rounded border-l-4 border-non-veg-red bg-danger-soft px-2.5 py-1.5 text-xs font-bold text-dark-espresso">
                 {rec.lastError}
               </p>
             ) : null}

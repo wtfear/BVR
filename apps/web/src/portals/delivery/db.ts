@@ -10,6 +10,8 @@ export interface OfflineHandoverRecord extends CompleteOfflineHandoverInput {
   collect_paise: number;
   idempotencyKey: string;
   status: OfflineHandoverStatus;
+  /** The rider who queued it (BD-92). Rows queued before 3.6b have none and stay visible to whoever is signed in. */
+  rider_id?: string;
   cashRecordedOnServer?: boolean;
   lastError?: string;
   queued_at: string;
@@ -17,6 +19,8 @@ export interface OfflineHandoverRecord extends CompleteOfflineHandoverInput {
 
 export interface DeliveryCacheMeta {
   key: 'snapshot';
+  /** The rider the snapshot belongs to (BD-92); a snapshot without one is never shown. */
+  rider_id?: string;
   cash_in_hand_paise: number;
   cached_at: string;
 }
@@ -86,10 +90,35 @@ export function getDeliveryDb(): BvrDeliveryDatabase {
   return dbInstance;
 }
 
+// BD-92 (Slice 3.6b audit fix): the bag cache holds customer names, phones and addresses, so it belongs to one rider.
+// The portal sets the signed-in rider; with none, nothing is read or written. A phone can be shared between riders.
+let activeRiderId: string | null = null;
+
+export function setActiveRider(riderId: string | null): void {
+  activeRiderId = riderId;
+}
+
+/** Logout: drop the PII bag cache. Queued handovers stay: they are cash evidence and sync when their rider returns. */
+export async function clearRiderBagCache(): Promise<void> {
+  activeRiderId = null;
+  try {
+    const db = getDeliveryDb();
+    await db.transaction('rw', db.cachedBags, db.cacheMeta, async () => {
+      await db.cachedBags.clear();
+      await db.cacheMeta.clear();
+    });
+  } catch {
+    // Ignore IndexedDB unavailability in restricted private WebViews.
+  }
+}
+
+/** `riderId` is the rider the fetch was made for: a response that lands after a logout or a rider switch is dropped. */
 export async function saveCachedBagsSnapshot(
+  riderId: string,
   assignments: RiderBag[],
   cashInHandPaise: number,
 ): Promise<void> {
+  if (activeRiderId === null || riderId !== activeRiderId) return;
   try {
     const db = getDeliveryDb();
     await db.transaction('rw', db.cachedBags, db.cacheMeta, async () => {
@@ -99,6 +128,7 @@ export async function saveCachedBagsSnapshot(
       }
       await db.cacheMeta.put({
         key: 'snapshot',
+        rider_id: riderId,
         cash_in_hand_paise: cashInHandPaise,
         cached_at: new Date().toISOString(),
       });
@@ -113,31 +143,48 @@ export async function loadCachedBagsSnapshot(): Promise<{
   cash_in_hand_paise: number;
   cached_at: string | null;
 }> {
+  const empty = { assignments: [], cash_in_hand_paise: 0, cached_at: null };
+  const riderId = activeRiderId;
+  if (riderId === null) return empty;
   try {
     const db = getDeliveryDb();
     const [assignments, meta] = await Promise.all([
       db.cachedBags.orderBy('assigned_at').toArray(),
       db.cacheMeta.get('snapshot'),
     ]);
+    if (meta?.rider_id !== riderId) {
+      // Another rider's (or an untagged pre-3.6b) snapshot: never shown, and purged now (BD-92).
+      if (meta || assignments.length > 0) {
+        await db.transaction('rw', db.cachedBags, db.cacheMeta, async () => {
+          await db.cachedBags.clear();
+          await db.cacheMeta.clear();
+        });
+      }
+      return empty;
+    }
     return {
       assignments,
       cash_in_hand_paise: meta?.cash_in_hand_paise ?? 0,
       cached_at: meta?.cached_at ?? null,
     };
   } catch {
-    return { assignments: [], cash_in_hand_paise: 0, cached_at: null };
+    return empty;
   }
 }
 
 export async function upsertOfflineHandover(record: OfflineHandoverRecord): Promise<void> {
   const db = getDeliveryDb();
-  await db.offlineHandovers.put(record);
+  const riderId = record.rider_id ?? activeRiderId ?? undefined;
+  await db.offlineHandovers.put(riderId ? { ...record, rider_id: riderId } : record);
 }
 
 export async function listOfflineHandovers(): Promise<OfflineHandoverRecord[]> {
   try {
     const db = getDeliveryDb();
-    return await db.offlineHandovers.orderBy('queued_at').toArray();
+    const riderId = activeRiderId;
+    if (riderId === null) return [];
+    const rows = await db.offlineHandovers.orderBy('queued_at').toArray();
+    return rows.filter((r) => r.rider_id === undefined || r.rider_id === riderId);
   } catch {
     return [];
   }

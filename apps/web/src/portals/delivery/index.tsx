@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { ApiClientError, apiClient } from '../../api/client';
 import { createSseClient, type SseConnectionState } from '../../api/sse';
@@ -19,10 +19,12 @@ import {
 } from '../../components/ui/StatePrimitives';
 import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import {
+  clearRiderBagCache,
   deleteOfflineHandover,
   listOfflineHandovers,
   loadCachedBagsSnapshot,
   saveCachedBagsSnapshot,
+  setActiveRider,
   upsertOfflineHandover,
   type OfflineHandoverRecord,
 } from './db';
@@ -88,6 +90,19 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
     };
   }, []);
 
+  // BD-92: the Dexie bag cache and queue belong to the signed-in rider. A layout effect runs before the data effects
+  // below, so the very first cache read is already scoped.
+  const activeRiderId = session.status === 'authenticated' && session.user ? session.user.id : null;
+  useLayoutEffect(() => {
+    setActiveRider(activeRiderId);
+  }, [activeRiderId]);
+
+  // Clear the customer PII before the session ends; queued cash handovers stay for this rider's next sign-in.
+  const logoutRider = useCallback(async () => {
+    await clearRiderBagCache();
+    await session.logout();
+  }, [session]);
+
   const reloadOfflineQueue = useCallback(async () => {
     const rows = await listOfflineHandovers();
     setOfflineRecords(rows);
@@ -95,7 +110,8 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
   }, []);
 
   const refreshBags = useCallback(async (): Promise<RiderBag[] | void> => {
-    if (session.status !== 'authenticated') return;
+    if (session.status !== 'authenticated' || !activeRiderId) return;
+    const riderId = activeRiderId;
     setBagsError(null);
     try {
       const res = await apiClient.get<RiderBagsResponse>('/delivery/assignments', {
@@ -104,7 +120,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
       setBags(res.assignments);
       setCashInHandPaise(res.cash_in_hand_paise);
       setShowingCache(false);
-      await saveCachedBagsSnapshot(res.assignments, res.cash_in_hand_paise);
+      await saveCachedBagsSnapshot(riderId, res.assignments, res.cash_in_hand_paise);
       return res.assignments;
     } catch (err) {
       // Dead-zone fallback: serve latest cached bags from Dexie
@@ -119,7 +135,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
     } finally {
       setBagsLoading(false);
     }
-  }, [session.status, isOnline, locale]);
+  }, [session.status, activeRiderId, isOnline, locale]);
 
   const flushOfflineQueue = useCallback(async () => {
     if (
@@ -376,13 +392,13 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
     return (
       <div className="min-h-screen w-full bg-royal-ivory px-4 py-10 text-dark-espresso">
         <div className="mx-auto max-w-[390px] rounded-[12px] border-2 border-non-veg-red bg-crisp-white p-5 space-y-4">
-          <h1 className="m-0 font-brand text-xl font-bold text-non-veg-red">Access Restricted</h1>
+          <h1 className="m-0 font-brand text-xl font-bold text-dark-espresso">Access Restricted</h1>
           <p className="m-0 text-sm text-muted-ink">
             This Delivery Boy PWA is restricted to DELIVERY_BOY accounts.
           </p>
           <button
             type="button"
-            onClick={() => void session.logout()}
+            onClick={() => void logoutRider()}
             className="min-h-[56px] w-full rounded-lg bg-burnt-brown px-4 text-base font-bold text-royal-ivory"
           >
             Sign Out & Switch Account
@@ -467,7 +483,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
               </Link>
               <button
                 type="button"
-                onClick={() => void session.logout()}
+                onClick={() => void logoutRider()}
                 className="inline-flex min-h-[56px] items-center justify-center rounded-lg border border-antique-gold/70 bg-dark-espresso px-3 text-xs font-bold text-royal-ivory hover:bg-burnt-brown"
               >
                 {copy.logoutBtn}

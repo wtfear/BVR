@@ -573,7 +573,7 @@ export function HandoverModal({
           {errorBox ? (
             <div
               role="alert"
-              className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3.5 py-2.5 text-xs font-bold text-non-veg-red"
+              className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3.5 py-2.5 text-xs font-bold text-dark-espresso"
             >
               {errorBox.code ? `[${errorBox.code}] ` : ''}
               {errorBox.message}
@@ -890,7 +890,7 @@ export function HandoverModal({
                   setFailureOpen(true);
                   setErrorBox(null);
                 }}
-                className="min-h-[56px] w-full rounded-lg border-2 border-non-veg-red bg-crisp-white px-4 text-sm font-extrabold text-non-veg-red hover:bg-danger-soft disabled:opacity-50"
+                className="min-h-[56px] w-full rounded-lg border-2 border-non-veg-red bg-crisp-white px-4 text-sm font-extrabold text-dark-espresso hover:bg-danger-soft disabled:opacity-50"
               >
                 {copy.reportFailureBtn}
               </button>

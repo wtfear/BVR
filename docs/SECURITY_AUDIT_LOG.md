@@ -668,3 +668,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 - `AudioContext.resume()` with no user gesture can stay pending forever in Chrome, so `arm()` waits at most 400 ms (test "cold boot without autoplay").
 - A browser that suspends audio by itself is told apart from a cook muting on purpose: only the browser case gets the full-screen overlay (test "muting by choice").
 - An outage that starts while the tab is hidden is timed from the resume, so a real outage is still reported (stale at 10 s, offline at 25 s; test "a real outage after resume").
+
+### 2026-12-14 — Slice 3.6a/3.6b audit fixes: offline shell, rider-scoped delivery cache (BD-91, BD-92) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Service worker cache | **FIXED** | `sw.js` stored any navigation as the offline shell; since 3.5 that included the KYC pages. It now stores only the SPA shell (empty `#root`). `/api/*`, `/order*` and `/pay*` stay uncached (`pwa.test.ts`). |
+| S2 PII at rest (delivery) | **FIXED** | The Dexie bag cache (customer name, phone, address) was not cleared at logout and not tied to a rider. It is now stamped with the rider id, hidden and purged when another rider reads it, dropped if a fetch lands after a logout or switch, and cleared at logout before the session ends (`deliveryRiderScope.test.tsx`, 4). |
+| Cash evidence | **PASS** | Logout keeps queued offline handovers: they record cash taken and replay with their stored `Idempotency-Key` (RT-04) when their rider signs in again. Another rider never sees or flushes them. |
+| A11y (delivery AAA) | **FIXED** | Red alert text was 4.39–5.37:1; it is now `dark-espresso` with the red border kept as the signal. A scan of every delivery `text-*` token against the theme enforces >= 7:1 (`deliveryContrast.test.ts`). |
+| Mutants | **PASS** | 9 planted faults, all caught: shell check removed; red non-veg mark; footer line removed; unscoped cache read; logout without the clear; unscoped queue; unguarded save; red delivery text. |
+| Open | **OPEN** | Untagged queue rows from before 3.6b stay visible to any rider until synced (none exist outside dev). P2 items left for 3.7/3.8: a11y tests for the other portals, a checkout E2E, hand-written response DTOs, relative `core.hooksPath`. |

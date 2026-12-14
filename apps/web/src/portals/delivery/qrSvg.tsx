@@ -399,7 +399,7 @@ export function QrCodeSvg({ value, sizePx = 200, label }: QrCodeSvgProps) {
   const matrix = buildMatrix(value);
   if (!matrix) {
     return (
-      <div className="rounded border border-non-veg-red bg-danger-soft px-3 py-2 text-xs font-bold text-non-veg-red">
+      <div className="rounded border-2 border-non-veg-red bg-danger-soft px-3 py-2 text-xs font-bold text-dark-espresso">
         QR payload too long to encode
       </div>
     );

@@ -187,7 +187,7 @@ export function DeliveryBagCard({
             {copy.queuedWaiting} (PIN: {queuedRecord.otp})
           </div>
         ) : isLocked ? (
-          <div className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3 py-3 text-sm font-bold text-non-veg-red">
+          <div className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3 py-3 text-sm font-bold text-dark-espresso">
             {copy.otpLockedBadge}
           </div>
         ) : isFailureRequested ? (
@@ -195,7 +195,7 @@ export function DeliveryBagCard({
             {copy.failurePending}
           </div>
         ) : isRevoked ? (
-          <div className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3 py-3 text-sm font-bold text-non-veg-red">
+          <div className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3 py-3 text-sm font-bold text-dark-espresso">
             {copy.revokedHeader}
           </div>
         ) : (
