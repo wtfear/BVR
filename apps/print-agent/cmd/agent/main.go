@@ -26,6 +26,7 @@ import (
 	"github.com/wtfear/BVR/apps/print-agent/internal/printer/dedup"
 	"github.com/wtfear/BVR/apps/print-agent/internal/secure"
 	"github.com/wtfear/BVR/apps/print-agent/internal/updater"
+	"github.com/wtfear/BVR/apps/print-agent/internal/win32"
 	"github.com/wtfear/BVR/apps/print-agent/internal/wss"
 )
 
@@ -211,8 +212,18 @@ func agent(ctx context.Context, cfg *config.Config, cfgPath string, token func()
 	for _, p := range pipes {
 		go func() { p.Run(ctx); done <- struct{}{} }()
 	}
+	var connected func() bool
+	pill, perr := win32.NewPill()
+	if perr != nil {
+		log.Warn("alert pill unavailable; sounds only", "error", perr.Error())
+	} else {
+		defer pill.Close()
+	}
+	al := newAlerts(win32UI{pill: pill}, func() bool { return connected() }, log)
 	client := wss.New(wss.Options{URL: cfg.WSSURL.String(), Token: token, Version: Version,
-		Pipelines: pipes, Outcomes: out, Log: log})
+		Pipelines: pipes, Outcomes: out, Log: log, Audio: al.Audio, OnOverlay: al.OnOverlay})
+	connected = client.Connected
+	go al.run(ctx)
 	ui := startUI(ctx, &control{cfgPath: cfgPath, pipes: pipes, client: client, blob: blob, log: log}, uiPort, log)
 	exe, _ := os.Executable()
 	go updater.CleanupOld(ctx, exe, healthy(ctx, client, 15*time.Second), log)

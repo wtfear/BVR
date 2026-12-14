@@ -13,7 +13,8 @@ Print-WSS frames of `packages/contracts/src/wss.ts` and raw ESC/POS bytes. The a
 | 3.7d1 | `internal/secure` (DPAPI user scope, RT-10 ACL check), `--protect-token`, token rule | done |
 | 3.7d2 | `internal/loopback` (127.0.0.1:9191: status, Test Print ×2, printer addresses, LAN scan, token rotation), `internal/printer/scan`, `cmd/agent/control.go` | done |
 | 3.7e | `internal/updater` (signed manifest BD-95, SemVer no-downgrade, SHA-256, `--self-check`, swap with rollback, `--wait-parent-pid` relaunch, 03:30 IST) | done |
-| 3.7f | `internal/win32/overlay`, `internal/wasapi/audio` | next |
+| 3.7f | `internal/overlay` (pill and sound state machine, generated WAVs, BD-96), `internal/win32` (top-most no-activate pill, `PlaySound`, Core Audio mute/volume), `cmd/agent/alerts.go` | done |
+| 3.7g | Built agent E2E in `verify:slice3`, CI job | next |
 
 ```powershell
 pnpm agent:test    # go vet + go test (apps/print-agent)
