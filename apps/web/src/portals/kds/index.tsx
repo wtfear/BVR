@@ -443,7 +443,7 @@ export default function KitchenKdsPortal() {
             Kitchen KDS Restricted
           </h1>
           <p className="m-0 text-base text-muted-ink">
-            Only paired Kitchen (KOT) terminals or ADMIN accounts may access `/kds`.
+            Only paired Kitchen (KOT) terminals or ADMIN accounts may access `/kot`.
           </p>
           <button
             type="button"

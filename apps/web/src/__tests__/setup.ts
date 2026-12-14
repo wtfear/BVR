@@ -1,7 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+
+// The root `pnpm test:unit` runs ~70 files in parallel; the 1 s default for findBy*/waitFor timed out under that
+// load (seen in Slice 3.3: adminPortal #58 PATCH, passing alone). More time changes no assertion.
+configure({ asyncUtilTimeout: 5_000 });
 
 if (!globalThis.crypto) {
   Object.defineProperty(globalThis, 'crypto', {

@@ -313,7 +313,7 @@ describe('Sector 1 — Transport, CSRF, Idempotency, Auth & Terminal Pairing', (
     expect(window.location.pathname).toBe('/staff/change-pin');
   });
 
-  it('/pair (A-15) uppercases 8-char Crockford code (filtering ambiguous chars) and routes COUNTER -> /counter and KOT -> /kds', async () => {
+  it('/pair (A-15) uppercases 8-char Crockford code (filtering ambiguous chars) and routes COUNTER -> /counter and KOT -> /kot (UX:L133, BD-90 d)', async () => {
     window.history.replaceState({}, '', '/pair');
     const postSpy = vi
       .spyOn(apiClient, 'post')
@@ -364,6 +364,6 @@ describe('Sector 1 — Transport, CSRF, Idempotency, Auth & Terminal Pairing', (
     await user.clear(codeInput);
     await user.type(codeInput, 'bv7d349x');
     await user.click(screen.getByRole('button', { name: 'Pair & Launch Terminal' }));
-    await waitFor(() => expect(window.location.pathname).toBe('/kds'));
+    await waitFor(() => expect(window.location.pathname).toBe('/kot'));
   });
 });

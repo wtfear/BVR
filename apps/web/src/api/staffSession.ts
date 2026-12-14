@@ -8,7 +8,7 @@ export function roleHomePath(role: StaffRole): string {
     case 'COUNTER':
       return '/counter';
     case 'KOT':
-      return '/kds';
+      return '/kot';
     case 'DELIVERY_BOY':
       return '/delivery';
     case 'ADMIN':

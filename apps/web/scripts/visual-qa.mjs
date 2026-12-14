@@ -1053,7 +1053,7 @@ async function main() {
     state.staffRole = 'KOT';
     state.includeKdsCancel = false;
     activeScreenTag = '23-kds-tickets';
-    await page.goto(`${BASE_URL}/kds`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE_URL}/kot`, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=NLG-261213-201');
     await capture('23-kds-tickets.png', 'Kitchen KDS Board', 'kds', {
       expectCanvas: 'rgb(239, 232, 214)',

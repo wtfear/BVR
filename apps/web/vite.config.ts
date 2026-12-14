@@ -20,6 +20,8 @@ export default defineConfig(({ mode }) => {
     build: {
       target: 'es2022',
       sourcemap: false,
+      // dist/.vite/manifest.json lets the bundle gate (BD-90 a) find exactly what `/` loads first.
+      manifest: true,
     },
   };
 });

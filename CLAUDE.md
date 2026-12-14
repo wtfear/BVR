@@ -87,7 +87,7 @@ pnpm verify:slice2            # Slice 2 exit gate (pre-push + CI): verify:slice1
 pnpm build:web ; pnpm measure:web
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict
 ```
-- `test:pg16` and `db:*` are real since Slice 1 (`db:reset` wipes the dev DB volume: owner OK first). Stubs still exiting 1 until their slice lands: `dev`, `check:bundle-budget`. A stub is never a passing gate.
+- `test:pg16` and `db:*` are real since Slice 1 (`db:reset` wipes the dev DB volume: owner OK first). Stub still exiting 1 until its slice lands: `dev`. `check:bundle-budget` is real since Slice 3.3 (run after `pnpm build:web`). A stub is never a passing gate.
 - Use `curl.exe`, not `curl`. Local dev Postgres: `BVR_PG_PORT=5433`, because native PG holds 5432 on the dev box (BD-20).
 - Go (Slice 3+): `go vet ./...` ; `go test ./...` ; `govulncheck ./...`
 

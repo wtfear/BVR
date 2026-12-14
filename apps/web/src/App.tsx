@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Link, Route, Switch, useLocation } from 'wouter';
+import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
 import { setUnauthorizedHandler } from './api/client';
 import { SkeletonCard } from './components/ui/StatePrimitives';
 import { I18nProvider, useI18n } from './i18n/I18nProvider';
@@ -52,7 +52,7 @@ function AppRoutes() {
       if (location.startsWith('/pair') || location.startsWith('/staff/login')) {
         return;
       }
-      if (location.startsWith('/counter') || location.startsWith('/kds')) {
+      if (location.startsWith('/counter') || location.startsWith('/kot') || location.startsWith('/kds')) {
         setLocation('/pair');
         return;
       }
@@ -107,8 +107,9 @@ function AppRoutes() {
         <Route path="/admin/ratings">{() => <AdminPortal view="ratings" />}</Route>
         <Route path="/admin/health">{() => <AdminPortal view="health" />}</Route>
 
-        {/* Kitchen KDS */}
-        <Route path="/kds">{() => <KitchenKdsPortal />}</Route>
+        {/* Kitchen screen (UX:L133). `/kds` is an old link kept as a redirect (BD-90 d). */}
+        <Route path="/kot">{() => <KitchenKdsPortal />}</Route>
+        <Route path="/kds">{() => <Redirect to={`/kot${window.location.search}`} replace />}</Route>
 
         {/* 404 Fallback */}
         <Route>{() => <NotFoundPage />}</Route>
