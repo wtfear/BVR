@@ -8,7 +8,7 @@ import { DAG_DENY } from './tools/lib/dag-policy.mjs';
 const SRC = '**/*.{ts,tsx,mts,cts,js,mjs,cjs}';
 
 export default defineConfig([
-  globalIgnores(['**/node_modules/**', '**/dist/**', '**/dist-types/**', 'coverage/**', 'archive/**', 'tools/dag-fixtures/**']),
+  globalIgnores(['**/node_modules/**', '**/dist/**', '**/dist-types/**', 'coverage/**', 'archive/**', 'tools/dag-fixtures/**', '.claude/**']),
   { files: [SRC], extends: [js.configs.recommended] },
   { files: ['**/*.{ts,tsx,mts,cts}'], extends: [tseslint.configs.recommended] },
   {
