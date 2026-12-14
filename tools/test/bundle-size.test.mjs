@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUDGET, buildProblems, customerRootFiles, overBudget, parseInitialAssets, sizes, total } from '../lib/bundle-size.mjs';
+import { BUDGET, KYC_VIEWS, buildProblems, customerRootFiles, overBudget, parseInitialAssets, sizes, total } from '../lib/bundle-size.mjs';
 
 describe('parseInitialAssets', () => {
   it('collects module entry, modulepreloads and stylesheets, ignoring icons and non-module scripts', () => {
@@ -63,6 +63,7 @@ describe('BD-90 (b) build isolation rules kept from the frontend', () => {
     ]),
     css: new Map([['assets/index.css', 'body{}']]),
     sw: "if (url.pathname.startsWith('/api/')) return; if (req.method !== 'GET') return;",
+    kyc: new Map(KYC_VIEWS.map((v) => [v, `<!doctype html><html lang="en"><body><main><h1>${v}</h1></main></body></html>`])),
   });
 
   it('a clean build has no problems', () => {
@@ -77,6 +78,19 @@ describe('BD-90 (b) build isolation rules kept from the frontend', () => {
     b.sw = 'self.addEventListener("fetch",()=>{})';
     const p = buildProblems(b).join('\n');
     for (const want of ['runtime zod', 'localhost', 'Dexie outside', 'CDN', 'referrer', "'/api/' bypass", 'non-GET']) expect(p).toContain(want);
+  });
+
+  it('UX:L126: the 5 KYC pages must exist as static HTML with a heading and no script (Slice 3.5)', () => {
+    expect(KYC_VIEWS).toEqual(['about', 'contact', 'privacy-policy', 'terms', 'refund-policy']);
+    const b = good();
+    b.kyc.set('about', null);
+    b.kyc.set('terms', '<!doctype html><html lang="en"><body><h1>Terms</h1><script src="/a.js"></script></body></html>');
+    b.kyc.set('contact', '<!doctype html><html lang="en"><body>empty</body></html>');
+    const p = buildProblems(b).join('\n');
+    expect(p).toContain('about/index.html missing');
+    expect(p).toContain('terms/index.html has a <script>');
+    expect(p).toContain('contact/index.html has no <h1>');
+    expect(p).not.toContain('privacy-policy');
   });
 
   it('flags a missing delivery chunk and a missing sw.js', () => {

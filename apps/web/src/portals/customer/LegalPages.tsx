@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { ChevronLeftIcon } from '../../components/ui/Icons';
 import { BrandWordmark, LanguageToggle } from '../../i18n/I18nProvider';
@@ -9,7 +10,7 @@ export type LegalPageView =
   | 'terms'
   | 'refund-policy';
 
-const LEGAL_NAV: ReadonlyArray<{ view: LegalPageView; href: string; label: string }> = [
+export const LEGAL_NAV: ReadonlyArray<{ view: LegalPageView; href: string; label: string }> = [
   { view: 'about', href: '/about', label: 'About Us' },
   { view: 'contact', href: '/contact', label: 'Contact' },
   { view: 'privacy-policy', href: '/privacy-policy', label: 'Privacy Policy' },
@@ -29,22 +30,49 @@ const MERCHANT = {
   gstin: readEnv(import.meta.env.VITE_MERCHANT_GSTIN, 'Not Registered / Available on Tax Invoice'),
   phone: readEnv(import.meta.env.VITE_SUPPORT_PHONE, 'Restaurant Support Desk (Nalgonda)'),
   email: readEnv(import.meta.env.VITE_SUPPORT_EMAIL, 'Restaurant Support Email'),
+  siteHost: readEnv(import.meta.env.VITE_SITE_HOST, 'this website'),
   grievanceOfficer: readEnv(
     import.meta.env.VITE_GRIEVANCE_OFFICER_NAME,
     'Authorized Signatory — Bangaru Vakili',
   ),
 };
 
-export function LegalPages({ view }: { view: LegalPageView }) {
+interface LegalLinkProps {
+  prerendered: boolean;
+  href: string;
+  className: string;
+  current?: boolean;
+  children: ReactNode;
+}
+
+/** A router link in the SPA; a plain anchor in the static KYC build (no JavaScript there). */
+function LegalLink({ prerendered, href, className, current, children }: LegalLinkProps) {
+  const ariaCurrent = current ? ('page' as const) : undefined;
+  return prerendered ? (
+    <a href={href} className={className} aria-current={ariaCurrent}>
+      {children}
+    </a>
+  ) : (
+    <Link href={href} className={className} aria-current={ariaCurrent}>
+      {children}
+    </Link>
+  );
+}
+
+/**
+ * `prerendered`: the static KYC build (scripts/prerender-kyc.mjs, UX:L126). No JavaScript runs there, so links are
+ * plain anchors and the language toggle is left out (the KYC pages are English only).
+ */
+export function LegalPages({ view, prerendered = false }: { view: LegalPageView; prerendered?: boolean }) {
   return (
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso flex flex-col">
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2">
-          <Link href="/" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
+          <LegalLink prerendered={prerendered} href="/" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
             <ChevronLeftIcon size={20} />
             <span className="font-brand text-lg font-bold tracking-wide"><BrandWordmark /></span>
-          </Link>
-          <LanguageToggle />
+          </LegalLink>
+          {prerendered ? null : <LanguageToggle />}
         </div>
       </header>
 
@@ -55,7 +83,7 @@ export function LegalPages({ view }: { view: LegalPageView }) {
               <h1 className="m-0 font-brand text-2xl font-bold text-dark-espresso">About Us</h1>
               <p className="m-0 text-sm leading-relaxed text-dark-espresso">
                 <strong>{MERCHANT.legalName}</strong> operates our direct online food delivery
-                portal (<code>order.nagarajurestaurant.in</code>) directly from our kitchen at{' '}
+                portal (<code>{MERCHANT.siteHost}</code>) directly from our kitchen at{' '}
                 <strong>{MERCHANT.address}</strong>. Every order is prepared fresh in-house and
                 delivered directly by our own Nalgonda delivery team without third-party aggregator
                 markups.
@@ -145,7 +173,7 @@ export function LegalPages({ view }: { view: LegalPageView }) {
                 Terms &amp; Conditions
               </h1>
               <p className="m-0 text-sm leading-relaxed">
-                By placing an order on <code>order.nagarajurestaurant.in</code>, you agree to
+                By placing an order on <code>{MERCHANT.siteHost}</code>, you agree to
                 these Terms with <strong>{MERCHANT.legalName}</strong> (<code>{MERCHANT.address}</code>
                 ):
               </p>
@@ -245,9 +273,11 @@ export function LegalPages({ view }: { view: LegalPageView }) {
           className="flex flex-wrap items-center justify-center gap-3 border-t border-antique-gold/35 pt-4 text-xs font-semibold"
         >
           {LEGAL_NAV.map((item) => (
-            <Link
+            <LegalLink
+              prerendered={prerendered}
               key={item.view}
               href={item.href}
+              current={item.view === view}
               className={`no-underline ${
                 item.view === view
                   ? 'font-bold text-burnt-brown underline'
@@ -255,7 +285,7 @@ export function LegalPages({ view }: { view: LegalPageView }) {
               }`}
             >
               {item.label}
-            </Link>
+            </LegalLink>
           ))}
         </nav>
       </main>

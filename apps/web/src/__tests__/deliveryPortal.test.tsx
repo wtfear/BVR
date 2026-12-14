@@ -200,7 +200,7 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
     postSpy.mockResolvedValueOnce({
       attempt_id: 'att-hosted-2',
       qr_mode: 'HOSTED_URL',
-      qr_payload: 'https://order.nagarajurestaurant.in/pay/doorstep?aid=aaaa1111-1111-4111-8111-111111111111',
+      qr_payload: 'https://order.example.test/pay/doorstep?aid=aaaa1111-1111-4111-8111-111111111111',
       expires_at: new Date(Date.now() + 90_000).toISOString(),
     });
     await user.click(screen.getByRole('button', { name: 'Back to active bags' }));

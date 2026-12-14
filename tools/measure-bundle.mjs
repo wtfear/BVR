@@ -6,7 +6,7 @@
 // Measured set: entry JS + initial CSS + the customer portal chunk and its static imports (customerRootFiles).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUDGET, buildProblems, customerRootFiles, overBudget, sizes } from './lib/bundle-size.mjs';
+import { BUDGET, KYC_VIEWS, buildProblems, customerRootFiles, overBudget, sizes } from './lib/bundle-size.mjs';
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');
@@ -39,6 +39,7 @@ if (check) {
       js: read('.js'),
       css: read('.css'),
       sw: existsSync(sw) ? readFileSync(sw, 'utf8') : null,
+      kyc: new Map(KYC_VIEWS.map((v) => [v, existsSync(join(dist, v, 'index.html')) ? readFileSync(join(dist, v, 'index.html'), 'utf8') : null])),
     }),
   ];
   if (problems.length > 0) {

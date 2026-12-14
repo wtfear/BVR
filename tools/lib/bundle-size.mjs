@@ -5,6 +5,8 @@
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib';
 
 export const BUDGET = Object.freeze({ gzip: 105 * 1024, brotli: 90 * 1024 });
+/** UX:L126 KYC pages, pre-rendered to dist/<view>/index.html by apps/web/scripts/prerender-kyc.mjs (Slice 3.5). */
+export const KYC_VIEWS = Object.freeze(['about', 'contact', 'privacy-policy', 'terms', 'refund-policy']);
 /** The `/` route's lazy portal, as Vite names it in dist/.vite/manifest.json. */
 export const CUSTOMER_PORTAL_KEY = 'src/portals/customer/index.tsx';
 
@@ -63,11 +65,20 @@ export function overBudget(t, budget = BUDGET) {
 /**
  * Build-output rules the frontend kept (BD-90 b): no runtime zod anywhere; Dexie and the QR encoder only in the
  * delivery chunk (and present there); no hard-coded dev hosts; no font/CSS CDNs; the referrer meta that keeps
- * `?t=` status tokens out of Referer headers; the service worker's `/api` and non-GET bypasses.
- * @param {{ html: string, js: Map<string,string>, css: Map<string,string>, sw: string | null }} out
+ * `?t=` status tokens out of Referer headers; the service worker's `/api` and non-GET bypasses; and the 5 KYC
+ * pages as static zero-JS HTML (UX:L126).
+ * @param {{ html: string, js: Map<string,string>, css: Map<string,string>, sw: string | null, kyc: Map<string,string|null> }} out
  */
-export function buildProblems({ html, js, css, sw }) {
+export function buildProblems({ html, js, css, sw, kyc }) {
   const p = [];
+  for (const view of KYC_VIEWS) {
+    const page = kyc.get(view) ?? null;
+    if (page === null) p.push(`${view}/index.html missing (KYC pre-render, UX:L126)`);
+    else {
+      if (/<script/i.test(page)) p.push(`${view}/index.html has a <script> (must be zero-JS)`);
+      if (!/<h1[\s>]/i.test(page)) p.push(`${view}/index.html has no <h1>`);
+    }
+  }
   const CDN = /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.tailwindcss\.com/i;
   if (CDN.test(html)) p.push('index.html links a font/CSS CDN');
   for (const [name, body] of css) if (CDN.test(body)) p.push(`${name} links a font/CSS CDN`);

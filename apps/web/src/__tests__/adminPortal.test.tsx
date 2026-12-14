@@ -20,7 +20,7 @@ function makeValidSlip(): PrintSlipConfig {
       header_name: 'BANGARU VAKILI - NAGARAJU RESTAURANT',
       address_line: 'Demo Address, Nalgonda',
       phone_line: 'Support: 90000 00000',
-      support_url: 'https://order.nagarajurestaurant.in',
+      support_url: 'https://order.example.test',
       footer_lines: ['Thank you for ordering direct!'],
       show_note: true,
       show_landmark: true,

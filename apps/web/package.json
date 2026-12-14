@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --ssr src/legal/prerenderEntry.tsx --outDir dist-ssr && node scripts/prerender-kyc.mjs",
     "dev": "vite",
     "preview": "vite preview",
     "visual-qa": "node scripts/visual-qa.mjs"
