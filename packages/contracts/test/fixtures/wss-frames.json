@@ -1,0 +1,46 @@
+{
+  "_doc": "Print-agent WSS frames (C2 §6.3 L476-489, BD-R18, BD-93). Read by packages/contracts/test/wss-fixture.test.ts (zod) AND apps/print-agent/internal/wss (Go): both must accept every 'valid' frame and reject every 'invalid' one, so Go and TS can never disagree on the wire.",
+  "serverToAgent": {
+    "valid": [
+      { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "NLG-261214-042", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "G0AqKiogRElSRUNUIERFTElWRVJZIEtPVCAqKioKG0IDAh1WQgA=" },
+      { "type": "PRINT_JOB", "jobId": "019B2C4E-7F00-7000-8000-000000000002", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "NLG-261214-042", "printerRole": "COUNTER_BILL", "jobType": "ORDER_BILL", "payloadEscposB64": "QklMTA==" },
+      { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000003", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "", "printerRole": "COUNTER_BILL", "jobType": "KOT_CANCEL_SLIP", "payloadEscposB64": "" },
+      { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000004", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "NLG-261214-042", "printerRole": "KITCHEN_KOT", "jobType": "KOT_REPRINT", "payloadEscposB64": "QUI=" },
+      { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000005", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "NLG-261214-042", "printerRole": "COUNTER_BILL", "jobType": "REPRINT", "payloadEscposB64": "QUJD" },
+      { "type": "OVERLAY_SYNC", "pendingCounterCount": 2, "exceptionReviewCount": 1, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "AMBER", "chime": true },
+      { "type": "OVERLAY_SYNC", "pendingCounterCount": 0, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 1, "severity": "RED", "chime": true },
+      { "type": "OVERLAY_SYNC", "pendingCounterCount": 0, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": false }
+    ],
+    "invalid": [
+      { "why": "snake_case key", "frame": { "type": "PRINT_JOB", "job_id": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI=" } },
+      { "why": "unknown extra key", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": 0, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": false, "customerPhone": "+919848012345" } },
+      { "why": "missing key", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP" } },
+      { "why": "null value", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": null, "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI=" } },
+      { "why": "agent-direction frame sent by the server", "frame": { "type": "PRINT_ACK", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "printerRole": "KITCHEN_KOT", "printedAt": "2026-12-14T09:00:00.000Z" } },
+      { "why": "unknown type", "frame": { "type": "PRINT_EVERYTHING" } },
+      { "why": "no type", "frame": { "jobId": "019b2c4e-7f00-7000-8000-000000000001" } },
+      { "why": "jobId not a uuid", "frame": { "type": "PRINT_JOB", "jobId": "job-1", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI=" } },
+      { "why": "uuid version 0", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-0000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI=" } },
+      { "why": "uuid bad variant", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-c000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI=" } },
+      { "why": "unknown printer role", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "BAR", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI=" } },
+      { "why": "unknown job type", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "RECEIPT", "payloadEscposB64": "QUI=" } },
+      { "why": "base64 with a newline", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUJD\nREVG" } },
+      { "why": "base64 without padding", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "QUI" } },
+      { "why": "base64url alphabet", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": "Q-_D" } },
+      { "why": "payload not a string", "frame": { "type": "PRINT_JOB", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "orderId": "019b2c4e-7f00-7000-8000-0000000000a1", "displayCode": "X", "printerRole": "KITCHEN_KOT", "jobType": "KOT_SLIP", "payloadEscposB64": 42 } },
+      { "why": "kotPrintAlertCount > 0 without RED (C2:L488)", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": 0, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 1, "severity": "AMBER", "chime": true } },
+      { "why": "negative count", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": -1, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": false } },
+      { "why": "fractional count", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": 1.5, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": false } },
+      { "why": "count beyond a safe integer", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": 9007199254740993, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": false } },
+      { "why": "count as a string", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": "2", "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": false } },
+      { "why": "unknown severity", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": 0, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "PANIC", "chime": false } },
+      { "why": "chime not a boolean", "frame": { "type": "OVERLAY_SYNC", "pendingCounterCount": 0, "exceptionReviewCount": 0, "kotEmergencyCount": 0, "kotPrintAlertCount": 0, "severity": "NORMAL", "chime": 1 } },
+      { "why": "not an object", "frame": ["PRINT_JOB"] }
+    ]
+  },
+  "agentToServer": [
+    { "type": "HEARTBEAT", "ts": 1796826100, "agentVersion": "2.1.0", "printers": { "COUNTER_BILL": "ONLINE", "KITCHEN_KOT": "PAPER_OUT" }, "audioMuted": false, "audioVolumePct": 85 },
+    { "type": "PRINT_ACK", "jobId": "019b2c4e-7f00-7000-8000-000000000001", "printerRole": "KITCHEN_KOT", "printedAt": "2026-12-14T09:00:00.000Z" },
+    { "type": "PRINT_FAIL", "jobId": "019b2c4e-7f00-7000-8000-000000000002", "printerRole": "COUNTER_BILL", "errorCode": "COVER_OPEN", "detail": "printer reported COVER_OPEN before the slip" }
+  ]
+}

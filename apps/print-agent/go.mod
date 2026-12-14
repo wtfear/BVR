@@ -4,6 +4,8 @@ go 1.27.5
 
 tool golang.org/x/vuln/cmd/govulncheck
 
+require github.com/coder/websocket v1.8.16
+
 require (
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

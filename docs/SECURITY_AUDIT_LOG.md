@@ -679,3 +679,25 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | A11y (delivery AAA) | **FIXED** | Red alert text was 4.39–5.37:1; it is now `dark-espresso` with the red border kept as the signal. A scan of every delivery `text-*` token against the theme enforces >= 7:1 (`deliveryContrast.test.ts`). |
 | Mutants | **PASS** | 9 planted faults, all caught: shell check removed; red non-veg mark; footer line removed; unscoped cache read; logout without the clear; unscoped queue; unguarded save; red delivery text. |
 | Open | **OPEN** | Untagged queue rows from before 3.6b stay visible to any rider until synced (none exist outside dev). P2 items left for 3.7/3.8: a11y tests for the other portals, a checkout E2E, hand-written response DTOs, relative `core.hooksPath`. |
+
+### 2026-12-14 — Slice 3.7b/3.7c print agent: printer pipelines, WSS client (BD-93, BD-94) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 IDOR | N/A | The agent is a client; no routes. |
+| S2 PII | PASS | The agent forwards the api-drawn slip bytes and never logs them, a frame or the display code. A bad frame is logged by error kind only (`client.go` dispatch). KOT PII stays the api's concern (BD-R22/R23). |
+| S3 CSRF | N/A | No browser surface until 3.7d. |
+| S4 SQL | N/A | No SQL. |
+| S5 ESC/POS | PASS | Slips are rendered and sanitised by the api (BD-74); the agent writes the decoded bytes unchanged (`TestPrintsBytesUnchanged`, `TestBuzzerBytesReachThePrinter`). Status bytes are validated before use (`TestDecodeRejectsGarbage`). |
+| S6 Replay / race | PASS | A resent job prints once and is ACKed again, also across a reconnect (`TestReconnectResendPrintsOnce`); the ring is written before the ACK (`TestRingWrittenBeforeTheAck`); concurrent ring use is safe (`dedup_test.go`). |
+| S7 Secrets | PASS | The token is sent only as `Authorization: Bearer` to `wss_url`; redirects are not followed (`TestRedirectIsNotFollowed`); it is never logged (`TestRunStopsWithExit3WhenTheTokenIsRejected` checks the log). ws:// only to loopback (3.7a config). |
+| S8 Rate limits | PASS | No retry storm: 401/4401 stop the agent; 1013/429 honour Retry-After or 30 s; 4001 waits 60 s; other drops back off 1 s → 30 s with jitter (`TestCloseCodesSetTheRetryDelay`, `TestTooManyRequestsHonoursRetryAfter`, `TestUnauthorizedStopsForGood`). Read limit 1 MiB per frame. |
+| S9 Supply chain | PASS | `github.com/coder/websocket` v1.8.16 (owner-approved for 3.7); `go tool govulncheck ./...`: "No vulnerabilities found." |
+| S10 Loopback / LAN | PASS | Printer IPs stay private or loopback (3.7a). The :9191 UI is 3.7d. |
+| Wire format | PASS | One fixture, 8 valid and 24 invalid server frames, checked by zod and by Go: neither side accepts what the other rejects (`wss-fixture.test.ts`, `frames_test.go`). |
+| Mutants | PASS | 3.7b: 7 of 8 caught, the 8th (no fsync) is not observable. 3.7c: 16 caught, plus 1 equivalent (key-count check alone; the unknown-key loop still rejects) (401 / 4401 retried, redirects followed, 1013 / 4001 / Retry-After delays ignored, no watchdog, pings not counted, blocking reporter, key checks off ×2, RED rule, negative count, lax base64, uuid, detail not cut). |
+
+**Edge cases recorded.**
+- A hub that is silent while the TCP link looks open (sleeping router) is dropped after 45 s; a pinging but otherwise idle hub is kept (`TestWatchdog`).
+- An answer produced while the link is down waits in the buffer and goes out on the next connection; if the buffer is full the hub's resend recovers it.
+- `-race` cannot run on the dev box (no gcc); the windows-latest CI job runs `go test -race`.
