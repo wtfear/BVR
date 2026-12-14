@@ -208,3 +208,53 @@ func TestStatusPoll(t *testing.T) {
 		t.Fatalf("C2:L658 poll interval: %s", DefaultPollEvery)
 	}
 }
+
+// 3.7d2: a loopback Test Print is local: its outcome goes to Done, never to the hub, and never enters the ring.
+func TestLocalJobReportsToDoneOnly(t *testing.T) {
+	counter := printertest.Start(t, printertest.Online)
+	r := ring(t)
+	c := newCollector()
+	p := start(t, "COUNTER_BILL", counter.Addr(), r, c)
+	done := make(chan Outcome, 2)
+	if err := r.Remember("test-print"); err != nil { // even an id the ring holds prints again
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		p.Submit(Job{ID: "test-print", Role: "COUNTER_BILL", Type: "TEST", Payload: []byte("TEST\x1dVB\x00"), Done: func(o Outcome) { done <- o }})
+		select {
+		case o := <-done:
+			if !o.Printed || o.Duplicate {
+				t.Fatalf("test print: %+v", o)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Done was not called")
+		}
+	}
+	if len(counter.Payloads()) != 2 {
+		t.Fatal("test prints always print")
+	}
+	select {
+	case o := <-c.ch:
+		t.Fatalf("a local job must not reach the hub: %+v", o)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// 3.7d2: a printer IP changed in the loopback UI applies to the next job without a restart.
+func TestSetAddrMovesThePipeline(t *testing.T) {
+	oldP := printertest.Start(t, printertest.Online)
+	newP := printertest.Start(t, printertest.Online)
+	c := newCollector()
+	p := start(t, "COUNTER_BILL", oldP.Addr(), ring(t), c)
+	p.SetAddr(newP.Addr())
+	if p.Addr() != newP.Addr() {
+		t.Fatal("Addr")
+	}
+	p.Submit(job("bill-3", "COUNTER_BILL", "BILL"))
+	if o := c.next(t, 2*time.Second); !o.Printed {
+		t.Fatalf("%+v", o)
+	}
+	if len(newP.Payloads()) != 1 || len(oldP.Payloads()) != 0 {
+		t.Fatal("the job must go to the new address")
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/wtfear/BVR/apps/print-agent/internal/config"
 	"github.com/wtfear/BVR/apps/print-agent/internal/printer"
@@ -46,6 +47,7 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cfgPath := fs.String("config", config.DefaultPath(), "path to config.json")
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	checkConfig := fs.Bool("check-config", false, "validate config.json and exit")
+	uiPort := fs.Int("ui-port", 9191, "loopback admin page port on 127.0.0.1 (0 = any free port, -1 = off)")
 	protectToken := fs.Bool("protect-token", false, "read the device token from stdin and print its DPAPI blob for config.json (run as the Counter user)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -67,29 +69,32 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	token, err := tokenSource(cfg, *cfgPath, log)
+	token, blob, err := tokenSource(cfg, *cfgPath, log)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	return agent(ctx, cfg, filepath.Join(filepath.Dir(*cfgPath), "printed_job_ids.json"), token, log)
+	return agent(ctx, cfg, *cfgPath, token, blob, *uiPort, log)
 }
 
 // tokenSource returns the token reader for every dial. The DPAPI token is decrypted at each dial and never kept;
 // with it, config.json must not be readable by other local users (RT-10). The dev token (loopback only) wins.
-func tokenSource(cfg *config.Config, cfgPath string, log *slog.Logger) (func() (string, error), error) {
+// The returned holder has the current DPAPI blob (nil with the dev token); a rotation swaps it.
+func tokenSource(cfg *config.Config, cfgPath string, log *slog.Logger) (func() (string, error), *atomic.Pointer[[]byte], error) {
 	if cfg.DevPlaintextToken != "" {
 		if err := secure.CheckNotWorldReadable(cfgPath); err != nil {
 			log.Warn("config.json is readable by other users; fine for dev, not for the Counter PC", "error", err.Error())
 		}
 		dev := cfg.DevPlaintextToken
-		return func() (string, error) { return dev, nil }, nil
+		return func() (string, error) { return dev, nil }, nil, nil
 	}
 	if err := secure.CheckNotWorldReadable(cfgPath); err != nil {
-		return nil, fmt.Errorf("refusing to start: %w", err)
+		return nil, nil, fmt.Errorf("refusing to start: %w", err)
 	}
+	holder := &atomic.Pointer[[]byte]{}
+	holder.Store(&cfg.TokenDPAPI)
 	read := func() (string, error) {
-		b, err := secure.Unprotect(cfg.TokenDPAPI)
+		b, err := secure.Unprotect(*holder.Load())
 		if err != nil {
 			return "", err
 		}
@@ -101,9 +106,9 @@ func tokenSource(cfg *config.Config, cfgPath string, log *slog.Logger) (func() (
 		return s, nil
 	}
 	if _, err := read(); err != nil {
-		return nil, fmt.Errorf("device token: %w (DPAPI blobs open only for the Windows user who made them: run --protect-token as the Counter user)", err)
+		return nil, nil, fmt.Errorf("device token: %w (DPAPI blobs open only for the Windows user who made them: run --protect-token as the Counter user)", err)
 	}
-	return read, nil
+	return read, holder, nil
 }
 
 // protect reads one token line from stdin and prints the base64 DPAPI blob for device_api_token_dpapi_b64.
@@ -127,9 +132,10 @@ func protect(stdout, stderr io.Writer) int {
 	return 0
 }
 
-// agent runs the two printer pipelines and the hub connection until ctx ends or the token is rejected.
-func agent(ctx context.Context, cfg *config.Config, ringPath string, token func() (string, error), log *slog.Logger) int {
-	ring, err := dedup.Open(ringPath, dedup.Capacity)
+// agent runs the two printer pipelines, the hub connection and the loopback page until ctx ends or the token is
+// rejected.
+func agent(ctx context.Context, cfg *config.Config, cfgPath string, token func() (string, error), blob *atomic.Pointer[[]byte], uiPort int, log *slog.Logger) int {
+	ring, err := dedup.Open(filepath.Join(filepath.Dir(cfgPath), "printed_job_ids.json"), dedup.Capacity)
 	if err != nil {
 		log.Error("printed-job ring", "error", err.Error())
 		return 1
@@ -146,9 +152,12 @@ func agent(ctx context.Context, cfg *config.Config, ringPath string, token func(
 	for _, p := range pipes {
 		go func() { p.Run(ctx); done <- struct{}{} }()
 	}
-	err = wss.New(wss.Options{URL: cfg.WSSURL.String(), Token: token, Version: Version,
-		Pipelines: pipes, Outcomes: out, Log: log}).Run(ctx)
+	client := wss.New(wss.Options{URL: cfg.WSSURL.String(), Token: token, Version: Version,
+		Pipelines: pipes, Outcomes: out, Log: log})
+	ui := startUI(ctx, &control{cfgPath: cfgPath, pipes: pipes, client: client, blob: blob, log: log}, uiPort, log)
+	err = client.Run(ctx)
 	cancel()
+	<-ui
 	for range pipes {
 		<-done
 	}

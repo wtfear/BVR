@@ -76,16 +76,74 @@ func Load(path string) (*Config, error) {
 
 // Parse validates the JSON body of a config file.
 func Parse(raw []byte) (*Config, error) {
+	f, err := decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	return f.validate()
+}
+
+func decode(raw []byte) (File, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var f File
 	if err := dec.Decode(&f); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return File{}, fmt.Errorf("config: %w", err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("config: trailing data after the JSON object")
+		return File{}, errors.New("config: trailing data after the JSON object")
 	}
-	return f.validate()
+	return f, nil
+}
+
+// Update changes config.json from the loopback UI (3.7d2): it reads the file strictly, applies change, validates
+// the whole result, then replaces the file atomically (temp file in the same folder, fsync, rename), so a crash
+// or a bad value never leaves a half-written or invalid config. It returns the validated result.
+func Update(path string, change func(*File)) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("config: read %s: %w", path, err)
+	}
+	f, err := decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	change(&f)
+	c, err := f.validate()
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	defer os.Remove(tmp.Name()) // a no-op after the rename
+	if _, err = tmp.Write(append(out, '\n')); err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("config: write %s: %w", path, err)
+	}
+	return c, nil
+}
+
+// ValidPrinterIP applies the printer rule (C2:L667, RT-05): IPv4 on the private LAN, or loopback for the dev mock.
+func ValidPrinterIP(ip string) (netip.Addr, bool) {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || !a.Is4() || !(a.IsLoopback() || a.IsPrivate()) {
+		return netip.Addr{}, false
+	}
+	return a, true
 }
 
 func (f File) validate() (*Config, error) {
@@ -150,8 +208,8 @@ func (f File) validate() (*Config, error) {
 
 // printer accepts an IPv4 literal on loopback (the dev mock) or RFC 1918 private space (C2:L667, RT-05).
 func printer(name, ip string, port int) (Printer, error) {
-	a, err := netip.ParseAddr(ip)
-	if err != nil || !a.Is4() || !(a.IsLoopback() || a.IsPrivate()) {
+	a, ok := ValidPrinterIP(ip)
+	if !ok {
 		return Printer{}, fmt.Errorf("config: %s_ip must be an IPv4 address on the private LAN (10/8, 172.16/12, 192.168/16) or loopback", name)
 	}
 	if port < 1 || port > 65535 {

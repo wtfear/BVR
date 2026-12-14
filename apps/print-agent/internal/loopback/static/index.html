@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="agent-token" content="{{.Token}}">
+<title>Nagaraju Print Agent</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>Nagaraju Print Agent</h1>
+  <p id="live" role="status" aria-live="polite"></p>
+
+  <section aria-labelledby="h-status">
+    <h2 id="h-status">Status</h2>
+    <p>Server: <strong id="conn">checking…</strong> · Agent <span id="ver"></span></p>
+    <table>
+      <thead><tr><th scope="col">Printer</th><th scope="col">Address</th><th scope="col">State</th></tr></thead>
+      <tbody id="printers"></tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="h-test">
+    <h2 id="h-test">Test print</h2>
+    <button type="button" data-test="COUNTER_BILL">Test Print (Counter Bill)</button>
+    <button type="button" data-test="KITCHEN_KOT">Test Print (Kitchen KOT + Buzzer)</button>
+  </section>
+
+  <section aria-labelledby="h-addr">
+    <h2 id="h-addr">Printer addresses</h2>
+    <p>Private LAN addresses only (10.x, 172.16–31.x, 192.168.x).</p>
+    <form id="printer-form">
+      <label for="p-role">Printer</label>
+      <select id="p-role"><option value="COUNTER_BILL">Counter Bill</option><option value="KITCHEN_KOT">Kitchen KOT</option></select>
+      <label for="p-ip">IP address</label>
+      <input id="p-ip" inputmode="decimal" autocomplete="off" required pattern="[0-9.]+">
+      <label for="p-port">Port</label>
+      <input id="p-port" type="number" min="1" max="65535" value="9100" required>
+      <button type="submit">Save address</button>
+    </form>
+    <button type="button" id="scan">Scan the LAN for printers</button>
+    <ul id="found"></ul>
+  </section>
+
+  <section aria-labelledby="h-token">
+    <h2 id="h-token">Device token rotation</h2>
+    <p>Paste the new token from Admin → Device tokens. It is tried with the server first and stored encrypted (DPAPI) only if the server accepts it.</p>
+    <form id="token-form">
+      <label for="t-new">New device token</label>
+      <input id="t-new" type="password" autocomplete="off" required minlength="32" maxlength="256">
+      <button type="submit">Rotate token</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>

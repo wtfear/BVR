@@ -29,6 +29,12 @@ const (
 // must pair the agent again (loopback UI, 3.7d).
 var ErrTokenRejected = errors.New("the server rejected the device token")
 
+// ErrRotationBusy: a token rotation is already running.
+var ErrRotationBusy = errors.New("a token rotation is already in progress")
+
+// errKick ends a session on purpose (rotation): reconnect at once.
+var errKick = errors.New("reconnecting with a new token")
+
 // Timings are the connection budgets (C2:L476-489: server pings every 20 s with a 10 s pong timeout; HEARTBEAT 15 s).
 type Timings struct {
 	Heartbeat  time.Duration // HEARTBEAT interval
@@ -77,6 +83,10 @@ func Reporter(out chan<- printer.Outcome, log *slog.Logger) func(printer.Outcome
 type Client struct {
 	o         Options
 	connected atomic.Bool
+	kick      chan struct{}            // ends the current session or backoff wait at once
+	pending   atomic.Pointer[rotation] // a token being tried
+	override  atomic.Pointer[string]   // a tried token in use until it is saved
+	rotating  atomic.Bool
 	lastSeen  atomic.Int64 // unix nanos of the last ping or frame from the hub
 }
 
@@ -87,7 +97,61 @@ func New(o Options) *Client {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Client{o: o}
+	return &Client{o: o, kick: make(chan struct{}, 1)}
+}
+
+type rotation struct {
+	token  string
+	result chan error // buffered 1
+}
+
+// Rotate switches to a new device token (OPS:L146): it reconnects with it at once and, only if the hub accepts
+// it, calls commit (encrypt and save) and keeps it. A rejected token returns ErrTokenRejected; the agent goes back
+// to the old token at once and keeps running.
+func (c *Client) Rotate(ctx context.Context, token string, commit func() error) error {
+	if !c.rotating.CompareAndSwap(false, true) {
+		return ErrRotationBusy
+	}
+	defer c.rotating.Store(false)
+	p := &rotation{token: token, result: make(chan error, 1)}
+	c.pending.Store(p)
+	c.nudge()
+	select {
+	case err := <-p.result:
+		if err != nil {
+			return err
+		}
+	case <-ctx.Done():
+		if c.pending.CompareAndSwap(p, nil) {
+			return ctx.Err()
+		}
+		if err := <-p.result; err != nil { // the dial finished meanwhile
+			return err
+		}
+	}
+	if err := commit(); err != nil {
+		return err // connected with the new token, but not saved: keep using it until restart
+	}
+	c.override.Store(nil) // the saved token is what Token returns now
+	return nil
+}
+
+func (c *Client) nudge() {
+	select {
+	case c.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Client) finish(p *rotation, err error) {
+	if p == nil {
+		return
+	}
+	if err == nil {
+		c.override.Store(&p.token)
+	}
+	c.pending.CompareAndSwap(p, nil)
+	p.result <- err
 }
 
 // Connected is true while a connection is open (loopback status page).
@@ -105,11 +169,14 @@ func (c *Client) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		c.o.Log.Info("print hub disconnected", "retry_in", wait.String(), "reason", errText(err))
+		if wait > 0 {
+			c.o.Log.Info("print hub disconnected", "retry_in", wait.String(), "reason", errText(err))
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(wait):
+		case <-c.kick: // a rotation does not wait out a backoff
 		}
 	}
 }
@@ -122,9 +189,18 @@ func (c *Client) session(ctx context.Context, backoff *time.Duration) (time.Dura
 		*backoff = min(2**backoff, t.MaxBackoff)
 		return b/2 + rand.N(b/2+1)
 	}
-	token, err := c.o.Token()
-	if err != nil {
-		return next(), err
+	p := c.pending.Load()
+	var token string
+	var err error
+	switch ov := c.override.Load(); {
+	case p != nil:
+		token = p.token
+	case ov != nil:
+		token = *ov
+	default:
+		if token, err = c.o.Token(); err != nil {
+			return next(), err
+		}
 	}
 	hctx, cancel := context.WithTimeout(ctx, t.Handshake)
 	conn, resp, err := websocket.Dial(hctx, c.o.URL, &websocket.DialOptions{
@@ -137,6 +213,14 @@ func (c *Client) session(ctx context.Context, backoff *time.Duration) (time.Dura
 	})
 	cancel()
 	if err != nil {
+		if p != nil { // a rotation's token failed: report it and go back to the old token at once
+			if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+				c.finish(p, ErrTokenRejected)
+			} else {
+				c.finish(p, err)
+			}
+			return 0, err
+		}
 		if resp != nil {
 			switch resp.StatusCode {
 			case http.StatusUnauthorized:
@@ -150,6 +234,7 @@ func (c *Client) session(ctx context.Context, backoff *time.Duration) (time.Dura
 		}
 		return next(), err
 	}
+	c.finish(p, nil)
 	conn.SetReadLimit(ReadLimit)
 	*backoff = t.MinBackoff // a handshake that worked resets the backoff
 	c.connected.Store(true)
@@ -157,6 +242,9 @@ func (c *Client) session(ctx context.Context, backoff *time.Duration) (time.Dura
 	c.o.Log.Info("print hub connected")
 
 	err = c.serve(ctx, conn)
+	if errors.Is(err, errKick) {
+		return 0, err
+	}
 	switch websocket.CloseStatus(err) {
 	case closeRevoked:
 		return 0, ErrTokenRejected
@@ -223,6 +311,9 @@ func (c *Client) serve(ctx context.Context, conn *websocket.Conn) error {
 			return ctx.Err()
 		case err := <-readErr:
 			return err
+		case <-c.kick:
+			conn.Close(websocket.StatusNormalClosure, "token rotation")
+			return errKick
 		case <-hb.C:
 			if err := write(c.heartbeat()); err != nil {
 				return err

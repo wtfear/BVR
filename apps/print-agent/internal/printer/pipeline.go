@@ -29,6 +29,9 @@ type Job struct {
 	Role        string // COUNTER_BILL | KITCHEN_KOT
 	Type        string // ORDER_BILL | REPRINT | KOT_SLIP | KOT_REPRINT | KOT_CANCEL_SLIP
 	Payload     []byte
+	// Done, when set, makes the job local (a loopback Test Print): its outcome goes to Done instead of the hub,
+	// and it skips the printed-job ring, so it always prints.
+	Done func(Outcome)
 }
 
 // Outcome becomes PRINT_ACK (Printed) or PRINT_FAIL.
@@ -45,7 +48,7 @@ type Outcome struct {
 // Pipeline is one printer role.
 type Pipeline struct {
 	role    string
-	addr    string
+	addr    atomic.Value // string; the loopback UI may change it
 	ring    *dedup.Ring
 	report  func(Outcome)
 	jobs    chan Job
@@ -69,16 +72,23 @@ func WithClock(now func() time.Time) Option { return func(p *Pipeline) { p.now =
 // when the queue is full) and must not block for long.
 func New(role, addr string, ring *dedup.Ring, report func(Outcome), opts ...Option) *Pipeline {
 	p := &Pipeline{
-		role: role, addr: addr, ring: ring, report: report,
+		role: role, ring: ring, report: report,
 		jobs: make(chan Job, DefaultQueue), timings: tcp9100.DefaultTimings, poll: DefaultPollEvery,
 		now: time.Now, log: slog.Default(),
 	}
 	for _, o := range opts {
 		o(p)
 	}
+	p.addr.Store(addr)
 	p.status.Store(tcp9100.Offline) // unknown until the first poll or print
 	return p
 }
+
+// Addr is the printer's host:port.
+func (p *Pipeline) Addr() string { return p.addr.Load().(string) }
+
+// SetAddr points the pipeline at another printer from the next job or poll on.
+func (p *Pipeline) SetAddr(addr string) { p.addr.Store(addr) }
 
 // Role is COUNTER_BILL or KITCHEN_KOT.
 func (p *Pipeline) Role() string { return p.role }
@@ -88,14 +98,18 @@ func (p *Pipeline) Status() tcp9100.Status { return p.status.Load().(tcp9100.Sta
 
 // Submit queues a job without blocking.
 func (p *Pipeline) Submit(j Job) {
+	out := p.report
+	if j.Done != nil {
+		out = j.Done
+	}
 	if j.Role != p.role {
-		p.report(Outcome{JobID: j.ID, Role: p.role, Code: tcp9100.Timeout, Detail: "job for " + j.Role + " sent to the " + p.role + " pipeline"})
+		out(Outcome{JobID: j.ID, Role: p.role, Code: tcp9100.Timeout, Detail: "job for " + j.Role + " sent to the " + p.role + " pipeline"})
 		return
 	}
 	select {
 	case p.jobs <- j:
 	default:
-		p.report(Outcome{JobID: j.ID, Role: p.role, Code: tcp9100.Timeout, Detail: "printer queue full"})
+		out(Outcome{JobID: j.ID, Role: p.role, Code: tcp9100.Timeout, Detail: "printer queue full"})
 	}
 }
 
@@ -117,15 +131,18 @@ func (p *Pipeline) Run(ctx context.Context) {
 }
 
 func (p *Pipeline) probe(ctx context.Context) {
-	p.status.Store(tcp9100.Probe(ctx, p.addr, p.timings))
+	p.status.Store(tcp9100.Probe(ctx, p.Addr(), p.timings))
 }
 
 func (p *Pipeline) handle(ctx context.Context, j Job) {
-	if p.ring.Seen(j.ID) {
+	out := p.report
+	if j.Done != nil {
+		out = j.Done
+	} else if p.ring.Seen(j.ID) {
 		p.report(Outcome{JobID: j.ID, Role: p.role, Printed: true, Duplicate: true, PrintedAt: p.now()})
 		return
 	}
-	err := tcp9100.Print(ctx, p.addr, j.Payload, p.timings)
+	err := tcp9100.Print(ctx, p.Addr(), j.Payload, p.timings)
 	if err != nil {
 		var pe *tcp9100.PrintError
 		if !errors.As(err, &pe) {
@@ -133,10 +150,14 @@ func (p *Pipeline) handle(ctx context.Context, j Job) {
 		}
 		p.status.Store(statusFor(pe.Code))
 		p.log.Warn("print failed", "job_id", j.ID, "printer_role", p.role, "job_type", j.Type, "error_code", string(pe.Code))
-		p.report(Outcome{JobID: j.ID, Role: p.role, Code: pe.Code, Detail: pe.Detail})
+		out(Outcome{JobID: j.ID, Role: p.role, Code: pe.Code, Detail: pe.Detail})
 		return
 	}
 	p.status.Store(tcp9100.Online)
+	if j.Done != nil {
+		out(Outcome{JobID: j.ID, Role: p.role, Printed: true, PrintedAt: p.now()})
+		return
+	}
 	// Durable before the ACK (C2:L658). If the disk write fails the slip is still printed: acknowledge it, and a
 	// resend may print once more, which is visible and harmless.
 	if err := p.ring.Remember(j.ID); err != nil {

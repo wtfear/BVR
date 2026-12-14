@@ -36,6 +36,7 @@ type fakeHub struct {
 	auths   chan string
 	reject  atomic.Int32 // HTTP status to answer instead of upgrading (0 = upgrade)
 	retryAt string
+	accept  func(auth string) bool // nil = any token
 }
 
 type hubConn struct {
@@ -55,6 +56,10 @@ func newHub(t *testing.T) *fakeHub {
 		select { // never block the handler: a retry storm must fail the test, not hang it
 		case h.auths <- r.Header.Get("Authorization"):
 		default:
+		}
+		if h.accept != nil && !h.accept(r.Header.Get("Authorization")) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
 		if s := h.reject.Load(); s != 0 {
 			if h.retryAt != "" {
@@ -440,5 +445,82 @@ func TestFullOutcomeBufferNeverBlocksAPrinter(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("Reporter blocked")
+	}
+}
+
+// OPS:L146 token rotation: the new token is tried live and kept only if the hub accepts it.
+func TestRotateKeepsTheNewTokenOnlyWhenTheHubAcceptsIt(t *testing.T) {
+	const oldTok, goodTok, badTok = "old-token-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "new-token-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bad-token-cccccccccccccccccccccccccccccc"
+	h := newHub(t)
+	h.accept = func(a string) bool { return a != "Bearer "+badTok }
+	var current atomic.Value
+	current.Store(oldTok)
+	a := startAgent(t, h, printertest.Online, func(o *Options) { o.Token = func() (string, error) { return current.Load().(string), nil } })
+	h.next(t, 2*time.Second)
+	for len(h.auths) > 0 {
+		<-h.auths
+	}
+
+	// A token the hub refuses: Rotate says so, nothing is saved, the agent goes back to the old token at once.
+	commits := 0
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.client.Rotate(ctx, badTok, func() error { commits++; return nil }); !errors.Is(err, ErrTokenRejected) {
+		t.Fatalf("bad token: %v", err)
+	}
+	if commits != 0 {
+		t.Fatal("a rejected token must never be saved")
+	}
+	back := h.next(t, 2*time.Second)
+	if auth := lastAuth(h); auth != "Bearer "+oldTok {
+		t.Fatalf("after a rejected rotation the agent must use the old token, used %q", auth)
+	}
+	_ = back
+	select {
+	case err := <-a.done:
+		t.Fatalf("a rejected rotation must not stop the agent: %v", err)
+	default:
+	}
+
+	// A token the hub accepts: connected with it, then saved.
+	if err := a.client.Rotate(ctx, goodTok, func() error { commits++; current.Store(goodTok); return nil }); err != nil {
+		t.Fatalf("good token: %v", err)
+	}
+	if commits != 1 {
+		t.Fatalf("commits %d", commits)
+	}
+	hc := h.next(t, 2*time.Second)
+	if auth := lastAuth(h); auth != "Bearer "+goodTok {
+		t.Fatalf("rotation must reconnect with the new token, used %q", auth)
+	}
+	hc.c.CloseNow() // later reconnects read the saved token
+	h.next(t, 2*time.Second)
+	if auth := lastAuth(h); auth != "Bearer "+goodTok {
+		t.Fatalf("after a drop the saved token is used, got %q", auth)
+	}
+}
+
+func TestOnlyOneRotationAtATime(t *testing.T) {
+	h := newHub(t)
+	gate := make(chan struct{})
+	h.accept = func(string) bool { <-gate; return true }
+	a := startAgent(t, h, printertest.Online)
+	go a.client.Rotate(context.Background(), "first-token-dddddddddddddddddddddddddddd", func() error { return nil })
+	time.Sleep(50 * time.Millisecond)
+	if err := a.client.Rotate(context.Background(), "second-token-eeeeeeeeeeeeeeeeeeeeeeeeeee", func() error { return nil }); !errors.Is(err, ErrRotationBusy) {
+		t.Fatalf("want busy, got %v", err)
+	}
+	close(gate)
+}
+
+func lastAuth(h *fakeHub) string {
+	var last string
+	for {
+		select {
+		case a := <-h.auths:
+			last = a
+		default:
+			return last
+		}
 	}
 }

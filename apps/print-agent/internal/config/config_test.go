@@ -149,3 +149,35 @@ func TestDevTokenMatchesTheHubTokenRule(t *testing.T) {
 		t.Fatal("ValidToken bounds")
 	}
 }
+
+// 3.7d2: the loopback UI rewrites config.json through Update: a valid change lands whole, an invalid one leaves the
+// file untouched, and no temp file is left behind.
+func TestUpdate(t *testing.T) {
+	p := write(t, devJSON)
+	c, err := Update(p, func(f *File) { f.KitchenKotIP = "192.168.1.201"; f.KitchenKotPort = 9100 })
+	if err != nil || c.KitchenKot.Addr() != "192.168.1.201:9100" {
+		t.Fatalf("update: %v %+v", err, c)
+	}
+	again, err := Load(p)
+	if err != nil || again.KitchenKot.Addr() != "192.168.1.201:9100" || again.DevPlaintextToken != "dev_st13_print_token_local_only_0001" {
+		t.Fatalf("reload: %v", err)
+	}
+	before, _ := os.ReadFile(p)
+	if _, err := Update(p, func(f *File) { f.CounterBillIP = "8.8.8.8" }); err == nil {
+		t.Fatal("a public printer IP must be refused")
+	}
+	after, _ := os.ReadFile(p)
+	if string(before) != string(after) {
+		t.Fatal("a refused update must not touch the file")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(p))
+	if len(entries) != 1 {
+		t.Fatalf("temp files left: %d entries", len(entries))
+	}
+	if _, ok := ValidPrinterIP("8.8.8.8"); ok {
+		t.Fatal("public")
+	}
+	if _, ok := ValidPrinterIP("172.16.0.9"); !ok {
+		t.Fatal("RFC1918")
+	}
+}
