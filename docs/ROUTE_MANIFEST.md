@@ -127,8 +127,8 @@ its DTO **before** any code; it is listed here only once defined.
 | A-4 | GET | `/api/admin/device-tokens` | ADMIN | **DEFINED: BD-08.11** |
 | A-5 | GET | `/api/admin/menu` | ADMIN (incl. archived/unavailable) | **DEFINED: BD-08.11** |
 | A-6 | GET | `/api/admin/zones` | ADMIN (with GeoJSON, `is_active`) | **DEFINED: BD-08.11** |
-| A-7 | GET | `/api/refunds` (list, for Counter refund ids) | COUNTER, ADMIN | PENDING |
-| A-8 | GET / POST | `/api/admin/customers` lookup · block/unblock | ADMIN | PENDING |
+| A-7 | GET | `/api/refunds` | COUNTER, ADMIN (refunds not finished, for Counter refund ids) | **DEFINED: BD-08.11** |
+| A-8 | POST | `/api/admin/customers/lookup` | ADMIN (exact phone or order code) | **DEFINED: BD-08.11** |
 | A-10 | GET | `/api/customer/me` | `ngr_cust_sess` | **DEFINED: BD-08.1** |
 | A-11 | GET | `/api/customer/orders` | `ngr_cust_sess` (own orders only) | **DEFINED: BD-08.2** |
 | A-12 | POST | `/api/customer/logout` | `ngr_cust_sess` (optional; idempotent) | **DEFINED: BD-08.3** |
@@ -146,5 +146,6 @@ its DTO **before** any code; it is listed here only once defined.
 | A-9 | * | `/api/dev/*` — **only when `NODE_ENV !== 'production'`**: the two mock WhatsApp routes are A-24 and A-25; any other dev route | dev | PENDING |
 | A-24 | GET | `/api/dev/mock-wa` | Public (development only; not registered in production) | **DEFINED: BD-08.10** (BD-80) |
 | A-25 | POST | `/api/dev/mock-wa/simulate-131042` | Public (development only; not registered in production) | **DEFINED: BD-08.10** (BD-80) |
+| A-26 | PATCH | `/api/admin/customers/:id` | ADMIN (block or unblock, with a reason) | **DEFINED: BD-08.11** |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.

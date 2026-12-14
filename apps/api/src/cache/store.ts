@@ -29,6 +29,11 @@ export class CacheStore implements CacheInvalidator {
     this.lru.delete(key);
   }
 
+  /** Entries held now (#77 `lru_keys`). */
+  keys(): number {
+    return this.lru.size;
+  }
+
   sizeBytes(): number {
     return this.lru.calculatedSize;
   }

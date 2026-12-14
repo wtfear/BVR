@@ -33,6 +33,8 @@ import { registerAdminZoneRoutes } from './routes/adminZones.js';
 import { registerAdminStoreRoutes } from './routes/adminStore.js';
 import { registerAdminStaffRoutes } from './routes/adminStaff.js';
 import { registerAdminSettingsRoutes } from './routes/adminSettings.js';
+import { registerAdminReportRoutes } from './routes/adminReports.js';
+import { registerAdminCustomerRoutes } from './routes/adminCustomers.js';
 import { LocalMedia } from './adapters/media.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
 import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
@@ -221,6 +223,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerAdminStoreRoutes(app.bvrRoutes, { db: deps.db, events: staffEvents, now: deps.now ?? Date.now });
     registerAdminStaffRoutes(app.bvrRoutes, { db: deps.db, auth: staffAuth, events: staffEvents, now: deps.now ?? Date.now });
     registerAdminSettingsRoutes(app.bvrRoutes, { db: deps.db, printHub });
+    registerAdminReportRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now, printHub, cacheKeys: () => cache.keys(), bossAttached: deps.jobs !== undefined });
+    registerAdminCustomerRoutes(app.bvrRoutes, { db: deps.db, ports: app.commandDeps.ports });
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerStreamRoute(app.bvrRoutes, sseHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, events: staffEvents, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });

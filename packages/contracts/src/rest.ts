@@ -130,13 +130,15 @@ export interface AddendumRouteDef {
   readonly rateLimit: string;
 }
 export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
-  // What the Admin screens read back (BD-08.11); the other approved rows join with their routes (2.14c)
+  // What the Admin screens read back (BD-08.11)
   { id: 'A-1', method: 'GET', path: '/api/admin/store/schedules', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-2', method: 'GET', path: '/api/admin/store/date-overrides', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-3', method: 'GET', path: '/api/admin/store/overrides', decision: 'BD-08.11', auth: 'COUNTER | ADMIN', roles: ['COUNTER', 'ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-4', method: 'GET', path: '/api/admin/device-tokens', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-5', method: 'GET', path: '/api/admin/menu', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-6', method: 'GET', path: '/api/admin/zones', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-7', method: 'GET', path: '/api/refunds', decision: 'BD-08.11', auth: 'COUNTER | ADMIN', roles: ['COUNTER', 'ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-8', method: 'POST', path: '/api/admin/customers/lookup', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
   { id: 'A-10', method: 'GET', path: '/api/customer/me', decision: 'BD-08.1', auth: 'ngr_cust_sess', roles: [], idempotency: 'NONE', rateLimit: '60/m/IP' },
   { id: 'A-11', method: 'GET', path: '/api/customer/orders', decision: 'BD-08.2', auth: 'ngr_cust_sess', roles: [], idempotency: 'NONE', rateLimit: '60/m/IP' },
   { id: 'A-12', method: 'POST', path: '/api/customer/logout', decision: 'BD-08.3', auth: 'ngr_cust_sess (optional; idempotent 204)', roles: [], idempotency: 'NONE', rateLimit: '20/m/IP' },
@@ -156,6 +158,7 @@ export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
   // Development only: never registered in production
   { id: 'A-24', method: 'GET', path: '/api/dev/mock-wa', decision: 'BD-08.10', auth: 'Public (development only)', roles: [], idempotency: 'NONE', rateLimit: '120/m/IP' },
   { id: 'A-25', method: 'POST', path: '/api/dev/mock-wa/simulate-131042', decision: 'BD-08.10', auth: 'Public (development only)', roles: [], idempotency: 'NONE', rateLimit: '120/m/IP' },
+  { id: 'A-26', method: 'PATCH', path: '/api/admin/customers/:id', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

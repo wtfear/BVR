@@ -563,3 +563,16 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | S8 Argon2 | **FIXED** | #68 and #69 hashed new PINs outside `Semaphore(2)`. With the queue held full both now answer 429 `Retry-After: 2` and save nothing; the test failed before the fix. |
 | Mutants | **PASS** | 19 planted faults: 16 caught at once (3 rewritten after they failed to compile), 2 after stronger tests (a code from before deactivation used after a re-hire; the hang-up timed at 2 s), 1 equivalent (settings read without the key filter: the answer is built from the known keys only). The S8 fix was proven the same way. |
 | Unbuilt | **OPEN** | The owner should confirm BD-84 (e) re-hiring by phone, (h) the sign-in re-check and (i) the reset-2fa phone argument. |
+
+### 2026-12-14 — Slice 2.14c reports, ratings, health, refunds list, customers (BD-85) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization | **PASS** | All 7 routes answer 401 without a session and 403 to a rider; the Counter gets only A-7 and 403 elsewhere; reads are `no-store` (`admin-reports.pg16`). |
+| S2 PII | **PASS** | A-7 carries no customer data (asserted: no phone digits, no name). A-8 is a POST, so a phone never sits in a URL or access log; its log line has the staff id, the lookup kind and the customer id only (asserted: the phone is not in the logs). A-8 shows a masked phone; an erased customer shows no name or phone and cannot be found by phone. #75 shows the full phone of low ratings to the Admin only, for the call-back (BD-85 d), and nothing for an erased customer. A-26 writes an event with no order and no PII: a reason that names the customer or holds a phone is stored as `WITHHELD - CUSTOMER DETAILS` (BD-76 c), and metadata is the event name only. |
+| S3 CSRF | **PASS** | A-8 and A-26 still need the JSON content type and our origin (registry). |
+| S4 SQL | **PASS** | Every value is bound; the only `sql.ref` names are fixed column names in the code. Report ranges are capped at 366 days and refused when reversed. |
+| S5 CSV injection | **PASS** | #74 puts `'` before any text cell starting with `=`, `+`, `-`, `@`, tab or CR, and quotes per RFC 4180; numbers such as `-0.20` stay numbers (`csv.test`). The file name is built from validated dates only. |
+| S6 races | **PASS** | A-26 locks the customer row (rank 7) and writes one event per real change: repeating the same value writes nothing. The A-7 cursor is the A-11 microsecond keyset, so pages never repeat or skip rows created in the same instant. |
+| Mutants | **PASS** | 19 planted faults: 17 caught, 2 equivalent (#73 without the refund status filter: only the confirm transition sets `confirmed_at`, `machines/refund.ts:37`; A-8 by phone without the erased filter: erasure replaces the phone). |
+| Open | NOTE | BD-85 (c): the accountant should confirm the GST CSV columns, and how credit notes for refunds are wanted. |
