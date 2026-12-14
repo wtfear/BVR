@@ -28,6 +28,7 @@ import {
   formatApiError,
   formatInr,
 } from './format';
+import { merchantFssaiNumber } from './merchantEnv';
 import { PortionSheet } from './PortionSheet';
 
 const MyOrdersDrawer = lazy(() =>
@@ -626,6 +627,7 @@ export function CustomerMenuPage() {
           <p className="m-0 font-semibold text-dark-espresso">
             {t('restaurantName')} · {t('locationTag')}
           </p>
+          <p className="m-0 tabular-nums">FSSAI Lic. No. {merchantFssaiNumber()}</p>
           <nav aria-label="Legal policies" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
             <Link href="/about" className="text-muted-ink hover:text-dark-espresso">
               About

@@ -14,6 +14,14 @@ const DEFAULT_LABELS: Record<DietType, string> = {
   EGG: 'Contains Egg',
 };
 
+// Statutory colours from the frozen UX spec (UX:L64-65, L91-93; BD-R37), each AA on white. They are never theme
+// tokens: the urgent-UI red #BF3E0A is not the non-veg mark (Slice 3.6a audit fix).
+const FSSAI_COLOURS: Record<DietType, string> = {
+  VEG: '#15803D',
+  NON_VEG: '#92400E',
+  EGG: '#B45309',
+};
+
 /** Statutory FSSAI Veg / Non-Veg / Egg symbol rendered with 1.75px stroke. */
 export function FssaiIcon({
   dietType,
@@ -42,16 +50,16 @@ export function FssaiIcon({
             height="13.5"
             rx="2"
             fill="#FFFFFF"
-            stroke="#BF3E0A"
+            stroke={FSSAI_COLOURS.NON_VEG}
             strokeWidth="1.75"
           />
-          <polygon points="8,3.6 12.2,11.8 3.8,11.8" fill="#BF3E0A" />
+          <polygon points="8,3.6 12.2,11.8 3.8,11.8" fill={FSSAI_COLOURS.NON_VEG} />
         </svg>
       </span>
     );
   }
 
-  const color = dietType === 'EGG' ? '#CA6302' : '#16823B';
+  const color = FSSAI_COLOURS[dietType];
 
   return (
     <span className={`inline-flex items-center gap-1 shrink-0 ${className}`}>

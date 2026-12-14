@@ -34,6 +34,9 @@ function readPngDimensions(bytes: Uint8Array): { width: number; height: number }
   };
 }
 
+// The built index.html keeps an empty #root; the shell test bodies carry it the same way.
+const FRESH_SHELL = '<!doctype html><html><body><div id="root"></div></body></html>';
+
 function createSwHarness(swSource: string, initialCaches: Record<string, Record<string, unknown>> = {}) {
   const store = new Map<string, Map<string, unknown>>();
   for (const [name, entries] of Object.entries(initialCaches)) {
@@ -102,6 +105,9 @@ function createSwHarness(swSource: string, initialCaches: Record<string, Record<
       this.status = init.status ?? 200;
       this.statusText = init.statusText ?? 'OK';
       this.type = init.type ?? 'basic';
+    }
+    async text() {
+      return String(this.body);
     }
     clone() {
       return new MockResponse(this.body, { status: this.status, statusText: this.statusText, type: this.type });
@@ -195,7 +201,7 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
     }
 
     // Navigation to /delivery uses Network-First when online, updating /index.html
-    const freshShell = new MockResponse('fresh-html');
+    const freshShell = new MockResponse(FRESH_SHELL);
     mockFetch.mockResolvedValueOnce(freshShell);
     let navPromise: Promise<unknown> | null = null;
     listeners.fetch[0]!({
@@ -206,7 +212,7 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
     });
     expect(navPromise).not.toBeNull();
     expect(await navPromise!).toBe(freshShell);
-    expect((store.get('bvr-shell-v1')!.get('/index.html') as { body: string }).body).toBe('fresh-html');
+    expect((store.get('bvr-shell-v1')!.get('/index.html') as { body: string }).body).toBe(FRESH_SHELL);
 
     // Navigation to /order/:id does NOT store /order/* key in CacheStorage (zero-cache token guard)
     mockFetch.mockResolvedValueOnce(new MockResponse('order-html'));
@@ -230,7 +236,7 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
       },
     });
     const offlineResp = (await offlineNavPromise!) as { body: string };
-    expect(offlineResp.body).toBe('fresh-html');
+    expect(offlineResp.body).toBe(FRESH_SHELL);
 
     // Static asset (/assets/*) caches online and falls back offline
     const assetResp = new MockResponse('delivery-chunk');
@@ -253,5 +259,38 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
       },
     });
     expect(((await offlineAssetPromise!) as { body: string }).body).toBe('delivery-chunk');
+  });
+
+  // Slice 3.6a audit fix (P1): since 3.5 the 5 KYC pages are their own static HTML (Caddy try_files, C2:L569). A
+  // visit to one must never become the offline shell, or an offline reload of /delivery (RT-04 dead zone) would show
+  // the About page.
+  it('never stores a pre-rendered KYC page as the offline shell; the marker matches index.html and the KYC renderer', async () => {
+    const { fs, path, cwd } = await loadNodeFsAndPath();
+    const swSource = fs.readFileSync(path.resolve(cwd, 'public', 'sw.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.resolve(cwd, 'index.html'), 'utf8');
+    const { renderKycDocument } = await import('../legal/prerenderEntry');
+    const marker = '<div id="root"></div>';
+    expect(swSource).toContain(`'${marker}'`);
+    expect(indexHtml).toContain(marker);
+
+    const { listeners, store, mockFetch, MockResponse } = createSwHarness(swSource);
+    const navigate = async (url: string) => {
+      let p: Promise<unknown> | null = null;
+      listeners.fetch[0]!({ request: { method: 'GET', url, mode: 'navigate' }, respondWith: (r) => (p = r) });
+      return (await p!) as { body: string };
+    };
+
+    mockFetch.mockResolvedValueOnce(new MockResponse(FRESH_SHELL));
+    await navigate('https://bvr.test/delivery');
+    for (const view of ['about', 'contact', 'privacy-policy', 'terms', 'refund-policy'] as const) {
+      const kycHtml = renderKycDocument(view, '/assets/index-abc.css');
+      expect(kycHtml).not.toContain(marker);
+      mockFetch.mockResolvedValueOnce(new MockResponse(kycHtml));
+      expect((await navigate(`https://bvr.test/${view}`)).body).toBe(kycHtml);
+    }
+    expect((store.get('bvr-shell-v1')!.get('/index.html') as { body: string }).body).toBe(FRESH_SHELL);
+
+    mockFetch.mockRejectedValueOnce(new Error('Network down'));
+    expect((await navigate('https://bvr.test/delivery')).body).toBe(FRESH_SHELL);
   });
 });

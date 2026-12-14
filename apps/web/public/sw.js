@@ -21,6 +21,19 @@ function isCacheableBasicResponse(response) {
   );
 }
 
+// The SPA shell (index.html) has an empty #root. The pre-rendered KYC pages (/about, /contact, /privacy-policy,
+// /terms, /refund-policy; Slice 3.5) are their own static HTML and must never become the offline shell, or an
+// offline reload of /delivery (RT-04 dead zone) would show the About page (Slice 3.6a audit fix).
+const SPA_SHELL_MARKER = '<div id="root"></div>';
+
+async function isSpaShell(response) {
+  try {
+    return (await response.clone().text()).includes(SPA_SHELL_MARKER);
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -73,7 +86,8 @@ self.addEventListener('fetch', (event) => {
           if (
             isCacheableBasicResponse(response) &&
             !url.pathname.startsWith('/order') &&
-            !url.pathname.startsWith('/pay')
+            !url.pathname.startsWith('/pay') &&
+            (await isSpaShell(response))
           ) {
             const cache = await caches.open(CACHE_NAME);
             await cache.put('/index.html', response.clone());
