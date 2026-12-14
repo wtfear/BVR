@@ -618,3 +618,29 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | PII and errors | **PASS** | No personal data or PIN in `?t=`, KOT slips, the `kot` SSE channel or event metadata; responses carry catalog text only; logs redact cookies, OTP, PIN and phone fields. |
 | Uploads and CSV | **PASS** | #63 ≤ 2 MB and WEBP magic bytes; CSV cells starting `= + - @ tab CR` are neutralised. |
 | Open | NOTE | Accepted: a TERMINATION_PENDING capture whose webhook never arrives (BD-69 g, recon watches). `verify:slice2` is the exit-gate commit. |
+
+### 2026-12-14 — Slice 2 exit gate: AT ledger and Slice 2 summary (BD-89) — branch `main`
+
+**AT ledger** (C2 §10.7 L834–L851; server clauses only, BD-89 b). Each clause names the test that proves it; `verify:slice2` fails if a gate AT is no longer cited by any test.
+
+| AT | Clause | Test |
+|---|---|---|
+| AT-01 | Lower `event_seq` committing after a higher one: both delivered, `id:` waits, reconnect loses nothing | `sse.pg16` "AT-01: B commits while the lower A is open…"; DB level `replay.pg16` "AT-01 MVCC-safe watermark" |
+| AT-02 | Two `returning_cod_otp` to one phone: no 23505 | `payment.pg16` "AT-02: two returning_cod_otp messages to one phone in a row…" |
+| AT-02 | Two `COUNTER_RESEND_OTP`: the route serves the rotated PIN | `tracking.pg16` "AT-02: after two COUNTER_RESEND_OTP…" |
+| AT-02 | Two `counter_offline_alert` rows | `sla-timers.pg16` "messages and the Counter PC (… AT-02)" |
+| AT-03 | Create timeout during `SELECT_PREPAID`: 503, no second INITIATED attempt | `payment.pg16` "AT-03 (SELECT_PREPAID)…" (real adapter, late answer); adapter limit `cashfree.test` "a 5 s timeout…→ unknown" |
+| AT-03 | Doorstep QR timeout and parallel QR; `SWITCH_QR_TO_CASH` | `delivery.pg16` "#44 doorstep QR (RT-03, AT-03)", "#45 switch to cash (C1:L397, AT-03)" |
+| AT-07 | `/details` never reveals COD eligibility | `checkout.pg16` "AT-07 / RT-07: no COD-eligibility oracle" |
+| AT-07 | First-time phone: 0 WhatsApp, UPI-only answer | `payment.pg16` "a first-time phone gets 200 UPI_REQUIRED_FIRST_ORDER and 0 WhatsApp rows" |
+| AT-07 | More than 5/h from one IP → 429 | `payment.pg16` "rate tiers (RT-07): the 6th from one IP in an hour…" |
+| AT-08 | Two concurrent refreshes inside the grace; replay at +11 s revokes the family | `auth.pg16` "two concurrent refreshes with the same RT…", "a replay at +9 s is still grace; at +11 s…" |
+| AT-08 | Login flood → 429 while a good login stays < 2 s | `auth.pg16` "a flood of 40 concurrent bad logins cannot stall a good one" |
+| AT-11 | 10-min-old webhook replayed 5×: 0 Cashfree GETs after the first dedup | `cf-webhook.pg16` "a duplicate delivery … (RT-18a, AT-11: 5 replays)" |
+| AT-11 | 5 MB non-WebP polyglot → 413/415 | `admin-menu.pg16` "refuses what is too large, not WebP…" ("a 5 MB polyglot") |
+| AT-11 | Counter `INSTANT` refund → 403 | `staff-orders.pg16` "INSTANT is Admin-only…" |
+| AT-14 | Parts 1–6 (server side) | `print-wss.pg16` part 1; `staff-orders.pg16` parts 2, 4, 5; `sla-timers.pg16` part 3; `tracking.pg16` part 6 |
+
+**Slice 2 summary.** Auth (2.3/2.3b/2.4, P1 accepted; BD-62/64/66), checkout and payments (2.6a–2.8b, P2 + BD-73), webhooks (2.7, BD-69), print WSS (2.9, P3), staff and delivery routes (2.10–2.11), SSE (2.12), WhatsApp, refunds and timers (2.13a/b), Admin routes and uploads (2.14a–c), retention and erasure (2.15), server entry and drain (2.16), exit audit and fixes (BD-88). Each has its dated entry above. The gate: `verify:slice2` ALL PASS on a dev DB rebuilt from nothing.
+
+| Open | NOTE | Carried forward: money columns still writable by `app_runtime` (N-30, needs a migration and Rule 9); the production bootstrap revokes (BD-27, Slice 4); Cloudflare rules and Caddy's trusted client IP (N-31, Slice 4); real-vendor sandbox smoke tests (Cashfree 10/5 min expiry, Meta) once credentials exist. |

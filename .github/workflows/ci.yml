@@ -75,7 +75,7 @@ jobs:
           pnpm db:migrate
           pnpm db:migrate | tee migrate2.log
           grep -q 'OK (0 applied)' migrate2.log
-      - run: pnpm verify:slice1
+      - run: pnpm verify:slice2
       - name: Dev seed twice (BD-51; must succeed and stay idempotent)
         run: |
           pnpm db:seed

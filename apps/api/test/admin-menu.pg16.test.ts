@@ -231,6 +231,8 @@ describe('#63 photo (RT-18b, AT-11, BD-53, BD-56)', () => {
     const overrun = Buffer.from(ok); overrun.writeUInt32LE(5000, 16);
     const cases: Array<[string, Array<{ field?: string; bytes: Buffer }>, string]> = [
       ['one byte too many', [{ bytes: Buffer.concat([webp(2 * 1024 * 1024), Buffer.alloc(1)]) }], 'PAYLOAD_TOO_LARGE'],
+      // AT-11: a 5 MB polyglot (RIFF/WEBP header, then a script and padding) stops at the 2 MB limit, before any sniffing
+      ['a 5 MB polyglot', [{ bytes: Buffer.concat([ok, Buffer.from('<script>alert(1)</script>'), Buffer.alloc(5 * 1024 * 1024)]) }], 'PAYLOAD_TOO_LARGE'],
       ['a PNG', [{ bytes: Buffer.from('\x89PNG\r\n\x1a\n0000IHDR', 'latin1') }], 'UNSUPPORTED_MEDIA_TYPE'],
       ['a script behind the image', [{ bytes: Buffer.concat([ok, Buffer.from('<script>')]) }], 'UNSUPPORTED_MEDIA_TYPE'],
       ['a wrong RIFF size', [{ bytes: wrongSize }], 'UNSUPPORTED_MEDIA_TYPE'], ['no image inside', [{ bytes: noImage }], 'UNSUPPORTED_MEDIA_TYPE'],

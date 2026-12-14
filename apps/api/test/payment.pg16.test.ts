@@ -219,6 +219,26 @@ describe('#7 POST …/prepaid (Class B, API:L141, C1:L176)', () => {
     expect(cookie(again, 'ngr_order_sess')).toBeDefined();
   });
 
+  it('AT-03 (SELECT_PREPAID): a Cashfree create that answers after the adapter timeout is 503 GATEWAY_TIMEOUT_RETRY; retries and a second key never add a second INITIATED attempt', async () => {
+    // The adapter's own limit is 5 s (cashfree.test: timeout → unknown); here 300 ms against a 600 ms answer, the same
+    // shape as AT-03's 5.5 s against 5 s, through the real adapter and the real #7.
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    agent.get('https://sandbox.cashfree.com').intercept({ path: '/pg/orders', method: 'POST' })
+      .reply(200, { cf_order_id: '1', order_id: 'late', order_status: 'ACTIVE', payment_session_id: 'late' }).delay(600).persist();
+    h.adapters = { turnstile, cashfree: createCashfree({ env: 'sandbox', apiVersion: '2026-01-01', clientId: 'cid', clientSecret: 'cs', appOrigin: h.config.APP_ORIGIN }, { dispatcher: agent, timeoutMs: 300 }) };
+    await h.restart();
+    try {
+      const { sid, mv } = await toPaymentMethod(newPhone());
+      const key = randomUUID();
+      const first = await prepaid(sid, mv, { key });
+      expect([first.statusCode, code(first)]).toEqual([503, 'GATEWAY_TIMEOUT_RETRY']);
+      const [again, other] = await Promise.all([prepaid(sid, mv, { key }), prepaid(sid, mv, { key: randomUUID() })]);
+      for (const r of [again, other]) expect([409, 503], r.body).toContain(r.statusCode);
+      expect((await attempts(sid)).map((a) => a.status)).toEqual(['INITIATED']); // uq_one_inflight_*: never two
+      expect(await status(sid)).not.toBe('LOCKED');
+    } finally { await agent.close(); h.adapters = { cashfree: cf, turnstile }; await h.restart(); }
+  });
   it('a definite Cashfree refusal fails the attempt (C1:L226) and frees the key', async () => {
     const { sid, mv } = await toPaymentMethod(newPhone());
     const key = randomUUID();
@@ -404,6 +424,18 @@ describe('#9 POST …/cod (Class A, API:L143, RT-07)', () => {
     expect(r.cookies.map((c) => c.name)).not.toContain('ngr_cust_sess');
   });
 
+  it('AT-02: two returning_cod_otp messages to one phone in a row are two outbox rows with their own dedup keys, never a 23505', async () => {
+    const phone = newPhone();
+    await returning(phone);
+    for (let i = 0; i < 2; i++) {
+      const { sid, mv } = await toPaymentMethod(phone);
+      const r = await cod(sid, mv, { turnstile_token: 'ok-token' });
+      expect([r.statusCode, r.body]).toEqual([202, JSON.stringify({ status: 'COD_OTP_PENDING' })]);
+    }
+    const rows = (await h.q<{ k: string }>(`SELECT dedup_key AS k FROM notification_outbox WHERE recipient_phone = $1 AND template_name = 'returning_cod_otp'`, [phone])).rows;
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((x) => x.k)).size).toBe(2);
+  });
   it('a bound ngr_cust_sess places the COD order at once (201) without Turnstile; the status token works', async () => {
     const phone = newPhone();
     await returning(phone);

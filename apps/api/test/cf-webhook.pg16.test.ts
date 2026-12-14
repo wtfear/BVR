@@ -112,15 +112,14 @@ describe('capture (C1:L227, Invariant 4)', () => {
     expect(cf.calls).toEqual([]); // a fresh webhook needs no Cashfree call
   });
 
-  it('a duplicate delivery (new timestamp and signature, same payload) answers 200 with 0 Cashfree calls and no second order (RT-18a)', async () => {
+  it('a duplicate delivery (new timestamp and signature, same payload) answers 200 with 0 Cashfree calls and no second order (RT-18a, AT-11: 5 replays)', async () => {
     const p = await pending();
     const raw = body('PAYMENT_SUCCESS_WEBHOOK', p.gid, p.total);
     const first = h.clock;
     expect((await send(raw, { ts: first })).statusCode).toBe(200);
     const n = await hooks();
     h.clock += 10 * MIN; // Cashfree's retry 10 min later, with the original (now stale) timestamp
-    const again = await send(raw, { ts: first });
-    expect(again.statusCode).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await send(raw, { ts: first })).statusCode).toBe(200); // AT-11: 5 replays, 10 min old
     expect(await send(raw, { ts: h.clock })).toMatchObject({ statusCode: 200 }); // or re-stamped
     expect(cf.calls).toEqual([]); // the dedup pre-check runs before the stale GET (RT-18a)
     expect(await hooks()).toBe(n);

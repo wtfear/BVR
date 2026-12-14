@@ -1,3 +1,4 @@
 #!/bin/sh
-# BVR pre-push: full Slice 1 gate incl. live PG16 suites (start the DB first: pnpm db:up).
-exec pnpm verify:slice1
+# BVR pre-push: the Slice 2 exit gate (verify:slice1 + routes conformance, AT ledger, RT register, boot smoke;
+# start the DB first: pnpm db:up). BD-89.
+exec pnpm verify:slice2
