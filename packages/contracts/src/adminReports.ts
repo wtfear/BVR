@@ -49,11 +49,20 @@ export const RatingsResponseSchema = z.strictObject({
   low_ratings: z.array(LowRatingSchema).max(100),
 });
 
-// ---- #77
+// ---- #77 and the 02:00 IST digest it shows (BD-86 g)
 const printer = z.enum(PRINTER_STATUSES);
+const DIGEST_MAX = 100;
+export const DigestAssignmentSchema = z.strictObject({ assignment_id: z.uuid(), order_id: z.uuid(), display_code: z.string(), since: ts });
+export const DigestRefundSchema = z.strictObject({ id: z.uuid(), refund_id: z.string(), order_id: z.uuid().nullable(), display_code: z.string().nullable(), amount_paise: paise, since: ts });
+export const AdminDigestSchema = z.strictObject({
+  date_ist: z.iso.date(), generated_at: ts,
+  otp_locked: z.array(DigestAssignmentSchema).max(DIGEST_MAX), failure_requested: z.array(DigestAssignmentSchema).max(DIGEST_MAX), refund_failed: z.array(DigestRefundSchema).max(DIGEST_MAX),
+});
+export type AdminDigest = z.infer<typeof AdminDigestSchema>;
 export const AdminHealthSchema = z.strictObject({
   db_ok: z.boolean(), boss_ok: z.boolean(), st13_printers_health: z.strictObject({ COUNTER_BILL: printer, KITCHEN_KOT: printer }), st13_last_seen_at: ts.nullable(),
   kitchen_mode: z.enum(KITCHEN_MODES), wa_billing_blocked: z.boolean(), lru_keys: z.number().int().nonnegative(), rss_mb: z.number().int().nonnegative(),
+  digest: AdminDigestSchema.nullable(),
 });
 
 // ---- A-7
@@ -80,3 +89,7 @@ export const CustomerFoundSchema = z.strictObject({
 });
 export const CustomerBlockBodySchema = z.strictObject({ is_blocked: z.boolean(), reason: menuText(200) });
 export const CustomerBlockedSchema = z.strictObject({ id: z.uuid(), is_blocked: z.boolean() });
+
+// ---- #76 (API:L224; BD-86)
+export const AnonymizeBodySchema = z.strictObject({ reason: menuText(200) });
+export const AnonymizedSchema = z.strictObject({ customer_id: z.uuid(), anonymized_at: ts, orders_scrubbed: z.number().int().nonnegative() });

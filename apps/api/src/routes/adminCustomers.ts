@@ -1,11 +1,13 @@
 // Find a customer A-8 and block or unblock one A-26 (Slice 2.14c, BD-08.11, BD-85 g, h). A-8 is a POST so a phone number
 // never sits in a URL or a server log. A block is what #4 checks (`CUSTOMER_BLOCKED`); orders already placed are not touched.
 import { sql, type DB, type Kysely } from '@bvr/db';
-import { appendEvent, customerDataOf, EVENT_REASON_WITHHELD, noteHoldsCustomerData, runTransition, sanitizeFreeText, type GatewayPorts } from '@bvr/fsm';
-import { AdminIdParamsSchema, CustomerBlockBodySchema, CustomerLookupBodySchema } from '@bvr/contracts';
+import { appendEvent, customerDataOf, EVENT_REASON_WITHHELD, noteHoldsCustomerData, runClassA, runTransition, sanitizeFreeText, type GatewayPorts } from '@bvr/fsm';
+import { AdminIdParamsSchema, AnonymizeBodySchema, CustomerBlockBodySchema, CustomerLookupBodySchema } from '@bvr/contracts';
 import type { Registry } from '../registry.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import { maskPhone } from './customer.js';
+import { claimFor } from '../bridge.js';
+import { eraseCustomer } from '../privacy/anonymize.js';
 
 const FINAL = ['DELIVERED', 'COUNTER_REJECTED', 'CANCELLED_BY_COUNTER', 'DELIVERY_FAILED'];
 
@@ -51,5 +53,19 @@ export function registerAdminCustomerRoutes(routes: Registry, { db, ports }: { d
       req.log.info({ staff_id: staff.id, customer_id: id, is_blocked: b.is_blocked, changed: c.is_blocked !== b.is_blocked }, 'customer block set');
       return { id, is_blocked: b.is_blocked };
     });
+  } });
+
+  // #76: DPDP erasure (BD-86 a-c). Class A: the same key replays the first answer.
+  routes.register(76, { handler: async (req) => {
+    const { id } = AdminIdParamsSchema.parse(req.params);
+    const { reason } = AnonymizeBodySchema.parse(req.body);
+    const staff = req.staff!;
+    const res = await runClassA(db, ports, claimFor(req), async (tx) => {
+      const r = await eraseCustomer(tx, id, { role: staff.role, id: staff.id, reason });
+      if (!r.ok) throw new ApiError(r.why === 'NOT_FOUND' ? 'NOT_FOUND' : r.why === 'CHANGED' ? 'VERSION_CONFLICT' : 'INVALID_STATE_TRANSITION', { details: { reason: r.why } });
+      return { code: 200, body: { customer_id: id, anonymized_at: r.anonymizedAt.toISOString(), orders_scrubbed: r.orders } };
+    });
+    req.log.info({ staff_id: staff.id, customer_id: id, replayed: res.replayed }, 'customer erased');
+    return res.body;
   } });
 }

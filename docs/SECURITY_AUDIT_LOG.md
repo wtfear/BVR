@@ -576,3 +576,16 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | S6 races | **PASS** | A-26 locks the customer row (rank 7) and writes one event per real change: repeating the same value writes nothing. The A-7 cursor is the A-11 microsecond keyset, so pages never repeat or skip rows created in the same instant. |
 | Mutants | **PASS** | 19 planted faults: 17 caught, 2 equivalent (#73 without the refund status filter: only the confirm transition sets `confirmed_at`, `machines/refund.ts:37`; A-8 by phone without the erased filter: erasure replaces the phone). |
 | Open | NOTE | BD-85 (c): the accountant should confirm the GST CSV columns, and how credit notes for refunds are wanted. |
+
+### 2026-12-14 — Slice 2.15 DPDP erasure #76, retention, rollup, digest (BD-86) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 authorization | **PASS** | #76 answers 401 without a session and 403 to the Counter; Class A, 10/m/user (`anonymize.pg16`). The worker has no route. |
+| S2 erasure completeness | **PASS** | After #76, no text, varchar, array or JSON column of any table in `public` holds the old phone (BD-25 test rule): customers, orders (name, phone, address, rating note, special instructions), checkout sessions, COD OTPs, customer and order view sessions, outbox, print payloads. GST columns, display code, dates and payment mode are unchanged (CGST s.36). The customer's cookie stops working at once. |
+| S2 PII in events and logs | **PASS** | The erasure event has no order, metadata is the event name only, and a reason that names the customer is stored as `WITHHELD - CUSTOMER DETAILS`. The digest holds ids, order codes and amounts, no phone (asserted). Worker logs carry counts and ids. |
+| S6 races and partial failure | **PASS** | Locks ascend (BD-07b); nothing is written before the last check, so a refusal changes nothing. Two Admins at once: one 200, one 409. An order committed while the erasure waits for the customer row: 409 `VERSION_CONFLICT`, nothing half done, and the retry erases that order too. A customer with an order open or a checkout still live is refused (no stranded rider, no paid order without details). |
+| Retention | **PASS** | Each C2:L580 window tested on both sides of its boundary; a refresh token still in use is kept however old (devices: 30 d idle); a rotated chain is deleted oldest first without `23503`; a second run the same night changes nothing; batches of 2 in the test. |
+| S4 SQL | **PASS** | Values are bound; table names in the batch helpers are fixed strings in the code. |
+| Mutants | **PASS** | 27 planted faults, all caught; 3 only after the tests gained print jobs (the test orders had none, so the print-payload checks were empty). |
+| Open | NOTE | The 2.16 server entry must call `startMaintenance` after pg-boss starts. The digest is read in #77; no WhatsApp to the Admin until a template exists (Slice 4). |

@@ -46,6 +46,7 @@ import { createReconciler, type ReconResult } from './workers/cfRecon.js';
 import { createWaDispatcher } from './workers/waDispatch.js';
 import { createRefundWorker, type RefundJob } from './workers/cfRefund.js';
 import { createSlaTimers } from './workers/slaTimers.js';
+import { createMaintenance, type Maintenance } from './workers/maintenance.js';
 import { createOverlay, type Overlay } from './realtime/overlay.js';
 import { MockWhatsApp } from './adapters/whatsapp.js';
 import type { OutboxStatus } from '@bvr/contracts';
@@ -70,6 +71,8 @@ export interface AppDeps {
   authDelay?: (ms: number) => Promise<void>;
   /** Test hook: the Argon2 Semaphore (default 2 running, 4 waiting, 1.5 s), so a test can hold it full. */
   argonSlots?: Semaphore;
+  /** Rows per batch of the nightly purge (BD-86 d); tests use a small one. */
+  maintenanceBatch?: number;
   /** pg-boss enqueuer (server.ts, 2.16); absent = jobs dropped (the outbox sweep recovers). */
   jobs?: JobEnqueuer;
   /** Test override: where staff events (PRINTER_HEALTH, KOT_PRINT_ALERT, …) go instead of the SSE hub. */
@@ -100,6 +103,7 @@ declare module 'fastify' {
     runRefundJob(job: RefundJob): Promise<string>;
     /** One round of sla-timers (BD-81). */
     slaTick(): Promise<void>;
+    maintenance: Maintenance;
     overlay: Overlay;
   }
 }
@@ -205,6 +209,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const refundDeps = { db: deps.db, bridge: app.commandDeps, events: staffEvents, now: deps.now ?? Date.now };
   app.decorate('runRefundJob', createRefundWorker({ ...refundDeps, cashfree: app.adapters.cashfree, log: app.log }));
   app.decorate('slaTick', createSlaTimers({ ...refundDeps, overlay, log: app.log }));
+  app.decorate('maintenance', createMaintenance({ db: deps.db, ports: app.commandDeps.ports, now: deps.now ?? Date.now, log: app.log, ...(deps.maintenanceBatch ? { batch: deps.maintenanceBatch } : {}) }));
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   if (deps.businessRoutes !== false) {
     registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });

@@ -170,7 +170,10 @@ describe('clocks of checkouts and orders (C1:L185, L232, L284, L286)', () => {
     await h.q('DELETE FROM store_manual_overrides WHERE id = $1', [early]);
 
     h.clock = Date.now(); // the guard reads the database clock
+    const open = randomUUID(); // whatever the time of day the suite runs at, the store takes this one order
+    await h.q(`INSERT INTO store_manual_overrides (id, mode, reason, expires_at, created_by) VALUES ($1, 'FORCE_OPEN', 'test', now() + interval '10 minutes', $2)`, [open, admin]);
     const p = await placedOrder(h);
+    await h.q('DELETE FROM store_manual_overrides WHERE id = $1', [open]);
     await review(p);
     await aged('orders', 'created_at', p.order, 5 * 3600);
     await store('FORCE_OPEN', 300);

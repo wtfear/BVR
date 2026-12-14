@@ -3,7 +3,7 @@
 import { sql, type DB, type Kysely } from '@bvr/db';
 import { addDaysIst, istClock } from '@bvr/fsm';
 import {
-  GST_EXPORT_COLUMNS, GstExportQuerySchema, KITCHEN_MODES, MAX_REPORT_DAYS, PRINTER_STATUSES, RATING_TAGS, RatingsQuerySchema, REFUNDS_UNFINISHED, RefundsQuerySchema,
+  AdminDigestSchema, GST_EXPORT_COLUMNS, GstExportQuerySchema, KITCHEN_MODES, MAX_REPORT_DAYS, PRINTER_STATUSES, RATING_TAGS, RatingsQuerySchema, REFUNDS_UNFINISHED, RefundsQuerySchema,
   ReportRangeQuerySchema, type DailyLedgerRow,
 } from '@bvr/contracts';
 import type { FastifyReply } from 'fastify';
@@ -11,17 +11,12 @@ import type { Registry } from '../registry.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import type { PrintHub } from '../realtime/printWssHub.js';
 import { csvLine, rupees } from '../reports/csv.js';
+import { DIGEST_KEY } from '../workers/maintenance.js';
+import { dayOf, LEDGER_KEYS, ledgerDays, startOf } from '../reports/ledger.js';
 import { decodeCursor, encodeCursor } from './customer.js';
 
-const COD_CASH = ['CASH_COLLECTED', 'HANDED_OVER_TO_COUNTER'];
-const COD_UPI = ['UPI_CONFIRMED', 'SETTLED_VIA_PG'];
-const REFUND_DONE = ['REFUND_CONFIRMED', 'MANUAL_DASHBOARD_CONFIRMED'];
-const LEDGER_KEYS = ['delivered_count', 'gross_prepaid_paise', 'gross_cod_cash_paise', 'gross_cod_upi_paise', 'refund_confirmed_paise', 'cash_handover_pending_paise'] as const;
 type Totals = Omit<DailyLedgerRow, 'date_ist'>;
 
-/** The first instant of an IST day, as SQL. */
-const startOf = (dateIst: string) => sql`((${dateIst}::date)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
-const dayOf = (col: ReturnType<typeof sql.ref>) => sql`(${col} AT TIME ZONE 'Asia/Kolkata')::date`;
 const days = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
 const noStore = (reply: FastifyReply) => void reply.header('cache-control', 'no-store');
 
@@ -46,29 +41,7 @@ export function registerAdminReportRoutes(routes: Registry, d: AdminReportDeps):
     const q = ReportRangeQuerySchema.parse(req.query);
     const today = istClock(d.now()).dateIst;
     const r = range(q.from_ist ?? today, q.to_ist ?? q.from_ist ?? today);
-    const rows = (await sql<{ date_ist: string } & Record<(typeof LEDGER_KEYS)[number], string>>`
-      WITH o AS (
-        SELECT ${dayOf(sql.ref('o.delivered_at'))} AS day, count(*) AS delivered_count,
-               COALESCE(sum(o.total_paise) FILTER (WHERE o.payment_mode = 'PREPAID'), 0) AS gross_prepaid_paise,
-               COALESCE(sum(o.total_paise) FILTER (WHERE o.payment_mode = 'COD' AND c.status = ANY(${COD_CASH}::text[])), 0) AS gross_cod_cash_paise,
-               COALESCE(sum(o.total_paise) FILTER (WHERE o.payment_mode = 'COD' AND c.status = ANY(${COD_UPI}::text[])), 0) AS gross_cod_upi_paise
-          FROM orders o LEFT JOIN cod_settlements c ON c.order_id = o.id
-         WHERE o.status = 'DELIVERED' AND o.delivered_at >= ${startOf(r.from)} AND o.delivered_at < ${startOf(r.end)}
-         GROUP BY 1),
-      f AS (
-        SELECT ${dayOf(sql.ref('confirmed_at'))} AS day, sum(amount_paise) AS refund_confirmed_paise FROM refund_ledger
-         WHERE status = ANY(${REFUND_DONE}::text[]) AND confirmed_at >= ${startOf(r.from)} AND confirmed_at < ${startOf(r.end)} GROUP BY 1),
-      p AS (
-        SELECT ${dayOf(sql.ref('created_at'))} AS day, sum(amount_paise) AS cash_handover_pending_paise FROM cash_handover_ledger
-         WHERE status = 'PENDING_HANDOVER' AND created_at >= ${startOf(r.from)} AND created_at < ${startOf(r.end)} GROUP BY 1)
-      SELECT to_char(g.day, 'YYYY-MM-DD') AS date_ist, COALESCE(o.delivered_count, 0)::text AS delivered_count,
-             COALESCE(o.gross_prepaid_paise, 0)::text AS gross_prepaid_paise, COALESCE(o.gross_cod_cash_paise, 0)::text AS gross_cod_cash_paise,
-             COALESCE(o.gross_cod_upi_paise, 0)::text AS gross_cod_upi_paise, COALESCE(f.refund_confirmed_paise, 0)::text AS refund_confirmed_paise,
-             COALESCE(p.cash_handover_pending_paise, 0)::text AS cash_handover_pending_paise
-        FROM generate_series(${r.from}::date, ${r.to}::date, interval '1 day') AS g(day)
-        LEFT JOIN o ON o.day = g.day::date LEFT JOIN f ON f.day = g.day::date LEFT JOIN p ON p.day = g.day::date
-       ORDER BY g.day`.execute(db)).rows;
-    const dayRows: DailyLedgerRow[] = rows.map((x) => ({ date_ist: x.date_ist, ...Object.fromEntries(LEDGER_KEYS.map((k) => [k, Number(x[k])])) }) as DailyLedgerRow);
+    const dayRows = await ledgerDays(db, r.from, r.to);
     const totals = Object.fromEntries(LEDGER_KEYS.map((k) => [k, dayRows.reduce((s, x) => s + x[k], 0)])) as Totals;
     const shifts = (await sql<{ settlement_id: string; rider_id: string; rider_name: string; counter_name: string; settled_at: Date; expected_paise: number;
       actual_collected_paise: number; discrepancy_paise: number; discrepancy_note: string | null }>`
@@ -140,7 +113,7 @@ export function registerAdminReportRoutes(routes: Registry, d: AdminReportDeps):
       SELECT id::text AS id, last_seen_at, printers_health_json AS health FROM device_api_tokens WHERE is_active
        ORDER BY last_seen_at DESC NULLS LAST, created_at DESC, id DESC LIMIT 1`.execute(db)).rows[0] : undefined;
     const settings = dbOk ? (await sql<{ key: string; v: unknown }>`
-      SELECT key, value_json AS v FROM store_settings WHERE key IN ('kitchen_mode', 'WA_BILLING_BLOCKED')`.execute(db)).rows : [];
+      SELECT key, value_json AS v FROM store_settings WHERE key IN ('kitchen_mode', 'WA_BILLING_BLOCKED', ${DIGEST_KEY})`.execute(db)).rows : [];
     const online = agent !== undefined && d.printHub.connected(agent.id);
     const printer = (role: 'COUNTER_BILL' | 'KITCHEN_KOT') => {
       const v = online ? agent.health[role] : undefined;
@@ -154,6 +127,7 @@ export function registerAdminReportRoutes(routes: Registry, d: AdminReportDeps):
       kitchen_mode: typeof mode === 'string' && (KITCHEN_MODES as readonly string[]).includes(mode) ? mode : 'PRINTER_KOT',
       wa_billing_blocked: settings.find((s) => s.key === 'WA_BILLING_BLOCKED')?.v === true,
       lru_keys: d.cacheKeys(), rss_mb: Math.round(process.memoryUsage().rss / 1_048_576),
+      digest: AdminDigestSchema.nullable().catch(null).parse(settings.find((s) => s.key === DIGEST_KEY)?.v ?? null), // BD-86 g
     };
   } });
 
