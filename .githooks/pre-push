@@ -1,4 +1,4 @@
 #!/bin/sh
-# BVR pre-push: the Slice 2 exit gate (verify:slice1 + routes conformance, AT ledger, RT register, boot smoke;
-# start the DB first: pnpm db:up). BD-89.
-exec pnpm verify:slice2
+# BVR pre-push: the Slice 3 gate (BD-90 D6): verify:slice2 (BD-89), the web build with the KYC pre-render, the
+# customer bundle budget, the dev seed and the Chromium E2E suite. Start the DB first: pnpm db:up.
+exec pnpm verify:slice3

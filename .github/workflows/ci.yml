@@ -28,19 +28,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify:slice0
-      - name: Customer bundle baseline (informational until Slice 3.3; BD-19)
+      - name: Customer bundle budget + build isolation (hard gate since Slice 3.3; BD-90 a)
         run: |
           pnpm build:web
-          pnpm measure:web
+          pnpm check:bundle-budget
 
   # BD-34 (A4): the full Slice 1 gate against a real PostgreSQL 16, as on a dev box. The test harness makes its
   # own throwaway databases (BD-31); the dev DB is bootstrapped with the same two files as docker-compose.dev.yml.
   # The passwords are the local-only dev values of docker-compose.dev.yml / init-roles.sql (DX:L77, L122, L179);
   # the service is reachable only from this job.
   pg16:
-    name: verify:slice1 (PostgreSQL 16)
+    name: verify:slice3 (PostgreSQL 16 + Chromium E2E)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -75,7 +75,10 @@ jobs:
           pnpm db:migrate
           pnpm db:migrate | tee migrate2.log
           grep -q 'OK (0 applied)' migrate2.log
-      - run: pnpm verify:slice2
+      # BD-90 D6: Chromium for the E2E suite of verify:slice3 (Playwright's own browser build and its OS libraries).
+      - name: Install Chromium for the E2E suite
+        run: pnpm --filter @bvr/web exec playwright install --with-deps chromium
+      - run: pnpm verify:slice3
       - name: Dev seed twice (BD-51; must succeed and stay idempotent)
         run: |
           pnpm db:seed

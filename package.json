@@ -17,6 +17,7 @@
     "verify:fast": "pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm test:unit",
     "verify:slice1": "node tools/verify-slice1.mjs",
     "verify:slice2": "node tools/verify-slice2.mjs",
+    "verify:slice3": "node tools/verify-slice3.mjs",
     "bench:db": "tsc -b tsconfig.build.json && node tools/bench/db-bench.mjs",
     "db:test:clean": "node tools/clean-test-dbs.mjs",
     "hooks:install": "git config core.hooksPath .githooks",

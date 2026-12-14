@@ -83,7 +83,8 @@ pnpm install --frozen-lockfile
 pnpm verify:slice0            # verify:docs, verify:eol, typecheck, lint, lint:dag, lint:dag:selftest, test:unit
 pnpm verify:fast              # per-commit: typecheck, lint, lint:dag, test:unit
 pnpm verify:slice1            # full gate (needs pnpm db:up): verify:slice0 + frozen checksums + test:pg16 + codegen drift + dev ledger
-pnpm verify:slice2            # Slice 2 exit gate (pre-push + CI): verify:slice1 + routes conformance + AT ledger + RT register + dev:api boot smoke (BD-89)
+pnpm verify:slice2            # Slice 2 exit gate: verify:slice1 + routes conformance + AT ledger + RT register + dev:api boot smoke (BD-89)
+pnpm verify:slice3            # Slice 3 gate (pre-push + CI): verify:slice2 + build:web (KYC pre-render) + check:bundle-budget + db:seed + Chromium E2E (BD-90)
 pnpm build:web ; pnpm measure:web
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict
 ```

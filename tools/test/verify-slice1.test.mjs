@@ -27,9 +27,9 @@ describe('pnpm verify:slice1', () => {
     for (const f of ['tools/verify-slice1.mjs', 'tools/clean-test-dbs.mjs']) expect(read(f), f).toContain("refusing non-loopback database host");
   });
 
-  it('git hooks: pre-commit runs verify:fast; pre-push runs verify:slice2, which runs verify:slice1 first (BD-89)', () => {
+  it('git hooks: pre-commit runs verify:fast; pre-push runs verify:slice3 → verify:slice2 → verify:slice1 first (BD-89, BD-90 D6)', () => {
     expect(read('.githooks/pre-commit')).toMatch(/^#!\/bin\/sh[\s\S]*exec pnpm verify:fast\s*$/);
-    expect(read('.githooks/pre-push')).toMatch(/^#!\/bin\/sh[\s\S]*exec pnpm verify:slice2\s*$/);
+    expect(read('.githooks/pre-push')).toMatch(/^#!\/bin\/sh[\s\S]*exec pnpm verify:slice3\s*$/);
     expect(read('tools/verify-slice2.mjs')).toContain("['verify:slice1'");
   });
 
