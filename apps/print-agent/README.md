@@ -8,8 +8,8 @@ Print-WSS frames of `packages/contracts/src/wss.ts` and raw ESC/POS bytes. The a
 | Sub-step | Package | State |
 |---|---|---|
 | 3.7a | `internal/config` (DX §4.4 config.json, strict), `cmd/agent` (`--version`, `--check-config`) | done |
-| 3.7b | `internal/printer/tcp9100`, `internal/printer/dedup` | next |
-| 3.7c | `internal/wss` | planned |
+| 3.7b | `internal/printer` (two isolated pipelines), `internal/printer/tcp9100` (DLE EOT, RT-13c), `internal/printer/dedup` (1,000-entry ring) | done |
+| 3.7c | `internal/wss` | next |
 | 3.7d | `internal/loopback` (127.0.0.1:9191), DPAPI token store | planned |
 | 3.7e | `internal/updater` (Ed25519, SemVer) | planned |
 | 3.7f | `internal/win32/overlay`, `internal/wasapi/audio` | planned |
