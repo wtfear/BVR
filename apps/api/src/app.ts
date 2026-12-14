@@ -213,7 +213,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerHealthRoutes(app.bvrRoutes, { db: deps.db, isShuttingDown: deps.isShuttingDown ?? (() => false) });
   if (deps.businessRoutes !== false) {
     registerStoreRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now });
-    registerCheckoutRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, now: deps.now ?? Date.now });
+    registerCheckoutRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now });
     registerPaymentRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, now: deps.now ?? Date.now, reconcile: (id) => app.reconcileAttempt(id) });
     registerOrderRoutes(app.bvrRoutes, { db: deps.db, keys: app.commandDeps.exec.keys });
     registerCustomerRoutes(app.bvrRoutes, { db: deps.db, adapters: app.adapters, reauth: createReauthStore({ keys: app.commandDeps.exec.keys, now: deps.now ?? Date.now }) });

@@ -101,7 +101,8 @@ export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; ke
 
   // #16: two-shape receipt (BD-R22). COUNTER/ADMIN (attached by the registry) see the customer; a `?t=` holder sees
   // the statutory receipt, plus the customer only with this order's own cookie. KOT and riders are never attached.
-  routes.register(16, { handler: async (req): Promise<Receipt> => {
+  routes.register(16, { handler: async (req, reply): Promise<Receipt> => {
+    void reply.header('cache-control', 'no-store'); // the same address answers per cookie and holds the customer
     const { id } = OrderIdParamsSchema.parse(req.params);
     const { t } = StatusTokenQuerySchema.parse(req.query);
     let o: OrderRow | null;

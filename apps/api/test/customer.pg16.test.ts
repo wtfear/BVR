@@ -187,7 +187,7 @@ describe('A-10 /api/customer/me (BD-08.1)', () => {
     const p = await placedOrder(h);
     const c = await custSess(h, p.phone);
     const r = await me(c);
-    expect(r.statusCode).toBe(200);
+    expect([r.statusCode, r.headers['cache-control']]).toEqual([200, 'no-store']);
     const b = CustomerMeResponseSchema.parse(r.json());
     expect(b).toMatchObject({ name: 'Lakshmi Devi', phone_masked: `+91******${p.phone.slice(-4)}`, saved_addresses: [], cod_eligible: false });
     expect(r.body).not.toContain(p.phone.slice(3));
@@ -214,7 +214,9 @@ describe('A-11 /api/customer/orders (BD-08.2: own orders only, keyset pages)', (
     const mine = [await placedOrder(h, phone), await placedOrder(h, phone), await placedOrder(h, phone)];
     const other = await placedOrder(h);
     const c = await custSess(h, phone);
-    const all = CustomerOrdersResponseSchema.parse((await get('/api/customer/orders', { ngr_cust_sess: c })).json());
+    const res = await get('/api/customer/orders', { ngr_cust_sess: c });
+    expect(res.headers['cache-control']).toBe('no-store');
+    const all = CustomerOrdersResponseSchema.parse(res.json());
     expect(all.items.map((i) => i.order_id)).toEqual(mine.map((m) => m.order).reverse());
     expect(all.next_cursor).toBeNull();
     expect(all.items[0]).toMatchObject({ public_stage: 'ORDER_RECEIVED', payment_mode: 'PREPAID', total_paise: mine[2]!.total });

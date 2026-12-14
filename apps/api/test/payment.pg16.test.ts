@@ -523,6 +523,22 @@ describe('#10 POST …/cod/verify-otp (Class A, API:L144, C1:L183, BD-28)', () =
     expect(turnstileCalls).toEqual(['ok-token']);
   });
 
+  it('PRICE_OR_ZONE_CHANGED (409, C1:L187): a menu or zone change after the OTP was sent places no order at a price never shown', async () => {
+    const a = await pending();
+    await h.q('UPDATE menu_items SET menu_version = menu_version + 1 WHERE id = (SELECT menu_item_id FROM menu_item_variants WHERE id = $1)', [family]);
+    const ra = await verifyOtp(a.sid, await otpFor(a.phone));
+    expect([ra.statusCode, code(ra)]).toEqual([409, 'PRICE_OR_ZONE_CHANGED']);
+    const b = await pending();
+    await h.q("UPDATE delivery_zones SET delivery_fee_paise = 3000, updated_at = now() + interval '1 second'");
+    try { expect(code(await verifyOtp(b.sid, await otpFor(b.phone)))).toBe('PRICE_OR_ZONE_CHANGED'); }
+    finally { await h.q("UPDATE delivery_zones SET delivery_fee_paise = 2500, updated_at = now() - interval '1 hour'"); }
+    for (const s of [a.sid, b.sid]) {
+      expect(await status(s)).toBe('COD_OTP_PENDING');
+      expect(await q1('SELECT count(*)::int AS n FROM orders WHERE checkout_session_id = $1', [s])).toEqual({ n: 0 });
+    }
+    const c = await pending(); // nothing changed: the same flow still places the order
+    expect((await verifyOtp(c.sid, await otpFor(c.phone))).statusCode).toBe(201);
+  });
   it('a wrong OTP is 422 INVALID_OTP and counted; after 3 the right one fails too', async () => {
     const { sid, phone } = await pending();
     const otp = await otpFor(phone);

@@ -81,7 +81,8 @@ export function registerCustomerRoutes(routes: Registry, deps: { db: Kysely<DB>;
   } });
 
   // A-10 (BD-08.1)
-  routes.register('A-10', { handler: async (req): Promise<CustomerMeResponse> => {
+  routes.register('A-10', { handler: async (req, reply): Promise<CustomerMeResponse> => {
+    void reply.header('cache-control', 'no-store'); // saved addresses: never kept by a browser or proxy
     const s = await requireCustomer(req);
     const c = (await sql<{ name: string | null; saved: unknown; delivered: number; blocked: boolean }>`
       SELECT name, saved_addresses_json AS saved, delivered_orders_count AS delivered, is_blocked AS blocked FROM customers WHERE id = ${s.customerId}::uuid`.execute(db)).rows[0];
@@ -90,7 +91,8 @@ export function registerCustomerRoutes(routes: Registry, deps: { db: Kysely<DB>;
   } });
 
   // A-11 (BD-08.2): own orders by customer_id, newest first, keyset pages.
-  routes.register('A-11', { handler: async (req): Promise<CustomerOrdersResponse> => {
+  routes.register('A-11', { handler: async (req, reply): Promise<CustomerOrdersResponse> => {
+    void reply.header('cache-control', 'no-store');
     const s = await requireCustomer(req);
     const q = CustomerOrdersQuerySchema.parse(req.query);
     const cur = q.cursor === undefined ? null : decodeCursor(q.cursor);

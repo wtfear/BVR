@@ -13,6 +13,8 @@ import {
 } from '@bvr/contracts';
 import { computeEta, GatewayError, sanitizeFreeText, type Command, type CommandData, type ExecResult, type Facts } from '@bvr/fsm';
 import type { Registry } from '../registry.js';
+import type { Adapters } from '../adapters/index.js';
+import { clientIp } from '../plugins/clientIp.js';
 import { commandPlain, type BridgeDeps } from '../bridge.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import {
@@ -32,7 +34,7 @@ const MAX_STEPS = 6; // the longest walk is COD_OTP_PENDING â†’ PAYMENT_METHOD â
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; now: () => number }): void {
+export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Pick<Adapters, 'turnstile'>; now: () => number }): void {
   const { db, bridge } = deps;
 
   async function load(sid: string): Promise<SessionRow | undefined> {
@@ -140,6 +142,10 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
       customer_name: sanitizeFreeText(body.customer_name), house_no: sanitizeFreeText(a.house_no), colony_or_street: sanitizeFreeText(a.colony_or_street),
       landmark: sanitizeFreeText(a.landmark), area_tag: sanitizeFreeText(a.area_tag),
     };
+    // BD-R20: a token sent is checked before anything is read or written; fail closed (an unreachable check is a failure)
+    if (body.turnstile_token !== undefined && !(await deps.adapters.turnstile.verify(body.turnstile_token, clientIp(req)).catch(() => false))) {
+      throw new ApiError('TURNSTILE_FAILED');
+    }
     if (clean.customer_name.length < 1 || clean.house_no.length < 1 || clean.colony_or_street.length < 3 || clean.landmark.length < 3 || clean.area_tag.length < 2) {
       throw new ApiError('VALIDATION_ERROR', { details: { reason: 'BLANK_AFTER_SANITIZING' } });
     }

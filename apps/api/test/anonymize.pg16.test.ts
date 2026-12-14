@@ -100,7 +100,7 @@ describe('#76 refusals (BD-86 a)', () => {
 
     await final(p);
     const live = randomUUID(); // the same person is back at checkout, details submitted
-    await h.q(`INSERT INTO checkout_sessions (id, customer_phone_e164, status, menu_version, delivery_addr_json, expires_at) VALUES ($1, $2, 'PAYMENT_METHOD', 1, '{"house_no":"4-2"}', now() + interval '20 min')`, [live, p.phone]);
+    await h.q(`INSERT INTO checkout_sessions (id, customer_phone_e164, status, menu_version, delivery_addr_json, special_instructions, expires_at) VALUES ($1, $2, 'PAYMENT_METHOD', 1, '{"house_no":"4-2"}', 'call Lakshmi at the gate', now() + interval '20 min')`, [live, p.phone]);
     r = await erase(cust);
     expect([r.statusCode, code(r)]).toEqual([409, 'INVALID_STATE_TRANSITION']);
     await unchanged();
@@ -114,7 +114,7 @@ describe('#76 refusals (BD-86 a)', () => {
     r = await erase(cust);
     expect([r.statusCode, code(r)]).toEqual([409, 'INVALID_STATE_TRANSITION']);
     expect((await h.q(`SELECT count(*)::int AS n FROM order_state_events WHERE aggregate = 'customer' AND aggregate_id = $1`, [cust])).rows[0]).toEqual({ n: 1 });
-    expect((await h.q('SELECT customer_phone_e164, delivery_addr_json FROM checkout_sessions WHERE id = $1', [live])).rows[0]).toEqual({ customer_phone_e164: null, delivery_addr_json: null });
+    expect((await h.q('SELECT customer_phone_e164, delivery_addr_json, special_instructions FROM checkout_sessions WHERE id = $1', [live])).rows[0]).toEqual({ customer_phone_e164: null, delivery_addr_json: null, special_instructions: null });
   });
 });
 

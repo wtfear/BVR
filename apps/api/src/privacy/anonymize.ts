@@ -57,7 +57,7 @@ export async function eraseCustomer(tx: TxCtx, customerId: string, by: Eraser): 
 
   // Nothing is written before this line, so a refusal above leaves every row as it was.
   await sql`DELETE FROM cod_verification_otps WHERE id = ANY(${otps}::uuid[])`.execute(tx.trx);
-  await sql`UPDATE checkout_sessions SET customer_phone_e164 = NULL, delivery_addr_json = NULL, updated_at = now() WHERE id = ANY(${sessions}::uuid[])`.execute(tx.trx);
+  await sql`UPDATE checkout_sessions SET customer_phone_e164 = NULL, delivery_addr_json = NULL, special_instructions = NULL, updated_at = now() WHERE id = ANY(${sessions}::uuid[])`.execute(tx.trx);
   await sql`UPDATE orders SET customer_name = 'DELETED_USER', customer_phone_e164 = 'REDACTED', delivery_address_json = '{"redacted":true}'::jsonb,
               rating_note = NULL, special_instructions = NULL, updated_at = now() WHERE id = ANY(${orders}::uuid[])`.execute(tx.trx);
   await sql`UPDATE print_jobs SET payload_escpos = '' WHERE id = ANY(${jobs}::uuid[])`.execute(tx.trx);

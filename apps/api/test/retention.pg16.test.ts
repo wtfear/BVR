@@ -79,8 +79,8 @@ describe('03:00 IST purge (BD-86 d)', () => {
     const s2 = (await h.q<{ s: string }>('SELECT checkout_session_id::text AS s FROM orders WHERE id = $1', [scrubbable.order])).rows[0]!.s;
     const abandoned = [randomUUID(), randomUUID()];
     for (const [i, id] of abandoned.entries()) {
-      await h.q(`INSERT INTO checkout_sessions (id, customer_phone_e164, status, menu_version, delivery_addr_json, expires_at, created_at, updated_at)
-        VALUES ($1, $2, 'ABANDONED', 1, '{"house_no":"4-2"}', $3, $3, $3)`, [id, scrubbable.phone, at(30 * DAY + (i === 0 ? 1_000 : -1_000))]);
+      await h.q(`INSERT INTO checkout_sessions (id, customer_phone_e164, status, menu_version, delivery_addr_json, special_instructions, expires_at, created_at, updated_at)
+        VALUES ($1, $2, 'ABANDONED', 1, '{"house_no":"4-2"}', 'call Lakshmi at the gate', $3, $3, $3)`, [id, scrubbable.phone, at(30 * DAY + (i === 0 ? 1_000 : -1_000))]);
     }
     await h.q(`UPDATE checkout_sessions SET updated_at = $2 WHERE id = $1`, [s2, at(40 * DAY)]); // LOCKED: an order's session is never scrubbed here
     await h.q(`UPDATE notification_outbox SET created_at = $2, status = 'SENT_ACCEPTED' WHERE order_id = $1`, [scrubbable.order, at(30 * DAY + 1_000)]);
@@ -94,7 +94,7 @@ describe('03:00 IST purge (BD-86 d)', () => {
     const first = await h.t.app.maintenance.nightly();
     for (const [t, k, id] of gone) expect(await exists(t, `${k}::text = $1`, [id]), `${t} ${id} should be gone`).toBe(0);
     for (const [t, k, id] of kept) expect(await exists(t, `${k}::text = $1`, [id]), `${t} ${id} should stay`).toBe(1);
-    expect((await h.q('SELECT id::text AS id, customer_phone_e164 IS NULL AS scrubbed FROM checkout_sessions WHERE id = ANY($1) ORDER BY array_position($1::uuid[], id)', [[...abandoned, s2]])).rows)
+    expect((await h.q('SELECT id::text AS id, (customer_phone_e164 IS NULL AND special_instructions IS NULL) AS scrubbed FROM checkout_sessions WHERE id = ANY($1) ORDER BY array_position($1::uuid[], id)', [[...abandoned, s2]])).rows)
       .toEqual([{ id: abandoned[0], scrubbed: true }, { id: abandoned[1], scrubbed: false }, { id: s2, scrubbed: false }]);
     expect(await exists('notification_outbox', `order_id = $1 AND recipient_phone <> 'REDACTED'`, [scrubbable.order])).toBe(0);
     expect(await exists('notification_outbox', `order_id = $1 AND recipient_phone = 'REDACTED'`, [p.order])).toBe(0);

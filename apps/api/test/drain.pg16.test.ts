@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { request, type IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
 import { sql } from '@bvr/db';
+import { ADDENDUM_ROUTES, ROUTES } from '@bvr/contracts';
 import { AuthHarness, COUNTER, sha256 } from './support/authHarness.js';
 import { adminQuery } from '../../../packages/db/test/support/pg16.js';
 import { checkSchema, installProcessHandlers, startServer, type Server } from '../src/server.js';
@@ -138,6 +139,9 @@ describe('start-up (BD-87 a, b)', () => {
     }
     expect(logs.join('')).not.toContain(h.config.JWT_SECRET);
     const s = await boot(); // the ledger is whole again
+    // the real entry serves every manifest route and every addendum row (dev routes A-24/A-25: NODE_ENV development)
+    expect(s.app.bvrRoutes.registered()).toEqual(ROUTES.map((r) => r.n).sort((a, b) => a - b));
+    expect(s.app.bvrRoutes.registeredAddendum()).toEqual(ADDENDUM_ROUTES.map((a) => a.id).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2))));
     expect(await s.shutdown('SIGTERM')).toBe(0);
   });
 

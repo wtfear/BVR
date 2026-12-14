@@ -63,8 +63,8 @@ export function createMaintenance(d: MaintenanceDeps): Maintenance {
     };
     const old = ago(30 * DAY_MS);
     const scrubbed = {
-      checkout_sessions: await scrub('checkout_sessions', sql`customer_phone_e164 = NULL, delivery_addr_json = NULL`,
-        sql`status = 'ABANDONED' AND updated_at < ${old} AND (customer_phone_e164 IS NOT NULL OR delivery_addr_json IS NOT NULL)`),
+      checkout_sessions: await scrub('checkout_sessions', sql`customer_phone_e164 = NULL, delivery_addr_json = NULL, special_instructions = NULL`,
+        sql`status = 'ABANDONED' AND updated_at < ${old} AND (customer_phone_e164 IS NOT NULL OR delivery_addr_json IS NOT NULL OR special_instructions IS NOT NULL)`),
       notification_outbox: await scrub('notification_outbox', sql`recipient_phone = 'REDACTED', template_vars_json = '{}'::jsonb`,
         sql`status IN ('SENT_ACCEPTED', 'DELIVERED', 'FAILED_TERMINAL') AND created_at < ${old} AND (recipient_phone <> 'REDACTED' OR template_vars_json <> '{}'::jsonb)`),
       print_jobs: await scrub('print_jobs', sql`payload_escpos = ''`, sql`status IN ('PRINTED', 'FAILED', 'STALE_SKIPPED') AND created_at < ${old} AND payload_escpos <> ''`),

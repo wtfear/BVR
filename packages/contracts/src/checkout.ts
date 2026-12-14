@@ -83,6 +83,8 @@ export const DetailsBodySchema = z.strictObject({
   /** false is answered 422 DPDP_CONSENT_REQUIRED by the machine guard, not 400. */
   dpdp_consent: z.boolean(),
   dpdp_consent_version: z.string().min(1).max(32).regex(/^[A-Za-z0-9._-]+$/),
+  /** BD-R20, RT-07: optional; when sent it must pass siteverify, else 403 TURNSTILE_FAILED. */
+  turnstile_token: z.string().min(1).max(2048).optional(),
 });
 export const DetailsResponseSchema = z.strictObject({
   status: z.literal('PAYMENT_METHOD'), zone_id: z.uuid(), area_tag: z.string(), pricing: PricingBreakdownSchema, cod_unlocked_via_cookie: z.boolean(),

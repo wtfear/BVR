@@ -274,11 +274,11 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     const s = await live(db, sid);
     let cmd: Command = { machine: 'checkout', id: sid, event: 'VERIFY_COD_OTP', actor: 'CUSTOMER', data: { otp } };
     if (!(await keyExists(claim.key))) {
-      await stock(db, s);
-      const zone = s.zone_id ? await zoneById(db, s.zone_id) : undefined;
-      const p = await priceLines(db, lines(s), zone ? zoneFees(zone) : null);
-      if (!p.ok) throw new ApiError(p.code);
-      cmd = { ...cmd, facts: await baseFacts(db, p.breakdown.total_paise), data: { otp, pricing: p.breakdown } };
+      // C1:L187: a menu or zone change since the OTP was sent is 409 before LOCKED, never an order at a price not shown.
+      // selection() checks the session's menu version against the live one (#10 has no body version) and the zone.
+      const sel = await selection(db, sid, s, s.menu_version);
+      if (sel.facts.menuAndZoneCurrent !== true) throw new ApiError('PRICE_OR_ZONE_CHANGED');
+      cmd = { ...cmd, facts: sel.facts, data: { otp, pricing: sel.pricing } };
     }
     const out = await commandClassA(bridge, claim, cmd, async (r, x) => {
       const a = await orderAnswer(x as Exec, r);

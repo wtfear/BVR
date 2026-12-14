@@ -269,6 +269,25 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     const addr = (await h.q<{ a: Record<string, unknown> }>('SELECT delivery_addr_json AS a FROM checkout_sessions WHERE id = $1', [sid])).rows[0]!.a;
     expect(addr).toMatchObject({ label: 'Home', area_tag: 'Ramagiri', zone_id: zoneId, lat: NEAR.lat, lng: NEAR.lng, id: expect.any(String) });
   });
+  it('an optional turnstile_token is verified when sent (BD-R20, RT-07): a bad one or an unreachable check is 403 and writes nothing', async () => {
+    const asked: string[] = [];
+    h.adapters = { turnstile: { verify: async (t: string) => { asked.push(t); if (t === 'down') throw new Error('siteverify unreachable'); return t === 'ok-token'; } } };
+    await h.restart();
+    try {
+      for (const bad of ['bad-token', 'down']) {
+        const sid = await inCart();
+        const r = await details(sid, { turnstile_token: bad });
+        expect([r.statusCode, r.json().error.code], bad).toEqual([403, 'TURNSTILE_FAILED']);
+        expect(await row(sid)).toMatchObject({ status: 'CART', customer_phone_e164: null }); // fail closed, before any write
+      }
+      const ok = await details(await inCart(), { turnstile_token: 'ok-token' });
+      expect(ok.statusCode).toBe(200);
+      const none = await details(await inCart()); // optional: no token, no check
+      expect(none.statusCode).toBe(200);
+      expect(asked).toEqual(['bad-token', 'down', 'ok-token']);
+      expect((await details(await inCart(), { turnstile_token: 'x'.repeat(2049) })).statusCode).toBe(400);
+    } finally { h.adapters = {}; await h.restart(); }
+  });
   it('outside the radius: 422 OUT_OF_DELIVERY_ZONE and the session is back in DETAILS (C1:L174)', async () => {
     const sid = await inCart();
     expect(code(await details(sid, { address: address(FAR) }))).toBe('OUT_OF_DELIVERY_ZONE');

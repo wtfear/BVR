@@ -1,7 +1,7 @@
 // G3 (DX:L17-L20): every route's role guard comes from its manifest row. Every manifest route is registered here
 // with a trivial handler and probed with no staff, each listed role and each unlisted role. #52/#53 admit COUNTER.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ROUTES, STAFF_ROLES, type StaffRole } from '@bvr/contracts';
+import { ADDENDUM_ROUTES, ROUTES, STAFF_ROLES, type StaffRole } from '@bvr/contracts';
 import { routePolicy } from '../src/registry.js';
 import { testApp, stubStaffAuth, jsonHeaders, type TestApp } from './support/app.js';
 
@@ -16,6 +16,10 @@ beforeAll(async () => {
       handler: async (req) => ({ n: r.n, staff: req.staff?.role ?? null }),
       ...(PHONE_ROUTES.has(r.n) ? { phoneField: 'phone' } : {}),
     });
+  }
+  for (const a of ADDENDUM_ROUTES) {
+    if (t.app.bvrRoutes.registeredAddendum().includes(a.id)) continue; // registered by buildApp (A-13…A-22)
+    t.app.bvrRoutes.register(a.id, { handler: async (req) => ({ id: a.id, staff: req.staff?.role ?? null }) });
   }
   await t.app.ready();
 });
@@ -90,5 +94,30 @@ describe('role guards from the manifest (G3)', () => {
   it('the guard runs before the body is parsed: an unauthenticated oversize body is 401, not 413', async () => {
     const r = await t.app.inject({ method: 'POST', url: concrete('/api/orders/:id/transition'), headers: jsonHeaders, payload: JSON.stringify({ a: 'x'.repeat(70_000) }) });
     expect(r.statusCode).toBe(401);
+  });
+});
+
+// The addendum (BD-08) gets the same sweep as the manifest: no staff → 401, each listed role passes the guard, each
+// unlisted role → 403. A role guard dropped from an A-row would otherwise only show in that route's own suite.
+describe('role guards from the addendum (BD-08, G3)', () => {
+  const callA = (id: string, role?: StaffRole) => {
+    const a = ADDENDUM_ROUTES.find((x) => x.id === id)!;
+    const headers: Record<string, string> = role ? { 'x-test-staff': `${role}:${role.toLowerCase()}-${id}` } : {};
+    if (a.method !== 'GET') Object.assign(headers, jsonHeaders);
+    return t.app.inject({ method: a.method, url: concrete(a.path), headers, ...(a.method === 'GET' ? {} : { payload: {} }) });
+  };
+  it('every addendum row has a policy: PUBLIC with no roles, STAFF otherwise', () => {
+    for (const a of ADDENDUM_ROUTES) expect(routePolicy(a.id).access, a.id).toBe(a.roles.length === 0 ? 'PUBLIC' : 'STAFF');
+  });
+  const staff = ADDENDUM_ROUTES.filter((a) => a.roles.length > 0);
+  it.each(staff.map((a) => [a.id, a.method, a.path, a.roles.join('|')] as const))('%s %s %s (%s)', async (id) => {
+    const a = ADDENDUM_ROUTES.find((x) => x.id === id)!;
+    const anon = await callA(id);
+    expect([anon.statusCode, anon.json().error.code], 'no staff').toEqual([401, 'UNAUTHENTICATED']);
+    for (const role of STAFF_ROLES) {
+      const r = await callA(id, role);
+      if (a.roles.includes(role)) expect([401, 403], `${role} is listed`).not.toContain(r.statusCode);
+      else expect([r.statusCode, r.json().error.code], `${role} is not listed`).toEqual([403, 'FORBIDDEN_ROLE']);
+    }
   });
 });

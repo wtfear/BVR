@@ -601,3 +601,20 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | Smoke | **PASS** | `dev:api` (built `server.js` with `.env.example` mocks, dev DB on 5433, throwaway secrets): `/api/healthz` and `/api/readyz` `{"status":"ok"}`, `/api/store/availability` 200, no error lines. |
 | Mutants | **PASS** | 10 planted faults, all caught; the pool-close fault only after the test counted real connections instead of trusting the server's own flag. |
 | Open | NOTE | On Windows a signal sent to another process ends it without a drain, so the drain is proven in-process; on the Linux server systemd sends SIGTERM. The systemd unit (`TimeoutStopSec` ≥ 12 s) is Slice 4 infra. |
+
+### 2026-12-14 — Slice 2 exit audit (read-only) and fixes (BD-88) — branch `main`
+
+Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3: no P0. Two P1s and three P2s, fixed here with red-first tests.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Route policy (G3, CSRF, idempotency, PIN change) | **PASS** | Policies come from the manifest and addendum rows (`registry.ts`); the role sweep now covers all addendum rows with roles (`guards.test`), and the real server entry registers every route (`drain.pg16`). |
+| Class B (no external call inside a transaction) | **PASS** | Cashfree calls run in the Class B call step (#7, #8, #11, #33); OTP sends, webhook GETs and recon run with no transaction open. |
+| Webhooks | **PASS** | Raw-body HMAC in constant time before parsing; dedup before the stale GET (RT-18a); unlocked pre-lookup (RT-11a); exact two-decimal amounts. |
+| #6 Turnstile (RT-07, BD-R20) | **FIXED (P1)** | An optional token is verified when sent, fail closed; before, a client sending one got 400. |
+| #10 price change (C1:L187) | **FIXED (P1)** | A menu or zone change after the OTP was sent is 409 `PRICE_OR_ZONE_CHANGED`; before, the COD order was placed at a price never shown. |
+| `no-store` on #16, A-10, A-11 | **FIXED (P2)** | Asserted in `tracking.pg16` and `customer.pg16`. |
+| Erasure completeness | **FIXED (P2)** | `checkout_sessions.special_instructions` is cleared by #76 and the 30-day scrub (`anonymize.pg16`, `retention.pg16`). |
+| PII and errors | **PASS** | No personal data or PIN in `?t=`, KOT slips, the `kot` SSE channel or event metadata; responses carry catalog text only; logs redact cookies, OTP, PIN and phone fields. |
+| Uploads and CSV | **PASS** | #63 ≤ 2 MB and WEBP magic bytes; CSV cells starting `= + - @ tab CR` are neutralised. |
+| Open | NOTE | Accepted: a TERMINATION_PENDING capture whose webhook never arrives (BD-69 g, recon watches). `verify:slice2` is the exit-gate commit. |

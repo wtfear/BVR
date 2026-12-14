@@ -183,7 +183,9 @@ describe('#16 receipt (two shapes, BD-R22)', () => {
   it('?t= plus the matching ngr_order_sess or ngr_cust_sess, or a COUNTER/ADMIN session: the full shape', async () => {
     const [p, other] = [await placedOrder(h), await placedOrder(h)];
     const full = { customer: { name: 'Lakshmi Devi', phone_e164: p.phone, address: expect.objectContaining({ landmark: 'SBI Main Branch' }) } };
-    expect((await receipt(p.order, p.token, { ngr_order_sess: p.orderSess })).json()).toMatchObject(full);
+    const own = await receipt(p.order, p.token, { ngr_order_sess: p.orderSess });
+    expect([own.headers['cache-control'], (await receipt(p.order, p.token)).headers['cache-control']]).toEqual(['no-store', 'no-store']); // the same address answers per cookie
+    expect(own.json()).toMatchObject(full);
     expect((await receipt(p.order, p.token, { ngr_cust_sess: await custSess(p.phone) })).json()).toMatchObject(full);
     for (const ph of [COUNTER, ADMIN]) {
       const s = ph === ADMIN ? await h.adminSession() : await h.deviceSession(ph);
