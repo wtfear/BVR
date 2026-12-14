@@ -73,7 +73,8 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 - Never commit or paste secrets. Dev uses `CASHFREE_ADAPTER=mock`, `WA_ADAPTER=mock` and Turnstile test keys.
 
 ## 8. Frontend
-- Customer initial JS+CSS ≤ 65 KB gz (hard CI fail from Slice 3.3). The **empty React 19 baseline already measures 66.01 KiB**, so this is BD-19 (OPEN, owner decision). Customer code never imports zod at runtime.
+- Customer `/` (entry JS + initial CSS + the `/` menu chunk) ≤ **105 KiB gzip / 90 KiB Brotli**, hard CI fail, ratchet-only downward (BD-19 closed by BD-90 a; 65 KB is unreachable with React). Customer code never imports zod at runtime.
+- **Privacy (BD-90 e):** never commit `.env.local`, KYC PDFs or real merchant details; legal pages read `VITE_*` env at build time with non-sensitive fallbacks.
 - Telugu via system Noto Sans Telugu. FSSAI marks per 02 (statutory). Contrast tiers: Customer AA, Delivery AAA (≥ 7:1), KDS ≥ 64 px targets, Counter/Admin AA + 2 px focus ring.
 
 ## 9. Commands (Windows PowerShell 5.1: no `&&` at the prompt; use pnpm scripts, or `;` + `$LASTEXITCODE`)
