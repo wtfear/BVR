@@ -14,7 +14,7 @@ import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { KdsActionModal } from './KdsActionModal';
 import { KdsCancelOverlay } from './KdsCancelOverlay';
 import { KdsTicketCard } from './KdsTicketCard';
-import { createKdsAudio } from './kdsAudio';
+import { createKdsAudio, type KdsAudioStatus } from './kdsAudio';
 import {
   extractKdsError,
   formatIstClock,
@@ -57,6 +57,7 @@ export default function KitchenKdsPortal() {
   const [showPacked, setShowPacked] = useState(false);
 
   const [audioArmed, setAudioArmed] = useState(false);
+  const [audioStatus, setAudioStatus] = useState<KdsAudioStatus>('unsupported');
   const [menuRevision, setMenuRevision] = useState(0);
   const [oosOpen, setOosOpen] = useState(false);
 
@@ -98,6 +99,26 @@ export default function KitchenKdsPortal() {
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // RT-12 (C2:L632, C2:L671): try to arm at cold boot (the kiosk allows autoplay), follow the browser suspending
+  // audio later, and retry when the screen comes back.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const stop = audio.onStatusChange((s) => {
+      setAudioStatus(s);
+      setAudioArmed(s === 'armed');
+    });
+    void audio.arm();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && audio.getStatus() === 'needs-gesture') void audio.arm();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   // Cleanup audio and pending pack timers on unmount
@@ -472,6 +493,17 @@ export default function KitchenKdsPortal() {
 
   return (
     <div className="min-h-screen w-full bg-warm-ivory text-dark-espresso flex flex-col">
+      {audioStatus === 'needs-gesture' ? (
+        // RT-12: the browser suspended audio; a missed cancel siren means food cooked for a cancelled order.
+        <button
+          type="button"
+          onClick={() => void handleToggleAudio()}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-dark-espresso/95 p-8 text-center text-royal-ivory"
+        >
+          <span className="text-4xl font-extrabold tracking-wide">{copy.tapScreenToArm}</span>
+          <span className="text-xl font-semibold text-champagne-gold">{copy.tapScreenToArmHint}</span>
+        </button>
+      ) : null}
       {/* 1. Compact Dark Espresso ST-A18 72px Header */}
       <header className="min-h-[72px] w-full border-b border-antique-gold bg-dark-espresso px-5 py-2 text-royal-ivory">
         <div className="mx-auto flex max-w-[1366px] flex-wrap items-center justify-between gap-4">

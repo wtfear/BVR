@@ -56,9 +56,6 @@ const SKIP_REFRESH_PATHS = new Set([
   '/auth/staff/login/resend',
   '/auth/staff/refresh',
   '/auth/device/pair',
-  '/auth/login',
-  '/auth/refresh',
-  '/devices/pair',
 ]);
 
 function normalizePath(path: string): string {
@@ -115,28 +112,63 @@ function shouldAttemptStaffRefresh(normalizedPath: string, explicitFlag?: boolea
   return isStaffPortalPathname();
 }
 
-async function singleFlightRefresh(): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
+/** RT-08 (C2:L611): every tab of this origin takes this Web Lock before rotating the refresh token. */
+const REFRESH_LOCK = 'bvr:staff-refresh';
+/** Time of the last successful refresh in any tab (not a secret: the tokens stay in HttpOnly cookies). */
+export const STAFF_REFRESHED_AT_KEY = 'bvr_staff_refreshed_at';
+
+export function lastStaffRefreshAt(): number {
+  try {
+    return Number(window.localStorage.getItem(STAFF_REFRESHED_AT_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function postRefresh(): Promise<boolean> {
+  try {
+    const res = await fetch(buildUrl('/auth/staff/refresh'), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (res.ok) {
       try {
-        const res = await fetch(buildUrl('/auth/staff/refresh'), {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: '{}',
-        });
-        return res.ok;
+        window.localStorage.setItem(STAFF_REFRESHED_AT_KEY, String(Date.now()));
       } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
+        // Private mode: other tabs just refresh for themselves (the API's 10 s grace still covers them).
       }
-    })();
+    }
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rotates the staff session once across all tabs (RT-08, C2:L611). One flight per tab; across tabs the Web Lock
+ * serialises the calls, and a tab that waited skips its own call when another tab succeeded after it asked (the
+ * cookies are shared, so it already holds the new tokens). Without Web Locks (old WebView) each tab refreshes alone
+ * and the API's 10 s replay grace (C2:L576) absorbs the overlap.
+ */
+export function refreshStaffSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    const askedAt = Date.now();
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    const run = locks
+      ? locks.request(REFRESH_LOCK, () => (lastStaffRefreshAt() >= askedAt ? true : postRefresh()))
+      : postRefresh();
+    refreshInFlight = Promise.resolve(run)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
   }
   return refreshInFlight;
 }
+
+const singleFlightRefresh = refreshStaffSession;
 
 function parseRetryAfter(headerValue: string | null): number | undefined {
   if (!headerValue) return undefined;

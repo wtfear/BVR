@@ -1,3 +1,4 @@
+import type { ErrorCode } from '@bvr/contracts/types';
 import { ApiClientError } from '../../api/client';
 import type { Locale } from '../../i18n/I18nProvider';
 
@@ -69,33 +70,74 @@ export function shouldKeepIdempotencyKeyOnError(err: unknown): boolean {
   return true;
 }
 
+/** Codes only staff screens receive (rider, settlement, kitchen, printer, staff login, uploads); customer pages never do. */
+type StaffOnlyErrorCode =
+  | 'INVALID_SIGNATURE'
+  | 'INVALID_CREDENTIALS'
+  | 'FORBIDDEN_ROLE'
+  | 'RIDER_OFF_DUTY'
+  | 'RIDER_BAG_CAP_REACHED'
+  | 'ASSIGNMENT_REVOKED'
+  | 'COD_ALREADY_SETTLED_ADMIN_DISPUTE_REQUIRED'
+  | 'OTP_LOCKED'
+  | 'NOTHING_TO_SETTLE'
+  | 'SETTLEMENT_AMOUNT_CHANGED'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'INVALID_OTP_CASH_RECORDED'
+  | 'DISCREPANCY_NOTE_REQUIRED'
+  | 'VERBAL_KITCHEN_STOP_REQUIRED'
+  | 'INVALID_PRINTER_ROLE'
+  | 'AUTH_LOCKED_COOLDOWN'
+  | 'UNSUPPORTED_CONTENT_TYPE';
+
+/**
+ * Telugu for every API error code a customer page can receive (API §3.1 + BD-07d + BD-60). Every code in
+ * @bvr/contracts must be either here or in StaffOnlyErrorCode, or the web typecheck fails. The English is the catalog
+ * copy the API already sends. Wording added in Slice 3.4 (BD-90) is for the owner's native-speaker review.
+ * Kept out of the catalog import on purpose: this module ships in the customer `/` chunk (BD-90 a).
+ */
+const TE_ERROR_COPY: Record<Exclude<ErrorCode, StaffOnlyErrorCode>, string> = {
+  VALIDATION_ERROR: 'దయచేసి హైలైట్ చేసిన వివరాలను సరిచూసుకోండి.',
+  INVALID_PHONE_NUMBER: 'సరైన 10-అంకెల భారతీయ మొబైల్ నంబర్ నమోదు చేయండి.',
+  UNAUTHENTICATED: 'సెషన్ ముగిసింది. దయచేసి మళ్లీ సైన్ ఇన్ చేయండి.',
+  CSRF_ORIGIN_MISMATCH: 'ఈ అభ్యర్థనకు అనుమతి లేదు. పేజీని రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.',
+  PIN_ACCESS_DENIED: 'మీ డెలివరీ PIN చూడటానికి WhatsApp ద్వారా మీ ఆర్డర్‌ను ధృవీకరించండి.',
+  TURNSTILE_FAILED: 'భద్రతా తనిఖీ విఫలమైంది. దయచేసి మళ్లీ ప్రయత్నించండి.',
+  CUSTOMER_BLOCKED: 'ఈ నంబర్‌కు ఆన్‌లైన్ ఆర్డర్ అందుబాటులో లేదు. దయచేసి రెస్టారెంట్‌కు కాల్ చేయండి.',
+  NOT_FOUND: 'మీరు అడిగిన వివరాలు కనబడలేదు.',
+  VERSION_CONFLICT: 'ఈ ఆర్డర్‌ను మరో సిబ్బంది ఇప్పుడే మార్చారు.',
+  IDEMPOTENCY_IN_PROGRESS: 'మీ అభ్యర్థన ఇప్పటికే ప్రాసెస్ అవుతోంది. దయచేసి వేచి ఉండండి...',
+  STORE_CLOSED: 'రెస్టారెంట్ ప్రస్తుతం మూసి ఉంది. త్వరలో తెరవబడుతుంది.',
+  PRICE_OR_ZONE_CHANGED: 'మెనూ ధరలు లేదా డెలివరీ ఛార్జీలు మారాయి. కార్ట్‌ను తనిఖీ చేయండి.',
+  ITEM_OUT_OF_STOCK: 'మీ కార్ట్‌లోని కొన్ని వంటకాలు అయిపోయాయి. దయచేసి వాటిని తొలగించండి.',
+  OPEN_COD_LIMIT_REACHED: 'మీకు ఇప్పటికే ఒక COD ఆర్డర్ నడుస్తోంది. దయచేసి UPI ద్వారా చెల్లించండి.',
+  ALREADY_RATED: 'మీరు ఈ ఆర్డర్‌కు ఇప్పటికే రేటింగ్ ఇచ్చారు.',
+  RATING_WINDOW_EXPIRED: 'ఈ ఆర్డర్‌కు రేటింగ్ ఇచ్చే 7 రోజుల గడువు ముగిసింది.',
+  SESSION_EXPIRED: 'మీ చెక్అవుట్ సెషన్ ముగిసింది. కొత్త సెషన్ మొదలవుతోంది.',
+  IDEMPOTENCY_HASH_MISMATCH: 'ఒకే అభ్యర్థన కీ వేరే వివరాలతో వచ్చింది. పేజీని రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.',
+  BELOW_MINIMUM_ORDER_VALUE: 'డెలివరీ ఛార్జీ లేకుండా కనీస ఆర్డర్ విలువ ₹149 ఉండాలి.',
+  ORDER_VALUE_EXCEEDS_MAX: 'ఆన్‌లైన్ ఆర్డర్ గరిష్ఠ విలువ ₹5,000.',
+  COD_VALUE_CAP_EXCEEDED: '₹1,500 పైబడిన ఆర్డర్లకు UPI చెల్లింపు తప్పనిసరి.',
+  OUT_OF_DELIVERY_ZONE: 'క్షమించండి, ఈ చిరునామా మా డెలివరీ ప్రాంతం బయట ఉంది.',
+  DPDP_CONSENT_REQUIRED: 'కొనసాగడానికి ఆర్డర్ డేటా & WhatsApp సమ్మతిని అంగీకరించండి.',
+  INVALID_OTP: 'తప్పు OTP. WhatsApp లో వచ్చిన 6-అంకెల OTP నమోదు చేయండి.',
+  RATE_LIMITED: 'చాలా అభ్యర్థనలు వచ్చాయి. కొద్దిసేపు ఆగి ప్రయత్నించండి.',
+  GATEWAY_TIMEOUT_RETRY: 'చెల్లింపు గేట్‌వే సాధారణం కంటే ఆలస్యం చేస్తోంది. మళ్లీ ప్రయత్నిస్తున్నాం...',
+  SERVICE_UNAVAILABLE: 'సేవ తాత్కాలికంగా అందుబాటులో లేదు. కొద్దిసేపటి తర్వాత ప్రయత్నించండి.',
+  INVALID_STATE_TRANSITION: 'ఆర్డర్ ప్రస్తుత స్థితిలో ఈ చర్య చేయలేరు.',
+  INTERNAL_ERROR: 'మా వైపు ఏదో లోపం జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి.',
+};
+
+function hasTelugu(code: string): code is keyof typeof TE_ERROR_COPY {
+  return Object.prototype.hasOwnProperty.call(TE_ERROR_COPY, code);
+}
+
 export function formatApiError(err: unknown, locale: Locale): { code?: string; message: string } {
   if (err instanceof ApiClientError) {
-    if (locale === 'te') {
-      switch (err.code) {
-        case 'STORE_CLOSED':
-          return { code: err.code, message: 'రెస్టారెంట్ ప్రస్తుతం మూసి ఉంది. త్వరలో తెరవబడుతుంది.' };
-        case 'ITEM_OUT_OF_STOCK':
-          return { code: err.code, message: 'మీ కార్ట్‌లోని కొన్ని వంటకాలు అయిపోయాయి. దయచేసి వాటిని తొలగించండి.' };
-        case 'PRICE_OR_ZONE_CHANGED':
-          return { code: err.code, message: 'మెనూ ధరలు లేదా డెలివరీ ఛార్జీలు మారాయి. కార్ట్‌ను తనిఖీ చేయండి.' };
-        case 'BELOW_MINIMUM_ORDER_VALUE':
-          return { code: err.code, message: 'డెలివరీ ఛార్జీ లేకుండా కనీస ఆర్డర్ విలువ ₹149 ఉండాలి.' };
-        case 'COD_VALUE_CAP_EXCEEDED':
-          return { code: err.code, message: '₹1,500 పైబడిన ఆర్డర్లకు UPI చెల్లింపు తప్పనిసరి.' };
-        case 'TURNSTILE_FAILED':
-          return { code: err.code, message: 'భద్రతా తనిఖీ విఫలమైంది. దయచేసి మళ్లీ ప్రయత్నించండి.' };
-        case 'INVALID_OTP':
-          return { code: err.code, message: 'తప్పు OTP. WhatsApp లో వచ్చిన 6-అంకెల OTP నమోదు చేయండి.' };
-        case 'RATE_LIMITED':
-          return { code: err.code, message: 'చాలా అభ్యర్థనలు వచ్చాయి. కొద్దిసేపు ఆగి ప్రయత్నించండి.' };
-        default:
-          break;
-      }
-    }
-    return { code: err.code, message: err.message };
-  }
-  if (err instanceof Error) {
+    if (locale === 'te' && hasTelugu(err.code)) return { code: err.code, message: TE_ERROR_COPY[err.code] };
+    if (err.message) return { code: err.code, message: err.message };
+  } else if (err instanceof Error && err.message) {
     return { message: err.message };
   }
   return {

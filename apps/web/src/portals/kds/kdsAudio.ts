@@ -13,26 +13,73 @@ function getAudioContextCtor(): AudioContextCtor | null {
   return w.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
+/**
+ * RT-12 (C2:L632, UX:L174): what the Kitchen screen shows about audio.
+ * - armed: the AudioContext is running; chimes and the cancel siren play.
+ * - needs-gesture: the browser suspended audio (cold boot without autoplay, screen off, tab hidden): full-screen
+ *   TAP SCREEN TO ARM overlay.
+ * - muted: the cook turned alerts off on purpose; the banner offers to re-arm, no overlay.
+ * - unsupported: no Web Audio in this WebView.
+ */
+export type KdsAudioStatus = 'armed' | 'needs-gesture' | 'muted' | 'unsupported';
+
+/** resume() without a user gesture can stay pending forever (Chrome); never wait on it longer than this. */
+const RESUME_WAIT_MS = 400;
+
 class KdsAudioController {
   private ctx: AudioContext | null = null;
   private armed = false;
+  private mutedByUser = false;
+  private listeners = new Set<(s: KdsAudioStatus) => void>();
 
   isArmed(): boolean {
     return this.armed;
   }
 
+  getStatus(): KdsAudioStatus {
+    if (this.armed) return 'armed';
+    if (this.mutedByUser) return 'muted';
+    if (!getAudioContextCtor()) return 'unsupported';
+    return 'needs-gesture';
+  }
+
+  onStatusChange(listener: (s: KdsAudioStatus) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(): void {
+    const s = this.getStatus();
+    for (const l of this.listeners) l(s);
+  }
+
+  /** The browser changed the context's state by itself (suspend on screen-off, resume on unlock). */
+  private readonly syncFromContext = (): void => {
+    const running = this.ctx?.state === 'running';
+    const next = running && !this.mutedByUser;
+    if (next === this.armed) return;
+    this.armed = next;
+    this.notify();
+  };
+
+  /** Called on cold boot (kiosk autoplay may allow it) and on every tap of the banner or overlay. */
   async arm(): Promise<boolean> {
     const Ctor = getAudioContextCtor();
     if (!Ctor) {
       this.armed = false;
+      this.notify();
       return false;
     }
+    this.mutedByUser = false;
     try {
       if (!this.ctx || this.ctx.state === 'closed') {
         this.ctx = new Ctor();
+        this.ctx.onstatechange = this.syncFromContext;
       }
-      if (this.ctx.state === 'suspended') {
-        await this.ctx.resume();
+      if (this.ctx.state !== 'running') {
+        await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, RESUME_WAIT_MS))]);
       }
       this.armed = this.ctx.state === 'running';
       if (this.armed) {
@@ -41,15 +88,17 @@ class KdsAudioController {
           { freq: 783.99, delay: 0.12, dur: 0.14, type: 'triangle', gain: 0.2 },
         ]);
       }
-      return this.armed;
     } catch {
       this.armed = false;
-      return false;
     }
+    this.notify();
+    return this.armed;
   }
 
   disarm(): void {
+    this.mutedByUser = true;
     this.armed = false;
+    this.notify();
   }
 
   playNewOrderChime(): void {
@@ -71,6 +120,8 @@ class KdsAudioController {
 
   dispose(): void {
     this.armed = false;
+    this.listeners.clear();
+    if (this.ctx) this.ctx.onstatechange = null;
     if (this.ctx && this.ctx.state !== 'closed') {
       void this.ctx.close().catch(() => {});
     }

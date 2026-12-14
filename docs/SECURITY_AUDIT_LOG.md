@@ -644,3 +644,27 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 **Slice 2 summary.** Auth (2.3/2.3b/2.4, P1 accepted; BD-62/64/66), checkout and payments (2.6a–2.8b, P2 + BD-73), webhooks (2.7, BD-69), print WSS (2.9, P3), staff and delivery routes (2.10–2.11), SSE (2.12), WhatsApp, refunds and timers (2.13a/b), Admin routes and uploads (2.14a–c), retention and erasure (2.15), server entry and drain (2.16), exit audit and fixes (BD-88). Each has its dated entry above. The gate: `verify:slice2` ALL PASS on a dev DB rebuilt from nothing.
 
 | Open | NOTE | Carried forward: money columns still writable by `app_runtime` (N-30, needs a migration and Rule 9); the production bootstrap revokes (BD-27, Slice 4); Cloudflare rules and Caddy's trusted client IP (N-31, Slice 4); real-vendor sandbox smoke tests (Cashfree 10/5 min expiry, Meta) once credentials exist. |
+
+### 2026-12-14 — Slice 3.2–3.4 web client: checkout draft storage, cross-tab refresh, SSE resume, Kitchen audio (BD-90) — branch `claude/project-onboarding-plan-09477b`
+
+**Scope.** `apps/web` only. No API, SQL or route changes.
+- 3.2: the checkout name, phone and address moved from `localStorage` to `sessionStorage` until #6 succeeds with DPDP consent (BD-28).
+- 3.4: `refreshStaffSession` with a cross-tab Web Lock (RT-08). The SSE client gains the resume grace (RT-13a), refresh-then-reconnect after a fatal close, and a refresh due every 12 min. Kitchen audio arm/re-arm (RT-12). Telugu copy for all error codes. Dev-server `/dev-media` proxy.
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 IDOR | N/A | No route or role change. A 401 on `/kot` still goes to `/pair` (`kotRoute.test.tsx`). |
+| S2 PII | PASS | Checkout PII stays out of `localStorage` before #6 + consent: `contractAlignment.test.tsx` "BD-28", plus a mutant (draft back in localStorage) caught. The new `bvr_staff_refreshed_at` key holds only a timestamp; tokens stay in HttpOnly cookies. The Kitchen overlay renders no order data. |
+| S3 CSRF | PASS | The refresh is a same-origin `POST` with `credentials: 'include'`; the API's Origin check is unchanged. The dev proxy keeps `changeOrigin: false`, so Origin still equals `APP_ORIGIN`. `/dev-media` is a dev-server-only GET proxy, absent from the build (`check:bundle-budget` also fails on any localhost URL in built JS). |
+| S4 SQL | N/A | No SQL. |
+| S5 ESC/POS | N/A | No print path. |
+| S6 Replay / race | PASS | `realtimeHardening.test.tsx` RT-08: (1) one flight per tab under the shared lock; (2) a tab that waited skips its own rotation when another tab succeeded after it asked (mutant without the skip caught); (3) an older stamp does not count; (4) no Web Locks → in-tab single flight; (5) 401 → refresh → one retry. The server's 10 s grace and family revoke are unchanged (AT-08, `auth.pg16.test.ts`). |
+| S7 Secrets | PASS | No secrets or merchant details added; P1 placeholders kept (BD-90 e). |
+| S8 Rate limits | PASS | No refresh storm. A fatal SSE close retries with backoff 1 s → 30 s (≤ 2 refreshes/min/tab at the cap; #22 allows 30/m/IP). The routine refresh runs only when the last refresh in any tab is ≥ 12 min old, and the clock starts at connect. `close()` stops the loop (test "close() stops the reconnect loop"). |
+| S9 Supply chain | N/A | No new packages. |
+| S10 Loopback | N/A | No print agent change. |
+
+**Edge cases recorded.**
+- `AudioContext.resume()` with no user gesture can stay pending forever in Chrome, so `arm()` waits at most 400 ms (test "cold boot without autoplay").
+- A browser that suspends audio by itself is told apart from a cook muting on purpose: only the browser case gets the full-screen overlay (test "muting by choice").
+- An outage that starts while the tab is hidden is timed from the resume, so a real outage is still reported (stale at 10 s, offline at 25 s; test "a real outage after resume").
