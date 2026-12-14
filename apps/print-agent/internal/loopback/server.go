@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log/slog"
@@ -82,6 +83,19 @@ type Server struct {
 var static embed.FS
 
 const maxBody = 4 << 10
+
+// SelfCheck proves the embedded page assets are intact (the updater's --self-check, BD-95).
+func SelfCheck() error {
+	if _, err := template.ParseFS(static, "static/index.html"); err != nil {
+		return err
+	}
+	for _, f := range []string{"static/app.js", "static/app.css"} {
+		if b, err := static.ReadFile(f); err != nil || len(b) == 0 {
+			return fmt.Errorf("embedded %s missing", f)
+		}
+	}
+	return nil
+}
 
 // New makes a server for port with a fresh per-boot token.
 func New(agent Agent, port int, log *slog.Logger) (*Server, error) {

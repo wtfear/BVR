@@ -724,3 +724,15 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Input | PASS | Strict JSON, unknown keys and trailing data refused, 4 KiB cap, roles, ports and the token rule (`TestInputValidation`). |
 | S9 Supply chain | PASS | No new module (stdlib `net/http`, `html/template`, `embed`); govulncheck: "No vulnerabilities found." |
 | Mutants | PASS | 20 caught: no Host allowlist, same-site allowed, any Origin, any token, token not random, any content type, public IP 400, public IP allowed, token unchecked, extra keys, no body limit, no frame header, scan unbounded, every host counts, test print deduped, test print remembered, blob not swapped, address not applied, rotation 401 not reported, never committed. On the first run, 3 survived or hung because of weak tests (a body that also broke another rule, an unseeded ring, a receive with no timeout), and 2 did not compile; all were fixed and rerun. |
+
+### 2026-12-15 — Slice 3.7e print agent: signed updater (RT-06, RT-10, BD-95) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Signature | PASS | Ed25519 over version, URL and SHA-256 with a domain tag; another key, an edited version or URL, and a garbage signature are refused (`TestTamperedReleasesAreRefused`). No key means no install (`TestNoKeyMeansNoUpdates`); two different keys switch updates off (`TestReleaseKey`). |
+| Downgrade (AT-05) | PASS | Validly signed older versions are refused with `errDowngradeBlocked`; equal is a no-op; nothing is downloaded (`TestDowngradeAndEqualVersionsAreRefused`). Pre-release and `v`-prefixed versions are refused. |
+| Integrity | PASS | Swapped bytes fail the signed SHA-256; a failed self-check or one reporting another version leaves the old binary, and no `agent.new.exe` remains. A real built binary passes `--self-check` (`TestBuiltBinarySelfCheck`). |
+| Transport | PASS | https only, no userinfo, https-only redirects, 64 KiB manifest and 64 MiB binary caps, strict manifest JSON (`TestManifestShapeAndLimits`). |
+| Crash safety | PASS | A failed second rename rolls back, so `agent.exe` always exists (`TestSwapRollsBack`); `agent.old.exe` is removed only after the link has stayed up for 15 s. |
+| S9 Supply chain | PASS | `golang.org/x/mod` v0.44.0 (owner-approved for 3.7) is now a direct dependency; govulncheck: "No vulnerabilities found." |
+| Mutants | PASS | 17 caught, including 1 pair: signature not verified, version/URL unsigned, downgrade allowed, equal reinstalled, lax version, hash not checked, self-check version ignored, no rollback, http allowed, credentials allowed, extra manifest keys, same-minute rerun, no key accepted, key mismatch trusted, no wait for parent, plus the size-limit pair (limit and cap removed together). Each half of that pair alone is masked by the other or by the hash check. The first run exposed 2 weak tests (the self-check masked the hash and size checks) and a duplicate https check (removed); 6 mutants needed rewriting to compile. |

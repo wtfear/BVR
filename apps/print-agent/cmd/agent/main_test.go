@@ -3,13 +3,20 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wtfear/BVR/apps/print-agent/internal/updater"
 )
 
 func TestVersionAndCheckConfig(t *testing.T) {
@@ -83,5 +90,76 @@ func TestRunStopsCleanlyOnCancel(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runCtx(ctx, []string{"--config", cfg}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+// BD-95: the updater runs "agent.new.exe --self-check" and installs only if it prints the manifest version.
+func TestSelfCheckPrintsTheVersion(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--self-check"}, &out, &errOut); code != 0 || strings.TrimSpace(out.String()) != Version {
+		t.Fatalf("exit %d out %q err %q", code, out.String(), errOut.String())
+	}
+}
+
+// C2:L667: the new binary waits for the old one to exit (it holds :9191) before starting.
+func TestWaitParentPID(t *testing.T) {
+	child := exec.Command("ping", "-n", "2", "127.0.0.1") // about 1 s
+	if err := child.Start(); err != nil {
+		t.Skip("ping not available:", err)
+	}
+	go child.Wait()
+	cfg := writeConfig(t, "ws://127.0.0.1:3000/api/wss/print-agent", "dev_token_value_here_32_chars_min", "")
+	start := time.Now()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--wait-parent-pid", strconv.Itoa(child.Process.Pid), "--config", cfg, "--check-config"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if el := time.Since(start); el < 500*time.Millisecond {
+		t.Fatalf("did not wait for the parent: %s", el)
+	}
+	start = time.Now()
+	run([]string{"--wait-parent-pid", "999999", "--config", cfg, "--check-config"}, &out, &errOut)
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("a pid that does not exist must not delay the start")
+	}
+}
+
+func TestReleaseKey(t *testing.T) {
+	a, _, _ := ed25519.GenerateKey(rand.Reader)
+	b, _, _ := ed25519.GenerateKey(rand.Reader)
+	stamped := base64.StdEncoding.EncodeToString(a)
+	if k, err := releaseKey(stamped, nil); err != nil || !bytes.Equal(k, a) {
+		t.Fatal("stamped key")
+	}
+	if k, err := releaseKey("", b); err != nil || !bytes.Equal(k, b) {
+		t.Fatal("config key in a dev build")
+	}
+	if k, err := releaseKey(stamped, a); err != nil || !bytes.Equal(k, a) {
+		t.Fatal("same key twice")
+	}
+	if _, err := releaseKey(stamped, b); err == nil {
+		t.Fatal("two different keys must switch updates off")
+	}
+	if _, err := releaseKey("bm90IGEga2V5", nil); err == nil {
+		t.Fatal("malformed stamped key")
+	}
+	if k, err := releaseKey("", nil); err != nil || k != nil {
+		t.Fatal("no key: updates off without an error")
+	}
+}
+
+// BD-95: the real self-check path: a built binary stamped 2.1.1 reports 2.1.1 to the updater.
+func TestBuiltBinarySelfCheck(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the agent")
+	}
+	exe := filepath.Join(t.TempDir(), "agent.new.exe")
+	build := exec.Command("go", "build", "-o", exe, "-ldflags", "-X main.Version=2.1.1", ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	got, err := updater.ExecSelfCheck(context.Background(), exe)
+	if err != nil || strings.TrimSpace(got) != "2.1.1" {
+		t.Fatalf("self-check %q %v", got, err)
 	}
 }
