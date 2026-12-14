@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
-import type { KitchenMode, OverrideMode, PrintSlipConfig } from '../../api/types';
+import type {
+  DateOverridesResponse,
+  KitchenMode,
+  ManualOverrideResponse,
+  OverrideMode,
+  PrintSlipConfig,
+  StoreSchedules,
+  StoreShift,
+} from '../../api/types';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { useAdmin } from './AdminContext';
 import { AdminSectionCard, PendingEndpointNotice } from './AdminUi';
@@ -14,13 +22,13 @@ import {
   validatePrintSlipConfig,
 } from './adminUtils';
 
-interface StoreShiftRow {
-  day_of_week: number;
-  shift_number: 1 | 2;
-  open_time_ist: string;
-  close_time_ist: string;
-  crosses_midnight: boolean;
-  cutoff_minutes: number;
+/** A shift whose close is at or before its open runs into the next morning (adminStore.ts:L17). */
+const crossesMidnight = (s: StoreShift) => s.close_time_ist <= s.open_time_ist;
+
+/** Week order (Monday first), then by opening time, so shifts read Lunch then Dinner. */
+function sortShifts(list: StoreShift[]): StoreShift[] {
+  const rank = (d: number) => DAY_ORDER.indexOf(d);
+  return [...list].sort((a, b) => rank(a.day_of_week) - rank(b.day_of_week) || a.open_time_ist.localeCompare(b.open_time_ist));
 }
 
 interface ActiveOverrideRecord {
@@ -30,12 +38,9 @@ interface ActiveOverrideRecord {
   expires_at: string;
 }
 
-interface DateOverrideRow {
-  date_ist: string;
-  is_closed: boolean;
-  reason: string;
+type DateOverrideRow = Pick<DateOverridesResponse['overrides'][number], 'date_ist' | 'is_closed' | 'reason'> & {
   custom_shifts_json?: unknown;
-}
+};
 
 const DAY_NAMES: Record<number, string> = {
   1: 'Monday',
@@ -49,24 +54,11 @@ const DAY_NAMES: Record<number, string> = {
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-function buildDefaultShifts(): StoreShiftRow[] {
+/** Starting template shown only when the API has no shifts yet; nothing is saved until the Admin presses Save. */
+function buildDefaultShifts(): StoreShift[] {
   return DAY_ORDER.flatMap((day) => [
-    {
-      day_of_week: day,
-      shift_number: 1 as const,
-      open_time_ist: '11:30',
-      close_time_ist: '15:30',
-      crosses_midnight: false,
-      cutoff_minutes: 15,
-    },
-    {
-      day_of_week: day,
-      shift_number: 2 as const,
-      open_time_ist: '18:30',
-      close_time_ist: '00:30',
-      crosses_midnight: true,
-      cutoff_minutes: 15,
-    },
+    { day_of_week: day, open_time_ist: '11:30', close_time_ist: '15:30', last_order_cutoff_min: 15, is_active: true },
+    { day_of_week: day, open_time_ist: '18:30', close_time_ist: '00:30', last_order_cutoff_min: 15, is_active: true },
   ]);
 }
 
@@ -117,7 +109,7 @@ export function AdminDashboardPage() {
   const [overrideHours, setOverrideHours] = useState(1);
 
   // Weekly shifts (A-1 / #50)
-  const [shifts, setShifts] = useState<StoreShiftRow[]>(buildDefaultShifts);
+  const [shifts, setShifts] = useState<StoreShift[]>(buildDefaultShifts);
 
   // Date overrides (A-2 / #51)
   const [dateOverrides, setDateOverrides] = useState<DateOverrideRow[]>([]);
@@ -147,18 +139,9 @@ export function AdminDashboardPage() {
     const nextPending: Record<string, boolean> = {};
 
     const results = await Promise.allSettled([
-      apiClient.get<{ overrides?: ActiveOverrideRecord[] } | ActiveOverrideRecord[]>(
-        '/admin/store/overrides',
-        { staffAuth: true },
-      ),
-      apiClient.get<{ shifts?: StoreShiftRow[] } | StoreShiftRow[]>(
-        '/admin/store/schedules',
-        { staffAuth: true },
-      ),
-      apiClient.get<{ overrides?: DateOverrideRow[]; date_overrides?: DateOverrideRow[] } | DateOverrideRow[]>(
-        '/admin/store/date-overrides',
-        { staffAuth: true },
-      ),
+      apiClient.get<ManualOverrideResponse>('/admin/store/overrides', { staffAuth: true }),
+      apiClient.get<StoreSchedules>('/admin/store/schedules', { staffAuth: true }),
+      apiClient.get<DateOverridesResponse>('/admin/store/date-overrides', { staffAuth: true }),
       apiClient.get<{ settings?: Record<string, unknown> } & Record<string, unknown>>(
         '/admin/settings',
         { staffAuth: true },
@@ -168,8 +151,8 @@ export function AdminDashboardPage() {
     // A-3 overrides
     const rOver = results[0];
     if (rOver.status === 'fulfilled') {
-      const list = Array.isArray(rOver.value) ? rOver.value : rOver.value.overrides ?? [];
-      setActiveOverrides(list);
+      // A-3 returns the one override in force, or null (BD-08.11).
+      setActiveOverrides(rOver.value.override ? [rOver.value.override] : []);
     } else if (isPendingEndpointError(rOver.reason)) {
       nextPending['A-3'] = true;
     }
@@ -177,21 +160,7 @@ export function AdminDashboardPage() {
     // A-1 schedules
     const rSched = results[1];
     if (rSched.status === 'fulfilled') {
-      const incoming = Array.isArray(rSched.value)
-        ? rSched.value
-        : rSched.value.shifts ?? [];
-      if (incoming.length > 0) {
-        setShifts(
-          incoming.map((s) => ({
-            day_of_week: Number(s.day_of_week),
-            shift_number: s.shift_number === 2 ? 2 : 1,
-            open_time_ist: s.open_time_ist,
-            close_time_ist: s.close_time_ist,
-            crosses_midnight: Boolean(s.crosses_midnight),
-            cutoff_minutes: Number(s.cutoff_minutes ?? 15),
-          })),
-        );
-      }
+      if (rSched.value.shifts.length > 0) setShifts(sortShifts(rSched.value.shifts));
     } else if (isPendingEndpointError(rSched.reason)) {
       nextPending['A-1'] = true;
     }
@@ -199,10 +168,7 @@ export function AdminDashboardPage() {
     // A-2 date overrides
     const rDate = results[2];
     if (rDate.status === 'fulfilled') {
-      const list = Array.isArray(rDate.value)
-        ? rDate.value
-        : rDate.value.overrides ?? rDate.value.date_overrides ?? [];
-      setDateOverrides(list);
+      setDateOverrides(rDate.value.overrides);
     } else if (isPendingEndpointError(rDate.reason)) {
       nextPending['A-2'] = true;
     }
@@ -766,19 +732,23 @@ export function AdminDashboardPage() {
                   <th className="p-2.5">Close (IST)</th>
                   <th className="p-2.5">Cutoff (min)</th>
                   <th className="p-2.5">Crosses Midnight</th>
+                  <th className="p-2.5">Active</th>
                 </tr>
               </thead>
               <tbody>
-                {shifts.map((s, idx) => (
+                {shifts.map((s, idx) => {
+                  const shiftNo = shifts.slice(0, idx).filter((x) => x.day_of_week === s.day_of_week).length + 1;
+                  return (
                   <tr
-                    key={`${s.day_of_week}-${s.shift_number}`}
+                    key={`${s.day_of_week}-${shiftNo}`}
                     className="border-b border-antique-gold/20"
                   >
                     <td className="p-2 font-bold text-dark-espresso">
                       {DAY_NAMES[s.day_of_week] ?? `Day ${s.day_of_week}`}
                     </td>
                     <td className="p-2 tabular-nums">
-                      Shift {s.shift_number} ({s.shift_number === 1 ? 'Lunch' : 'Dinner'})
+                      Shift {shiftNo}
+                      {shiftNo <= 2 ? ` (${shiftNo === 1 ? 'Lunch' : 'Dinner'})` : ''}
                     </td>
                     <td className="p-2">
                       <input
@@ -815,37 +785,40 @@ export function AdminDashboardPage() {
                         type="number"
                         min={0}
                         max={120}
-                        value={s.cutoff_minutes}
+                        value={s.last_order_cutoff_min}
                         onChange={(e) => {
-                          const v = Number(e.target.value) || 0;
+                          const v = Math.trunc(Number(e.target.value)) || 0;
                           setShifts((prev) =>
                             prev.map((row, rIdx) =>
-                              rIdx === idx ? { ...row, cutoff_minutes: v } : row,
+                              rIdx === idx ? { ...row, last_order_cutoff_min: v } : row,
                             ),
                           );
                         }}
                         className="w-20 rounded border border-antique-gold/40 px-2 py-1 tabular-nums"
                       />
                     </td>
+                    <td className="p-2 font-semibold">
+                      {/* Derived, not stored: a close at or before the open runs past 00:00 (adminStore.ts:L17). */}
+                      {crossesMidnight(s) ? 'Yes (past 00:00)' : 'No'}
+                    </td>
                     <td className="p-2">
                       <label className="inline-flex items-center gap-1.5 font-semibold">
                         <input
                           type="checkbox"
-                          checked={s.crosses_midnight}
+                          checked={s.is_active}
                           onChange={(e) => {
                             const v = e.target.checked;
                             setShifts((prev) =>
-                              prev.map((row, rIdx) =>
-                                rIdx === idx ? { ...row, crosses_midnight: v } : row,
-                              ),
+                              prev.map((row, rIdx) => (rIdx === idx ? { ...row, is_active: v } : row)),
                             );
                           }}
                         />
-                        <span>Crosses 00:00</span>
+                        <span>Open</span>
                       </label>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

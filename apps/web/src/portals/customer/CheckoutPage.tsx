@@ -30,6 +30,7 @@ import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { CUSTOMER_COPY } from './copy';
 import {
   clearCheckoutDraft,
+  commitCheckoutDraft,
   EMPTY_CHECKOUT_DRAFT,
   readCheckoutDraft,
   readStoredSessionId,
@@ -536,6 +537,8 @@ export function CheckoutPage() {
           .catch(() => {});
       }
 
+      // BD-28: #6 accepted the details with DPDP consent, so only now remember them on this device.
+      commitCheckoutDraft(draft);
       setDetailsResult(res);
       setCodFirstOrderBlocked(false);
       setCodOtpPending(false);

@@ -1,3 +1,8 @@
+// BD-90 (Slice 3.2): request and response types are inferred from the @bvr/contracts schemas, so a server
+// change is a compile error here. Type-only imports are erased at build time: no zod in the bundle (BD-33).
+import type * as C from '@bvr/contracts';
+import type { Infer, InferIn } from '@bvr/contracts';
+
 // Pure TypeScript contract definitions mirroring docs/backend-ref/contracts/*.ts (ZERO runtime zod).
 
 // ============================================================================
@@ -270,383 +275,120 @@ export interface PaginatedResponse<T> {
 // 3. Shared Customer & Pricing DTOs (contracts/dto.ts, contracts/checkout.ts)
 // ============================================================================
 
-export interface PricingBreakdown {
-  subtotal_paise: number;
-  packaging_fee_paise: number;
-  delivery_fee_paise: number;
-  taxable_value_paise: number;
-  cgst_paise: number;
-  sgst_paise: number;
-  round_off_paise: number;
-  total_paise: number;
-  gst_mode: GstMode;
-}
+export type PricingBreakdown = Infer<typeof C.PricingBreakdownSchema>;
 
 export type AddressLabel = 'Home' | 'Work' | 'Other';
 
-export interface AddressInput {
-  label: AddressLabel;
-  house_no: string;
-  colony_or_street: string;
-  landmark: string;
-  area_tag: string;
-  lat?: number;
-  lng?: number;
-}
+export type AddressInput = InferIn<typeof C.AddressInputSchema>;
 
-export interface AddressRecord extends AddressInput {
-  id: string;
-  zone_id: string;
-}
+export type AddressRecord = Infer<typeof C.AddressRecordSchema>;
 
-export interface StoreAvailabilityResponse {
-  state: StoreAvailabilityState;
-  checkout_allowed: boolean;
-  next_open_ist?: string;
-  active_override?: {
-    mode: OverrideMode;
-    expires_at: string;
-  };
-}
+export type StoreAvailabilityResponse = Infer<typeof C.StoreAvailabilityResponseSchema>;
 
-export interface MenuVariant {
-  id: string;
-  label: string;
-  label_te: string | null;
-  price_paise: number;
-  is_default: boolean;
-}
+export type MenuVariant = Infer<typeof C.MenuVariantSchema>;
 
-export interface MenuItem {
-  id: string;
-  name: string;
-  name_te: string | null;
-  description: string | null;
-  description_te: string | null;
-  diet_type: DietType;
-  image_url: string | null;
-  prep_time_min: number;
-  packaging_fee_paise: number;
-  variants: MenuVariant[];
-}
+export type MenuItem = Infer<typeof C.MenuItemSchema>;
 
-export interface MenuCategory {
-  id: string;
-  name: string;
-  name_te: string | null;
-  items: MenuItem[];
-}
+export type MenuCategory = Infer<typeof C.MenuCategorySchema>;
 
-export interface MenuResponse {
-  menu_version: number;
-  eta_base_min: number;
-  categories: MenuCategory[];
-}
+export type MenuResponse = Infer<typeof C.MenuResponseSchema>;
 
-export interface PublicZone {
-  id: string;
-  name: string;
-  zone_type: ZoneType | string;
-  delivery_fee_paise: number;
-  min_order_value_paise: number;
-  free_delivery_above_paise: number | null;
-  est_delivery_min: number;
-}
+export type PublicZone = Infer<typeof C.PublicZoneSchema>;
 
-export interface ZonesResponse {
-  zones: PublicZone[];
-}
+export type ZonesResponse = Infer<typeof C.ZonesResponseSchema>;
 
-export interface CreateSessionResponse {
-  session_id: string;
-  status: 'MENU';
-  menu_version: number;
-  expires_at: string;
-}
+export type CreateSessionResponse = Infer<typeof C.CreateSessionResponseSchema>;
 
-export interface CartBody {
-  items: Array<{ variant_id: string; qty: number }>;
-  special_instructions?: string;
-}
+export type CartBody = InferIn<typeof C.CartBodySchema>;
 
-export interface CartLine {
-  item_id: string;
-  variant_id: string;
-  name: string;
-  name_te: string | null;
-  variant_label: string;
-  variant_label_te: string | null;
-  diet_type: DietType;
-  qty: number;
-  unit_price_paise: number;
-  line_total_paise: number;
-}
+export type CartLine = Infer<typeof C.CartLineSchema>;
 
-export interface CheckoutSummary {
-  session_id: string;
-  status: CheckoutSessionStatus | string;
-  menu_version: number;
-  lines: CartLine[];
-  special_instructions: string | null;
-  zone_id: string | null;
-  pricing: PricingBreakdown;
-  eta_min: number;
-  eta_label: string;
-  expires_at: string;
-}
+export type CheckoutSummary = Infer<typeof C.CheckoutSummarySchema>;
 
-export interface DetailsBody {
-  customer_name: string;
-  phone: string;
-  address: AddressInput;
-  dpdp_consent: boolean;
-  dpdp_consent_version: string;
-}
+export type DetailsBody = InferIn<typeof C.DetailsBodySchema>;
 
-export interface DetailsResponse {
-  status: 'PAYMENT_METHOD';
-  zone_id: string;
-  area_tag: string;
-  pricing: PricingBreakdown;
-  cod_unlocked_via_cookie: boolean;
-}
+export type DetailsResponse = Infer<typeof C.DetailsResponseSchema>;
 
-export interface MenuVersionBody {
-  menu_version: number;
-}
+export type MenuVersionBody = InferIn<typeof C.MenuVersionBodySchema>;
 
-export interface CodBody {
-  menu_version: number;
-  turnstile_token?: string;
-}
+export type CodBody = InferIn<typeof C.CodBodySchema>;
 
-export interface CodOtpBody {
-  otp: string;
-}
+export type CodOtpBody = InferIn<typeof C.CodOtpBodySchema>;
 
-export interface PrepaidResponse {
-  attempt_id: string;
-  gateway_order_id: string;
-  payment_session_id: string;
-  amount_paise: number;
-}
+export type PrepaidResponse = Infer<typeof C.PrepaidResponseSchema>;
 
-export interface PrepaidRetryResponse {
-  attempt_id: string;
-  gateway_order_id: string;
-  payment_session_id: string;
-  attempt_no: number;
-}
+export type PrepaidRetryResponse = Infer<typeof C.PrepaidRetryResponseSchema>;
 
-export interface OrderPlacedResponse {
-  order_id: string;
-  display_code: string;
-  status_token: string;
-}
+export type OrderPlacedResponse = Infer<typeof C.OrderPlacedResponseSchema>;
 
 export type CodInitResponse =
   | OrderPlacedResponse
   | { status: 'COD_OTP_PENDING' }
   | { status: 'UPI_REQUIRED_FIRST_ORDER' };
 
-export interface PollCashfreeResponse {
-  attempt_status: PaymentAttemptStatus | string;
-  order_id?: string;
-  status_token?: string;
-}
+export type PollCashfreeResponse = Infer<typeof C.PollResponseSchema>;
 
 // ============================================================================
 // 4. Customer Account, Tracking, Receipt & Rating (contracts/dto.ts, tracking.ts)
 // ============================================================================
 
-export interface PublicStatusResponse {
-  display_code: string;
-  status: PublicStage;
-  public_stage: PublicStage;
-  kitchen_mode_snapshot: KitchenMode;
-  payment_mode: PaymentMode;
-  estimated_delivery_min: number | null;
-  items_count: number;
-  total_paise: number;
-  rider_first_name?: string;
-  can_rate: boolean;
-  rated_score?: number;
-  refund_status?: RefundStatus | string;
-}
+export type PublicStatusResponse = Infer<typeof C.PublicStatusResponseSchema>;
 
-export interface PinResponse {
-  delivery_pin: string;
-  expires_at: string;
-}
+export type PinResponse = Infer<typeof C.PinResponseSchema>;
 
-export interface ReceiptLine {
-  name: string;
-  variant_label: string;
-  qty: number;
-  unit_price_paise: number;
-  line_total_paise: number;
-}
+export type ReceiptLine = Infer<typeof C.ReceiptLineSchema>;
 
-export interface Receipt {
-  invoice_type: InvoiceType;
-  merchant: {
-    legal_name: string;
-    trade_name: string;
-    address_line: string;
-    gstin?: string;
-    fssai_number: string;
-    sac_code: string;
-    support_phone_e164: string;
-  };
-  display_code: string;
-  ordered_at: string;
-  items: ReceiptLine[];
-  subtotal_paise: number;
-  packaging_fee_paise: number;
-  delivery_fee_paise: number;
-  taxable_value_paise: number;
-  cgst_paise: number;
-  sgst_paise: number;
-  round_off_paise: number;
-  total_paise: number;
-  gst_mode: GstMode;
-  payment_mode: PaymentMode;
-  utr?: string;
-  customer?: {
-    name: string;
-    phone_e164: string;
-    address: Record<string, unknown>;
-  };
-}
+export type Receipt = Infer<typeof C.ReceiptSchema>;
 
-export interface RatingBody {
-  rating_score: number;
-  rating_tags?: RatingTag[];
-  rating_note?: string;
-}
+export type RatingBody = InferIn<typeof C.RatingBodySchema>;
 
-export interface RatingResponse {
-  id: string;
-  rating_score: number;
-  rated_at: string;
-}
+export type RatingResponse = Infer<typeof C.RatingResponseSchema>;
 
-export interface ReauthWaBody {
-  phone: string;
-  turnstile_token: string;
-  otp?: string;
-}
+export type ReauthWaBody = InferIn<typeof C.ReauthWaBodySchema>;
 
 export type ReauthWaResponse = { status: 'OTP_SENT' } | { verified: true };
 
-export interface AddressesResponse {
-  addresses: AddressRecord[];
-}
+export type AddressesResponse = Infer<typeof C.AddressesResponseSchema>;
 
-export interface CustomerMeResponse {
-  customer_id: string;
-  name: string | null;
-  phone_masked: string;
-  saved_addresses: AddressRecord[];
-  cod_eligible: boolean;
-}
+export type CustomerMeResponse = Infer<typeof C.CustomerMeResponseSchema>;
 
-export interface CustomerOrderSummary {
-  order_id: string;
-  display_code: string;
-  created_at: string;
-  public_stage: PublicStage;
-  total_paise: number;
-  payment_mode: PaymentMode;
-}
+export type CustomerOrderSummary = Infer<typeof C.CustomerOrderSummarySchema>;
 
-export interface CustomerOrdersResponse {
-  items: CustomerOrderSummary[];
-  next_cursor: string | null;
-}
+export type CustomerOrdersResponse = Infer<typeof C.CustomerOrdersResponseSchema>;
 
 // ============================================================================
 // 5. Staff Auth, 2FA & Device Pairing (contracts/auth.ts)
 // ============================================================================
 
-export interface StaffMe {
-  id: string;
-  name: string;
-  role: StaffRole;
-  is_on_duty: boolean;
-  phone_e164: string;
-}
+export type StaffMe = Infer<typeof C.StaffMeSchema>;
 
-export interface StaffProfile extends StaffMe {
-  pin_change_required: boolean;
-}
+export type StaffProfile = Infer<typeof C.StaffProfileSchema>;
 
-export interface StaffLoginBody {
-  phone: string;
-  pin: string;
-  device_label?: string;
-}
+export type StaffLoginBody = InferIn<typeof C.StaffLoginBodySchema>;
 
-export interface StaffLoginChallenge {
-  next: 'OTP';
-  challenge_id: string;
-}
+export type StaffLoginChallenge = Infer<typeof C.StaffLoginChallengeSchema>;
 
 export type StaffLoginResponse = { user: StaffProfile } | StaffLoginChallenge;
 
-export interface ChangePinBody {
-  current_pin: string;
-  new_pin: string;
-}
+export type ChangePinBody = InferIn<typeof C.ChangePinBodySchema>;
 
-export interface LoginVerifyBody {
-  challenge_id: string;
-  otp?: string;
-  recovery_code?: string;
-}
+export type LoginVerifyBody = InferIn<typeof C.LoginVerifyBodySchema>;
 
-export interface ChallengeRefBody {
-  challenge_id: string;
-}
+export type ChallengeRefBody = InferIn<typeof C.ChallengeRefBodySchema>;
 
-export interface DevicePairBody {
-  code: string;
-  device_label?: string;
-}
+export type DevicePairBody = InferIn<typeof C.DevicePairBodySchema>;
 
-export interface AdminDevice {
-  id: string;
-  name: string;
-  role: DeviceRole;
-  is_active: boolean;
-  paired: boolean;
-  last_seen_at: string | null;
-  pairing_code_expires_at: string | null;
-  created_at: string;
-}
+export type AdminDevice = Infer<typeof C.AdminDeviceSchema>;
 
-export interface AdminDeviceCreateBody {
-  name: string;
-  role: DeviceRole;
-}
+export type AdminDeviceCreateBody = InferIn<typeof C.AdminDeviceCreateBodySchema>;
 
-export interface AdminDevicePatchBody {
-  name: string;
-}
+export type AdminDevicePatchBody = InferIn<typeof C.AdminDevicePatchBodySchema>;
 
-export interface PairingCode {
-  code: string;
-  expires_at: string;
-}
+export type PairingCode = Infer<typeof C.PairingCodeSchema>;
 
-export interface RecoveryConfirmBody {
-  challenge_id: string;
-  otp: string;
-}
+export type RecoveryConfirmBody = InferIn<typeof C.RecoveryConfirmBodySchema>;
 
-export interface RecoveryCodes {
-  codes: string[];
-}
+export type RecoveryCodes = Infer<typeof C.RecoveryCodesSchema>;
 
 // ============================================================================
 // 6. Counter, KDS, Rider Dispatch, Refunds & Settlements (contracts/staff.ts)
@@ -681,65 +423,9 @@ export interface OrderCommonFields {
   special_instructions: string | null;
 }
 
-export interface KitchenOrder extends OrderCommonFields {
-  note_withheld: boolean;
-  items: OrderLineItem[];
-}
+export type KitchenOrder = Infer<typeof C.KitchenOrderSchema>;
 
-export interface OrderDetail extends OrderCommonFields {
-  items: OrderDetailLineItem[];
-  exception_reasons: string[];
-  payment_mode: string;
-  delivered_at: string | null;
-  failure_fault_class: string | null;
-  refund_eligibility: string | null;
-  customer: {
-    name: string;
-    phone_e164: string;
-    address: Record<string, unknown>;
-  };
-  pricing: {
-    subtotal_paise: number;
-    packaging_fee_paise: number;
-    delivery_fee_paise: number;
-    taxable_value_paise: number;
-    cgst_paise: number;
-    sgst_paise: number;
-    round_off_paise: number;
-    total_paise: number;
-    gst_mode: string;
-  };
-  assignment: {
-    id: string;
-    status: string;
-    version: number;
-    rider_id: string;
-    rider_name: string;
-    rider_phone_e164: string;
-    otp_attempts: number;
-    otp_resend_count: number;
-  } | null;
-  cod: {
-    status: string;
-    expected_paise: number;
-  } | null;
-  refund: {
-    id: string;
-    refund_id: string;
-    status: string;
-    amount_paise: number;
-    refund_speed: string;
-    reason: string;
-    failure_reason: string | null;
-  } | null;
-  print_jobs: Array<{
-    id: string;
-    job_type: PrintJobType;
-    printer_role: PrinterRole;
-    status: string;
-    created_at: string;
-  }>;
-}
+export type OrderDetail = Infer<typeof C.OrderDetailSchema>;
 
 export const STAFF_ORDER_EVENTS = [
   'COUNTER_ACCEPT',
@@ -775,26 +461,9 @@ export type StaffTransitionEvent =
   | StaffAssignmentEvent
   | 'ADMIN_DISCRETIONARY_REFUND';
 
-export interface TransitionBody {
-  event: StaffTransitionEvent;
-  expected_version: number;
-  reason?: string;
-  verbal_kitchen_stop_confirmed?: boolean;
-  note?: string;
-  rider_id?: string;
-  force_mark_on_duty?: boolean;
-  custody_confirmed?: boolean;
-  failure_fault_class?: FailureFaultClass;
-  override_reason?: string;
-  voice_verified?: boolean;
-  dispute_note?: string;
-  cash_returned?: boolean;
-}
+export type TransitionBody = InferIn<typeof C.TransitionBodySchema>;
 
-export interface ReprintBody {
-  job_type: 'REPRINT' | 'KOT_REPRINT' | 'KOT_CANCEL_SLIP';
-  target_printer_role?: PrinterRole | string;
-}
+export type ReprintBody = InferIn<typeof C.ReprintBodySchema>;
 
 export interface ReprintResponse {
   print_job_id: string;
@@ -803,20 +472,11 @@ export interface ReprintResponse {
   status: PrintJobStatus | string;
 }
 
-export interface RiderChip {
-  rider_id: string;
-  name: string;
-  active_bags: number;
-}
+export type RiderChip = Infer<typeof C.RiderChipSchema>;
 
-export interface DispatchableResponse {
-  on_duty: RiderChip[];
-  off_duty: RiderChip[];
-}
+export type DispatchableResponse = Infer<typeof C.DispatchableResponseSchema>;
 
-export interface DutyBody {
-  is_on_duty: boolean;
-}
+export type DutyBody = InferIn<typeof C.DutyBodySchema>;
 
 export interface DutyResponse {
   rider_id: string;
@@ -825,9 +485,7 @@ export interface DutyResponse {
   duty_updated_at: string;
 }
 
-export interface RefundExecuteBody {
-  refund_speed: RefundSpeed;
-}
+export type RefundExecuteBody = InferIn<typeof C.RefundExecuteBodySchema>;
 
 export interface RefundExecuteResponse {
   refund_id: string;
@@ -835,11 +493,7 @@ export interface RefundExecuteResponse {
   status: RefundStatus | string;
 }
 
-export interface RefundManualBody {
-  cf_refund_id?: string;
-  refund_arn: string;
-  reason: string;
-}
+export type RefundManualBody = InferIn<typeof C.RefundManualBodySchema>;
 
 export interface SettlementPendingOrder {
   order_id: string;
@@ -856,16 +510,9 @@ export interface RiderSettlementSummary {
   pg_upi_settled_paise: number;
 }
 
-export interface SettlementsResponse {
-  riders: RiderSettlementSummary[];
-}
+export type SettlementsResponse = Infer<typeof C.SettlementsResponseSchema>;
 
-export interface ShiftSettlementInput {
-  rider_id: string;
-  expected_paise: number;
-  actual_collected_paise: number;
-  discrepancy_note?: string;
-}
+export type ShiftSettlementInput = InferIn<typeof C.ShiftSettlementInputSchema>;
 
 export interface ShiftSettlementAckResponse {
   settlement_id: string;
@@ -885,228 +532,63 @@ export interface MenuAvailabilityResponse {
 // 7. Delivery Boy & Doorstep Pay DTOs (contracts/delivery.ts, contracts/dto.ts)
 // ============================================================================
 
-export interface RiderBag {
-  assignment_id: string;
-  order_id: string;
-  display_code: string;
-  area_tag: string;
-  status: AssignmentStatus;
-  version: number;
-  assigned_at: string;
-  payment_mode: PaymentMode;
-  collect_paise: number;
-  cod_status: CodSettlementStatus | null;
-  doorstep_attempt_id: string | null;
-  otp_attempts_left: number;
-  customer: {
-    name: string;
-    phone_e164: string;
-    address: Record<string, unknown>;
-  };
-}
+export type RiderBag = Infer<typeof C.RiderBagSchema>;
 
-export interface RiderBagsResponse {
-  assignments: RiderBag[];
-  cash_in_hand_paise: number;
-}
+export type RiderBagsResponse = Infer<typeof C.RiderBagsResponseSchema>;
 
-export interface RiderHistoryItem {
-  assignment_id: string;
-  display_code: string;
-  area_tag: string;
-  status: AssignmentStatus;
-  payment_mode: PaymentMode;
-  cash_collected_paise: number;
-  assigned_at: string;
-  finished_at: string;
-}
+export type RiderHistoryItem = Infer<typeof C.RiderHistoryItemSchema>;
 
-export interface RiderHistoryResponse {
-  data: RiderHistoryItem[];
-  pagination: PaginationMeta;
-}
+export type RiderHistoryResponse = Infer<typeof C.RiderHistoryResponseSchema>;
 
-export interface HandoverStepBody {
-  expected_version: number;
-}
+export type HandoverStepBody = InferIn<typeof C.HandoverStepBodySchema>;
 
-export interface SubmitOtpBody {
-  expected_version: number;
-  otp: string;
-}
+export type SubmitOtpBody = InferIn<typeof C.SubmitOtpBodySchema>;
 
-export interface CompleteOfflineHandoverInput {
-  expected_assignment_version: number;
-  cash_collected: boolean;
-  otp: string;
-  offline_recorded_at: string;
-}
+export type CompleteOfflineHandoverInput = InferIn<typeof C.CompleteOfflineHandoverInputSchema>;
 
-export interface RequestFailureBody {
-  expected_version: number;
-  reason: string;
-}
+export type RequestFailureBody = InferIn<typeof C.RequestFailureBodySchema>;
 
-export interface ReportRevokedCashBody {
-  note?: string;
-}
+export type ReportRevokedCashBody = InferIn<typeof C.ReportRevokedCashBodySchema>;
 
-export interface DoorstepQrResponse {
-  attempt_id: string;
-  gateway_order_id: string;
-  qr_mode: DoorstepQrMode;
-  payment_link_url: string | null;
-  qr_payload: string;
-  expires_at: string;
-}
+export type DoorstepQrResponse = Infer<typeof C.DoorstepQrResponseSchema>;
 
-export type DoorstepCheckout =
-  | {
-      status: 'OPEN';
-      payment_session_id: string;
-      amount_paise: number;
-      expires_at: string;
-    }
-  | { status: 'PAID' }
-  | { status: 'CLOSED' };
+export type DoorstepCheckout = Infer<typeof C.DoorstepCheckoutResponseSchema>;
 
 // ============================================================================
 // 8. Admin DTOs (contracts/admin.ts, menu.ts, zone.ts, settings.ts, API §4.6)
 // ============================================================================
 
-export interface RadiusZoneGeojson {
-  type: 'Feature';
-  geometry: {
-    type: 'Point';
-    coordinates: [number, number]; // [lng, lat]
-  };
-  properties: {
-    radius_m: number;
-  };
-}
+export type RadiusZoneGeojson = Infer<typeof C.RadiusZoneGeojsonSchema>;
 
-export interface AdminZone {
-  id: string;
-  name: string;
-  zone_type: string;
-  geojson: RadiusZoneGeojson | unknown;
-  delivery_fee_paise: number;
-  min_order_value_paise: number;
-  free_delivery_above_paise: number | null;
-  est_delivery_min: number;
-  allow_manual_verify: boolean;
-  is_active: boolean;
-  updated_at: string;
-}
+export type AdminZone = Infer<typeof C.AdminZoneSchema>;
 
-export interface AdminZonesResponse {
-  zones: AdminZone[];
-}
+export type AdminZonesResponse = Infer<typeof C.AdminZonesResponseSchema>;
 
-export interface ZoneCreateBody {
-  name: string;
-  zone_type: 'RADIUS';
-  geojson: RadiusZoneGeojson;
-  delivery_fee_paise: number;
-  min_order_value_paise: number;
-  free_delivery_above_paise: number | null;
-  est_delivery_min: number;
-  allow_manual_verify: boolean;
-  is_active: boolean;
-}
+export type ZoneCreateBody = InferIn<typeof C.ZoneCreateBodySchema>;
 
-export type ZonePatchBody = Partial<ZoneCreateBody>;
+export type ZonePatchBody = InferIn<typeof C.ZonePatchBodySchema>;
 
-export interface AdminVariant {
-  id: string;
-  sku_suffix: string | null;
-  label: string;
-  label_te: string | null;
-  price_paise: number;
-  is_default: boolean;
-  sort_order: number;
-  is_available: boolean;
-  archived_at: string | null;
-}
+export type AdminVariant = Infer<typeof C.AdminVariantSchema>;
 
-export interface AdminItem {
-  id: string;
-  category_id: string;
-  sku: string | null;
-  name: string;
-  name_te: string | null;
-  description: string | null;
-  description_te: string | null;
-  diet_type: DietType;
-  prep_time_min: number;
-  packaging_fee_paise: number;
-  allergens: string[];
-  image_url: string | null;
-  sort_order: number;
-  is_available: boolean;
-  archived_at: string | null;
-  price_paise: number;
-  variants: AdminVariant[];
-}
+export type AdminItem = Infer<typeof C.AdminItemSchema>;
 
-export interface AdminCategory {
-  id: string;
-  slug: string | null;
-  name: string;
-  name_te: string | null;
-  sort_order: number;
-  is_available: boolean;
-  archived_at: string | null;
-  items: AdminItem[];
-}
+export type AdminCategory = Infer<typeof C.AdminCategorySchema>;
 
-export interface AdminMenuResponse {
-  menu_version: number;
-  categories: AdminCategory[];
-}
+export type AdminMenuResponse = Infer<typeof C.AdminMenuResponseSchema>;
 
-export interface CategoryCreateBody {
-  name: string;
-  name_te?: string | null;
-  sort_order: number;
-  is_available: boolean;
-}
+export type CategoryCreateBody = InferIn<typeof C.CategoryCreateBodySchema>;
 
-export type CategoryPatchBody = Partial<CategoryCreateBody>;
+export type CategoryPatchBody = InferIn<typeof C.CategoryPatchBodySchema>;
 
-export interface VariantCreateBody {
-  label: string;
-  label_te?: string | null;
-  price_paise: number;
-  is_default: boolean;
-  sort_order: number;
-  is_available: boolean;
-}
+export type VariantCreateBody = InferIn<typeof C.VariantCreateBodySchema>;
 
-export type VariantPatchBody = Partial<VariantCreateBody>;
+export type VariantPatchBody = InferIn<typeof C.VariantPatchBodySchema>;
 
-export interface ItemCreateBody {
-  category_id: string;
-  name: string;
-  name_te?: string | null;
-  description?: string | null;
-  description_te?: string | null;
-  diet_type: DietType;
-  prep_time_min: number;
-  packaging_fee_paise: number;
-  allergens: string[];
-  sort_order: number;
-  variants: VariantCreateBody[];
-}
+export type ItemCreateBody = InferIn<typeof C.ItemCreateBodySchema>;
 
-export type ItemPatchBody = Partial<Omit<ItemCreateBody, 'variants'>>;
+export type ItemPatchBody = InferIn<typeof C.ItemPatchBodySchema>;
 
-export interface BulkImportResponse {
-  categories_upserted: number;
-  items_upserted: number;
-  variants_upserted: number;
-  menu_version: number;
-}
+export type BulkImportResponse = Infer<typeof C.BulkImportResponseSchema>;
 
 export interface BillSlipConfig {
   header_name?: string;
@@ -1125,66 +607,17 @@ export interface KotSlipConfig {
   copies?: number;
 }
 
-export interface PrintSlipConfig {
-  bill: BillSlipConfig;
-  kot: KotSlipConfig;
-}
+export type PrintSlipConfig = Infer<typeof C.PrintSlipConfigSchema>;
 
-export interface GstReportExportRow {
-  invoice_date_ist: string;
-  display_code: string;
-  invoice_type: InvoiceType;
-  sac_code: '996331';
-  payment_mode: PaymentMode;
-  subtotal_inr: string;
-  delivery_fee_inr: string;
-  taxable_value_inr: string;
-  cgst_inr: string;
-  sgst_inr: string;
-  round_off_inr: string;
-  total_inr: string;
-}
+export type GstReportExportRow = Infer<typeof C.GstReportExportRowSchema>;
 
-export interface DailyLedgerRow {
-  date_ist: string;
-  delivered_count: number;
-  gross_prepaid_paise: number;
-  cod_cash_paise: number;
-  doorstep_qr_paise: number;
-  refunds_confirmed_paise: number;
-}
+export type DailyLedgerRow = Infer<typeof C.DailyLedgerRowSchema>;
 
-export interface DailyLedgerResponse {
-  days: DailyLedgerRow[];
-  shift_discrepancies: Array<{
-    settlement_id: string;
-    rider_id: string;
-    rider_name: string;
-    expected_paise: number;
-    actual_collected_paise: number;
-    discrepancy_paise: number;
-    discrepancy_note: string;
-    settled_at: string;
-  }>;
-}
+export type DailyLedgerResponse = Infer<typeof C.DailyLedgerResponseSchema>;
 
-export interface AdminHealthResponse {
-  db_ok: boolean;
-  boss_ok: boolean;
-  st13_printers_health: {
-    COUNTER_BILL: PrinterStatus;
-    KITCHEN_KOT: PrinterStatus;
-  };
-  st13_last_seen_at: string | null;
-  kitchen_mode: KitchenMode;
-  wa_billing_blocked: boolean;
-  lru_keys: number;
-  rss_mb: number;
-}
+export type AdminHealthResponse = Infer<typeof C.AdminHealthSchema>;
 
-export type AdminCustomerLookupBody =
-  | { phone: string }
-  | { display_code: string };
+export type AdminCustomerLookupBody = InferIn<typeof C.CustomerLookupBodySchema>;
 
 export interface AdminCustomerSummary {
   id: string;
@@ -1197,25 +630,13 @@ export interface AdminCustomerSummary {
   last_order_at: string | null;
 }
 
-export interface AdminCustomerLookupResponse {
-  customer: AdminCustomerSummary | null;
-}
+export type AdminCustomerLookupResponse = Infer<typeof C.CustomerFoundSchema>;
 
-export interface AdminCustomerBlockBody {
-  is_blocked: boolean;
-  reason: string;
-}
+export type AdminCustomerBlockBody = InferIn<typeof C.CustomerBlockBodySchema>;
 
-export interface AdminCustomerBlockResponse {
-  id: string;
-  is_blocked: boolean;
-}
+export type AdminCustomerBlockResponse = Infer<typeof C.CustomerBlockedSchema>;
 
-export interface AdminCustomerAnonymizeResponse {
-  customer_id: string;
-  anonymized_at: string;
-  orders_scrubbed: number;
-}
+export type AdminCustomerAnonymizeResponse = Infer<typeof C.AnonymizedSchema>;
 
 // ============================================================================
 // 9. Server-Sent Events (contracts/sse.ts — all 13 event types)
@@ -1345,3 +766,28 @@ export interface SsePayloadMap {
 }
 
 export type SsePayload<T extends SseEventType> = SsePayloadMap[T];
+
+// ============================================================================
+// Slice 2.14 Admin routes (BD-90, Slice 3.2): inferred, so the pages cannot drift from the API again.
+// ============================================================================
+export type RefundRow = Infer<typeof C.RefundRowSchema>; // A-7 row
+export type RefundsList = Infer<typeof C.RefundsListSchema>; // A-7
+export type StoreShift = Infer<typeof C.StoreShiftSchema>; // A-1 / #50
+export type StoreSchedules = Infer<typeof C.StoreSchedulesSchema>;
+export type DateOverride = Infer<typeof C.DateOverrideSchema>; // A-2 / #51
+export type DateOverridesResponse = Infer<typeof C.DateOverridesResponseSchema>;
+export type DateOverrideBody = InferIn<typeof C.DateOverrideBodySchema>;
+export type ManualOverrideBody = InferIn<typeof C.ManualOverrideBodySchema>; // #52
+export type ManualOverrideCreated = Infer<typeof C.ManualOverrideCreatedSchema>;
+export type ManualOverrideResponse = Infer<typeof C.ManualOverrideResponseSchema>; // A-3
+export type RatingsResponse = Infer<typeof C.RatingsResponseSchema>; // #75
+export type LowRating = Infer<typeof C.LowRatingSchema>;
+export type StaffMember = Infer<typeof C.StaffMemberSchema>; // #67-#70
+export type StaffList = Infer<typeof C.StaffListSchema>;
+export type StaffCreateBody = InferIn<typeof C.StaffCreateBodySchema>;
+export type StaffDeactivated = Infer<typeof C.StaffDeactivatedSchema>;
+export type DeviceTokensResponse = Infer<typeof C.DeviceTokensResponseSchema>; // A-4, #78, #79
+export type DeviceTokenCreateBody = InferIn<typeof C.DeviceTokenCreateBodySchema>;
+export type DeviceTokenCreated = Infer<typeof C.DeviceTokenCreatedSchema>;
+export type AdminDigest = Infer<typeof C.AdminDigestSchema>;
+export type SettingsResponse = Infer<typeof C.SettingsResponseSchema>; // #71

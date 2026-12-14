@@ -1,0 +1,209 @@
+// Slice 3.2 (BD-90): the screens written against provisional 2.14 shapes, now held to the real contracts.
+// Every fixture is typed with the @bvr/contracts-inferred type, so a server change breaks this file at compile time.
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiClientError, apiClient } from '../api/client';
+import * as sseModule from '../api/sse';
+import type {
+  DailyLedgerResponse,
+  DateOverridesResponse,
+  ManualOverrideResponse,
+  PrintSlipConfig,
+  RefundExecuteBody,
+  RefundsList,
+  StoreSchedules,
+} from '../api/types';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { AdminProvider } from '../portals/admin/AdminContext';
+import { AdminDashboardPage } from '../portals/admin/AdminDashboardPage';
+import { AdminRefundsPage } from '../portals/admin/AdminRefundsPage';
+import { AdminReportsPage } from '../portals/admin/AdminReportsPage';
+import { validatePrintSlipConfig } from '../portals/admin/adminUtils';
+import { CheckoutPage } from '../portals/customer/CheckoutPage';
+import { CustomerCartProvider, writeStoredSessionId } from '../portals/customer/CustomerCartContext';
+
+const ADMIN = { id: 'adm-1', name: 'Owner', role: 'ADMIN' as const, is_on_duty: true, phone_e164: '+919848000001', pin_change_required: false };
+const REFUND_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const ORDER_UUID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const NOW = '2026-12-14T10:00:00+05:30';
+
+function mockSse() {
+  vi.spyOn(sseModule, 'createSseClient').mockReturnValue({
+    getSnapshot: () => ({ state: 'connected', lastEventAt: Date.now(), lastEventSeq: '1', reconnectAttempts: 0 }),
+    onStateChange: (cb: (s: sseModule.SseStateSnapshot) => void) => {
+      cb({ state: 'connected', lastEventAt: Date.now(), lastEventSeq: '1', reconnectAttempts: 0 });
+      return () => {};
+    },
+    subscribe: () => () => {},
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  } as unknown as sseModule.BvrSseClient);
+}
+
+const admin = (ui: React.ReactElement) =>
+  render(
+    <I18nProvider>
+      <AdminProvider staff={ADMIN} logout={vi.fn()}>
+        {ui}
+      </AdminProvider>
+    </I18nProvider>,
+  );
+
+const notFound = (path: string) => Promise.reject(new ApiClientError(404, 'NOT_FOUND', `no ${path}`));
+
+describe('Slice 3.2 contract alignment (BD-90)', () => {
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('A-7 lists refunds from `data`, and #33 / #34 address a refund by its uuid `id`, never the rf_ refund_id (ROUTE_MANIFEST:L62-L63, staff.ts RefundIdParams)', async () => {
+    mockSse();
+    const list: RefundsList = {
+      data: [
+        {
+          id: REFUND_UUID, refund_id: 'rf_0193abcd', order_id: ORDER_UUID, display_code: 'NLG-261214-007', gateway_order_id: 'cf_1',
+          amount_paise: 54000, status: 'REFUND_DUE', refund_speed: 'STANDARD', reason: 'STOCK_CONFLICT', failure_reason: null,
+          cf_refund_id: null, refund_arn: null, created_at: NOW, initiated_at: null, confirmed_at: null,
+        },
+      ],
+      pagination: { limit: 50, next_cursor: null, has_more: false },
+    };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => (path === '/refunds' ? Promise.resolve(list) : notFound(path)));
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ refund_id: 'rf_0193abcd', status: 'INITIATED', cf_refund_id: 'cf-r-1' });
+    const user = userEvent.setup();
+    admin(<AdminRefundsPage />);
+
+    await screen.findByText('NLG-261214-007');
+    await user.click(screen.getByRole('button', { name: /Execute PG \(#33\)/i }));
+    await user.click(screen.getByRole('button', { name: /Execute STANDARD Refund/i }));
+    const body: RefundExecuteBody = { refund_speed: 'STANDARD' };
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(`/refunds/${REFUND_UUID}/execute`, body, expect.objectContaining({ idempotent: true })),
+    );
+  });
+
+  it('#73 daily ledger shows the gross COD cash, doorstep UPI and confirmed refund columns the API sends (adminReports.ts ledgerFields)', async () => {
+    mockSse();
+    const day = {
+      date_ist: '2026-12-13', delivered_count: 3, gross_prepaid_paise: 100000, gross_cod_cash_paise: 45000, gross_cod_upi_paise: 32000,
+      refund_confirmed_paise: 12000, cash_handover_pending_paise: 0,
+    };
+    const ledger: DailyLedgerResponse = {
+      from_ist: '2026-12-13', to_ist: '2026-12-13', days: [day],
+      totals: { delivered_count: 3, gross_prepaid_paise: 100000, gross_cod_cash_paise: 45000, gross_cod_upi_paise: 32000, refund_confirmed_paise: 12000, cash_handover_pending_paise: 0 },
+      shift_discrepancies: [],
+    };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => (path.startsWith('/admin/reports/daily-ledger') ? Promise.resolve(ledger) : notFound(path)));
+    admin(<AdminReportsPage />);
+
+    const row = (await screen.findByText('2026-12-13')).closest('tr')!;
+    expect(within(row).getByText('₹450.00')).toBeInTheDocument();
+    expect(within(row).getByText('₹320.00')).toBeInTheDocument();
+    expect(within(row).getByText('-₹120.00')).toBeInTheDocument();
+    expect(row.textContent).not.toMatch(/NaN|undefined/);
+  });
+
+  it('A-1 / #50 store hours load and save the strict StoreShift shape: last_order_cutoff_min and is_active, nothing else (adminStore.ts:L18-L19)', async () => {
+    mockSse();
+    const schedules: StoreSchedules = {
+      shifts: [
+        { day_of_week: 1, open_time_ist: '11:30', close_time_ist: '15:30', last_order_cutoff_min: 20, is_active: true },
+        { day_of_week: 1, open_time_ist: '18:30', close_time_ist: '00:30', last_order_cutoff_min: 30, is_active: false },
+      ],
+    };
+    const none: ManualOverrideResponse = { override: null };
+    const dates: DateOverridesResponse = { overrides: [] };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/admin/store/schedules') return Promise.resolve(schedules);
+      if (path === '/admin/store/overrides') return Promise.resolve(none);
+      if (path === '/admin/store/date-overrides') return Promise.resolve(dates);
+      if (path === '/admin/settings') return Promise.resolve({ settings: {} });
+      return notFound(path);
+    });
+    const put = vi.spyOn(apiClient, 'put').mockResolvedValue(schedules);
+    const user = userEvent.setup();
+    admin(<AdminDashboardPage />);
+
+    await user.click(await screen.findByRole('button', { name: '7-Day IST Shifts' }));
+    expect(await screen.findByDisplayValue('20')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('30')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Save 7-Day Schedule/i }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/store/schedules', schedules, { staffAuth: true }));
+  });
+
+  it('A-3 shows the one override in force from `{ override }` (adminStore.ts:L36-L38)', async () => {
+    mockSse();
+    const active: ManualOverrideResponse = {
+      override: { id: REFUND_UUID, mode: 'FORCE_CLOSED', reason: 'Gas cylinder change', expires_at: '2026-12-14T12:00:00+05:30', created_at: NOW, created_by_name: 'Owner' },
+    };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/admin/store/overrides') return Promise.resolve(active);
+      if (path === '/admin/store/schedules') return Promise.resolve({ shifts: [] });
+      if (path === '/admin/store/date-overrides') return Promise.resolve({ overrides: [] });
+      if (path === '/admin/settings') return Promise.resolve({ settings: {} });
+      return notFound(path);
+    });
+    admin(<AdminDashboardPage />);
+
+    expect(await screen.findByText('Gas cylinder change')).toBeInTheDocument();
+    expect(screen.queryByText(/No tracked manual override active/i)).not.toBeInTheDocument();
+  });
+
+  it('print-slip validation accepts a config the API returns without its optional bill or kot part (settings.ts PrintSlipConfig)', () => {
+    const partial: PrintSlipConfig = {};
+    expect(() => validatePrintSlipConfig(partial)).not.toThrow();
+  });
+
+  it('BD-28: the details form lives in sessionStorage while typing; localStorage gets it only after #6 succeeds with DPDP consent', async () => {
+    const SID = '11111111-1111-4111-8111-111111111111';
+    window.history.replaceState({}, '', '/checkout');
+    window.localStorage.setItem('bvr_cart_v1', JSON.stringify({
+      items: { v1: { variant_id: 'v1', item_id: 'i1', name: 'Biryani', name_te: 'బిర్యానీ', variant_label: 'Full', variant_label_te: 'ఫుల్', diet_type: 'NON_VEG', unit_price_paise: 32000, qty: 1 } },
+      special_instructions: '',
+    }));
+    writeStoredSessionId(SID);
+    const pricing = { subtotal_paise: 32000, delivery_fee_paise: 0, packaging_fee_paise: 0, taxable_value_paise: 30476, cgst_paise: 762, sgst_paise: 762, round_off_paise: 0, total_paise: 32000, gst_mode: 'INCLUSIVE' };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [] });
+      if (path === '/menu') return Promise.resolve({ menu_version: 9, categories: [] });
+      return Promise.reject(new ApiClientError(401, 'UNAUTHENTICATED', 'guest'));
+    });
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({ session_id: SID, status: 'CART', menu_version: 9, lines: [], special_instructions: null, zone_id: null, pricing, eta_min: 30, eta_label: '30 min', expires_at: '2026-12-14T23:59:00+05:30' });
+    let detailsOk!: (v: unknown) => void;
+    vi.spyOn(apiClient, 'post').mockImplementation((path) =>
+      path.endsWith('/details') ? new Promise((ok) => (detailsOk = ok)) : Promise.resolve(undefined),
+    );
+    const user = userEvent.setup();
+    render(
+      <I18nProvider>
+        <CustomerCartProvider>
+          <CheckoutPage />
+        </CustomerCartProvider>
+      </I18nProvider>,
+    );
+
+    await user.type(await screen.findByPlaceholderText('Ramesh Kumar'), 'Srinivas');
+    await user.type(screen.getByPlaceholderText('98480 12345'), '9848012345');
+    await user.type(screen.getByPlaceholderText('H.No 4-2-118'), '5-1-22');
+    await user.type(screen.getByPlaceholderText('Ramagiri Main Road'), 'Ramagiri Rd');
+    await user.type(screen.getByLabelText(/Nearby Landmark/i), 'Opp Clock Tower');
+    const stored = () => JSON.stringify({ ...window.localStorage });
+    expect(stored()).not.toContain('9848012345');
+    expect(stored()).not.toContain('Srinivas');
+    expect(JSON.stringify({ ...window.sessionStorage })).toContain('9848012345');
+
+    await user.click(screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }));
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await waitFor(() => expect(detailsOk).toBeTypeOf('function')); // #6 sent
+    expect(stored()).not.toContain('9848012345'); // submitted, not yet accepted
+    detailsOk({ status: 'PAYMENT_METHOD', zone_id: null, area_tag: 'Ramagiri', pricing, cod_unlocked_via_cookie: false });
+    await waitFor(() => expect(stored()).toContain('9848012345'));
+  });
+});

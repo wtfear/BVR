@@ -132,12 +132,15 @@ function checkAsciiLine(label: string, val: string, maxLen: number, errs: string
 
 export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
   const errs: string[] = [];
+  // Both parts are optional in the API (settings.ts PrintSlipConfigSchema); an absent part has nothing to check.
+  const bill = cfg.bill ?? {};
+  const kot = cfg.kot ?? {};
 
   const optionalBillPairs: Array<[string, string | undefined, number]> = [
-    ['Bill header name', cfg.bill.header_name, 48],
-    ['Bill address line', cfg.bill.address_line, 96],
-    ['Bill phone line', cfg.bill.phone_line, 48],
-    ['Bill support URL', cfg.bill.support_url, 80],
+    ['Bill header name', bill.header_name, 48],
+    ['Bill address line', bill.address_line, 96],
+    ['Bill phone line', bill.phone_line, 48],
+    ['Bill support URL', bill.support_url, 80],
   ];
   for (const [label, val, max] of optionalBillPairs) {
     if (val === undefined || val === '') continue;
@@ -147,7 +150,7 @@ export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
     }
   }
 
-  const footers = cfg.bill.footer_lines ?? [];
+  const footers = bill.footer_lines ?? [];
   if (footers.length > 4) {
     errs.push('Bill footer supports at most 4 lines.');
   }
@@ -161,8 +164,8 @@ export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
   });
 
   const optionalKotPairs: Array<[string, string | undefined, number]> = [
-    ['KOT title', cfg.kot.title, 30],
-    ['KOT footer line', cfg.kot.footer_line, 48],
+    ['KOT title', kot.title, 30],
+    ['KOT footer line', kot.footer_line, 48],
   ];
   for (const [label, val, max] of optionalKotPairs) {
     if (val === undefined || val === '') continue;
@@ -175,8 +178,8 @@ export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
     }
   }
 
-  if (cfg.kot.buzzer) {
-    const { beeps, length } = cfg.kot.buzzer;
+  if (kot.buzzer) {
+    const { beeps, length } = kot.buzzer;
     if (!Number.isInteger(beeps) || beeps < 1 || beeps > 9) {
       errs.push('KOT buzzer beeps must be an integer between 1 and 9.');
     }
@@ -184,8 +187,8 @@ export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
       errs.push('KOT buzzer pulse length must be an integer between 1 and 9.');
     }
   }
-  if (cfg.kot.copies !== undefined) {
-    if (!Number.isInteger(cfg.kot.copies) || cfg.kot.copies < 1 || cfg.kot.copies > 3) {
+  if (kot.copies !== undefined) {
+    if (!Number.isInteger(kot.copies) || kot.copies < 1 || kot.copies > 3) {
       errs.push('KOT copies must be an integer between 1 and 3.');
     }
   }

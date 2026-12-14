@@ -53,9 +53,9 @@ export function AdminReportsPage() {
       (acc, d) => ({
         delivered: acc.delivered + d.delivered_count,
         prepaid: acc.prepaid + d.gross_prepaid_paise,
-        cod: acc.cod + d.cod_cash_paise,
-        qr: acc.qr + d.doorstep_qr_paise,
-        refunds: acc.refunds + d.refunds_confirmed_paise,
+        cod: acc.cod + d.gross_cod_cash_paise,
+        qr: acc.qr + d.gross_cod_upi_paise,
+        refunds: acc.refunds + d.refund_confirmed_paise,
       }),
       { delivered: 0, prepaid: 0, cod: 0, qr: 0, refunds: 0 },
     );
@@ -233,14 +233,14 @@ export function AdminReportsPage() {
                       {formatInr(row.gross_prepaid_paise, true)}
                     </td>
                     <td className="p-2.5 text-right font-semibold tabular-nums">
-                      {formatInr(row.cod_cash_paise, true)}
+                      {formatInr(row.gross_cod_cash_paise, true)}
                     </td>
                     <td className="p-2.5 text-right font-semibold tabular-nums">
-                      {formatInr(row.doorstep_qr_paise, true)}
+                      {formatInr(row.gross_cod_upi_paise, true)}
                     </td>
                     <td className="p-2.5 text-right font-semibold text-non-veg-red tabular-nums">
-                      {row.refunds_confirmed_paise > 0
-                        ? `-${formatInr(row.refunds_confirmed_paise, true)}`
+                      {row.refund_confirmed_paise > 0
+                        ? `-${formatInr(row.refund_confirmed_paise, true)}`
                         : formatInr(0, true)}
                     </td>
                   </tr>

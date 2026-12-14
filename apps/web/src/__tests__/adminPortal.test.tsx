@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
-import type { AdminMenuResponse, AdminZonesResponse, PrintSlipConfig } from '../api/types';
+import type { AdminMenuResponse, AdminZonesResponse, PrintSlipConfig, RefundsList } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { AdminCustomersPage } from '../portals/admin/AdminCustomersPage';
 import { AdminHealthSecurityPage } from '../portals/admin/AdminHealthSecurityPage';
@@ -130,35 +130,35 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     {
       name: 'rejects Telugu / non-ASCII on bill header',
       mutate: (c: PrintSlipConfig) => {
-        c.bill.header_name = 'బంగారు వాకిలి';
+        c.bill!.header_name = 'బంగారు వాకిలి';
       },
       expectError: true,
     },
     {
       name: 'rejects leading/trailing whitespace in bill field',
       mutate: (c: PrintSlipConfig) => {
-        c.bill.address_line = '  Shivaji Nagar Nalgonda  ';
+        c.bill!.address_line = '  Shivaji Nagar Nalgonda  ';
       },
       expectError: true,
     },
     {
       name: 'rejects statutory bill keyword FSSAI/GSTIN/TAX INVOICE/PREPAID/COLLECT',
       mutate: (c: PrintSlipConfig) => {
-        c.bill.footer_lines = ['TAX INVOICE PREPAID COLLECT'];
+        c.bill!.footer_lines = ['TAX INVOICE PREPAID COLLECT'];
       },
       expectError: true,
     },
     {
       name: 'rejects rupee prices on KOT line',
       mutate: (c: PrintSlipConfig) => {
-        c.kot.title = 'Rs 290 Biryani';
+        c.kot!.title = 'Rs 290 Biryani';
       },
       expectError: true,
     },
     {
       name: 'rejects 10-digit phone leak on KOT footer',
       mutate: (c: PrintSlipConfig) => {
-        c.kot.footer_line = 'Call 9848012345';
+        c.kot!.footer_line = 'Call 9848012345';
       },
       expectError: true,
     },
@@ -288,28 +288,17 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
       if (path === '/admin/zones') return Promise.resolve(emptyZones);
       if (path === '/refunds') {
-        return Promise.resolve({
-          refunds: [
-            {
-              refund_id: 'ref-1',
-              order_id: 'ord-1',
-              display_code: 'NLG-REF-1',
-              amount_paise: 54000,
-              status: 'QUEUED',
-              reason: 'STOCK_CONFLICT',
-              created_at: '2026-12-12T12:00:00Z',
-            },
-            {
-              refund_id: 'ref-2',
-              order_id: 'ord-2',
-              display_code: 'NLG-REF-2',
-              amount_paise: 43000,
-              status: 'GATEWAY_TIMEOUT',
-              reason: 'Counter Cancel',
-              created_at: '2026-12-12T12:00:00Z',
-            },
-          ],
+        // A-7 contract shape (Slice 3.2): `{ data, pagination }`; #33/#34 take the uuid `id` (here 'ref-1'/'ref-2').
+        const row = (id: string, code: string, amount: number, status: RefundsList['data'][number]['status'], reason: string) => ({
+          id, refund_id: `rf_${id}`, order_id: `ord-${id}`, display_code: code, gateway_order_id: `cf_${id}`, amount_paise: amount,
+          status, refund_speed: 'STANDARD', reason, failure_reason: null, cf_refund_id: null, refund_arn: null,
+          created_at: '2026-12-12T12:00:00Z', initiated_at: null, confirmed_at: null,
         });
+        const list: RefundsList = {
+          data: [row('ref-1', 'NLG-REF-1', 54000, 'REFUND_DUE', 'STOCK_CONFLICT'), row('ref-2', 'NLG-REF-2', 43000, 'REFUND_FAILED', 'Counter Cancel')],
+          pagination: { limit: 50, next_cursor: null, has_more: false },
+        };
+        return Promise.resolve(list);
       }
       throw new Error(`Unexpected GET ${path}`);
     });

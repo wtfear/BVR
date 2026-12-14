@@ -82,10 +82,12 @@ function readCartFromStorage(): StoredCartState {
   }
 }
 
+// BD-28: while typing, the details form lives in sessionStorage (survives a reload in the same tab). It is
+// copied to localStorage only after #6 SUBMIT_DETAILS succeeds with DPDP consent (commitCheckoutDraft).
 export function readCheckoutDraft(): CheckoutDraft {
   if (typeof window === 'undefined') return EMPTY_CHECKOUT_DRAFT;
   try {
-    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(DRAFT_STORAGE_KEY) ?? window.localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return EMPTY_CHECKOUT_DRAFT;
     const parsed = JSON.parse(raw) as Partial<CheckoutDraft>;
     return {
@@ -105,7 +107,17 @@ export function readCheckoutDraft(): CheckoutDraft {
   }
 }
 
+/** Every keystroke: this tab only (BD-28). */
 export function writeCheckoutDraft(draft: CheckoutDraft): void {
+  try {
+    window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota errors in private WebViews.
+  }
+}
+
+/** Only after #6 succeeds with DPDP consent ticked: remembered for the next visit (BD-28). */
+export function commitCheckoutDraft(draft: CheckoutDraft): void {
   try {
     window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
   } catch {
@@ -114,10 +126,12 @@ export function writeCheckoutDraft(draft: CheckoutDraft): void {
 }
 
 export function clearCheckoutDraft(): void {
-  try {
-    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors.
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      store.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import type {
   RefundExecuteBody,
   RefundExecuteResponse,
   RefundManualBody,
+  RefundsList,
   RefundSpeed,
   TransitionBody,
 } from '../../api/types';
@@ -21,17 +22,12 @@ import {
 } from './adminUtils';
 
 function isTerminalRefundStatus(status: string): boolean {
-  return (
-    status === 'REFUND_CONFIRMED' ||
-    status === 'CONFIRMED' ||
-    status === 'SUCCESS' ||
-    status === 'SETTLED' ||
-    status === 'COMPLETED' ||
-    status === 'MANUAL_DASHBOARD_CONFIRMED'
-  );
+  return status === 'REFUND_CONFIRMED' || status === 'MANUAL_DASHBOARD_CONFIRMED';
 }
 
+/** One queue row. `id` is the refund_ledger uuid that #33/#34 take as `:rid`; `refund_id` (rf_…) is only a label. */
 interface RefundRow {
+  id: string;
   refund_id: string;
   order_id: string;
   display_code: string;
@@ -85,11 +81,24 @@ export function AdminRefundsPage() {
     setErrorMsg(null);
 
     try {
-      const res = await apiClient.get<{ refunds?: RefundRow[] } | RefundRow[]>('/refunds', {
-        staffAuth: true,
-      });
-      const list = Array.isArray(res) ? res : res.refunds ?? [];
-      setRefunds(list);
+      // A-7 (BD-08.11): `{ data, pagination }`, newest first; the first page (50) is the working queue.
+      const res = await apiClient.get<RefundsList>('/refunds', { staffAuth: true });
+      setRefunds(
+        res.data.map((r) => ({
+          id: r.id,
+          refund_id: r.refund_id,
+          order_id: r.order_id ?? '',
+          display_code: r.display_code ?? '—',
+          amount_paise: r.amount_paise,
+          status: r.status,
+          refund_speed: r.refund_speed,
+          reason: r.reason,
+          failure_reason: r.failure_reason,
+          cf_refund_id: r.cf_refund_id,
+          refund_arn: r.refund_arn,
+          created_at: r.created_at,
+        })),
+      );
       setPendingA7(false);
     } catch (err) {
       if (isPendingEndpointError(err)) {
@@ -111,7 +120,8 @@ export function AdminRefundsPage() {
         for (const o of list) {
           if (o.refund) {
             embedded.push({
-              refund_id: o.refund.id || o.refund.refund_id,
+              id: o.refund.id,
+              refund_id: o.refund.refund_id,
               order_id: o.id,
               display_code: o.display_code,
               amount_paise: o.refund.amount_paise,
@@ -159,7 +169,8 @@ export function AdminRefundsPage() {
       if (order.refund) {
         const r = order.refund;
         const row: RefundRow = {
-          refund_id: r.id || r.refund_id,
+          id: r.id,
+          refund_id: r.refund_id,
           order_id: order.id,
           display_code: order.display_code,
           amount_paise: r.amount_paise,
@@ -169,7 +180,7 @@ export function AdminRefundsPage() {
           failure_reason: r.failure_reason,
           created_at: order.updated_at,
         };
-        setRefunds((prev) => [row, ...prev.filter((x) => x.refund_id !== row.refund_id)]);
+        setRefunds((prev) => [row, ...prev.filter((x) => x.id !== row.id)]);
         setNoticeMsg(`Loaded refund ${row.refund_id} for order ${order.display_code}.`);
       } else {
         setDiscretionaryTarget(order);
@@ -181,7 +192,7 @@ export function AdminRefundsPage() {
 
   const handleExecuteRefund = async () => {
     if (!execTarget || execInFlightRef.current) return;
-    const rid = execTarget.refund_id;
+    const rid = execTarget.id;
     const fingerprint = `${rid}:${execSpeed}`;
     if (!execKeyRef.current || execKeyRef.current.fingerprint !== fingerprint) {
       execKeyRef.current = { fingerprint, key: crypto.randomUUID() };
@@ -228,7 +239,7 @@ export function AdminRefundsPage() {
       return;
     }
 
-    const rid = manualTarget.refund_id;
+    const rid = manualTarget.id;
     const cfId = manualCfId.trim();
     const fingerprint = `${rid}:${arn}:${cfId}:${reason}`;
     if (!manualKeyRef.current || manualKeyRef.current.fingerprint !== fingerprint) {
@@ -412,7 +423,7 @@ export function AdminRefundsPage() {
                 {filteredRefunds.map((r) => {
                   const settled = isTerminalRefundStatus(r.status);
                   return (
-                    <tr key={r.refund_id} className="border-b border-antique-gold/20">
+                    <tr key={r.id} className="border-b border-antique-gold/20">
                       <td className="p-2.5 font-mono font-bold text-dark-espresso">
                         {r.display_code}
                       </td>
@@ -432,7 +443,7 @@ export function AdminRefundsPage() {
                           className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                             settled
                               ? 'bg-prepaid-soft text-prepaid-green'
-                              : r.status === 'GATEWAY_TIMEOUT' || r.status === 'FAILED'
+                              : r.status === 'REFUND_FAILED'
                                 ? 'bg-danger-soft text-non-veg-red'
                                 : 'bg-cod-fill text-rust-brown'
                           }`}

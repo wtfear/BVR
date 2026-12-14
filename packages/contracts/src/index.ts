@@ -21,3 +21,5 @@ export * from './delivery.js';
 export * from './admin.js';
 export * from './adminStore.js';
 export * from './adminReports.js';
+/** Type-only (BD-90): apps/web derives its DTO types from these schemas; erased at build time, so no zod ships. */
+export type { output as Infer, input as InferIn } from 'zod';
