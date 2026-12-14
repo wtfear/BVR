@@ -589,3 +589,15 @@ Read-only audit first: live `pg_catalog` queries on `nagaraju_bvr`, write probes
 | S4 SQL | **PASS** | Values are bound; table names in the batch helpers are fixed strings in the code. |
 | Mutants | **PASS** | 27 planted faults, all caught; 3 only after the tests gained print jobs (the test orders had none, so the print-payload checks were empty). |
 | Open | NOTE | The 2.16 server entry must call `startMaintenance` after pg-boss starts. The digest is read in #77; no WhatsApp to the Admin until a template exists (Slice 4). |
+
+### 2026-12-14 — Slice 2.16 server entry and 12 s drain (BD-87) — branch `main`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Grants | **PASS** | Owner-approved: the migrator grants `app_runtime` USAGE on `bvr_meta` and SELECT on `bvr_meta.schema_migrations` only. `migrate.pg16` asserts no INSERT, UPDATE, DELETE or TRUNCATE and no CREATE on the schema; applied to the dev DB with `db:migrate` (0 migrations, grants only). |
+| Start-up refusals | **PASS** | A build whose migration is missing or changed in the ledger refuses to start and names the versions (`drain.pg16`). A bad configuration names the variables and rules, never the values (zod `reportInput: false`; seen live: `JWT_SECRET: must be 64 hex characters`). An unreachable database fails the start and leaves nothing open. |
+| Drain | **PASS** | Over a real listener: readyz 503 before the listener closes; `SERVER_RESTART` with `retry: 1500` to an SSE client; close 1001 to the print agent; a request held by a table lock finishes with 200 after the drain began; pg-boss stopped; no connection of the server left in `pg_stat_activity`; exit 0. A request that never ends is cut at the hard deadline (exit 1). A second signal does not start a second drain. |
+| Crashes | **PASS** | `uncaughtException` and `unhandledRejection` log `fatal` with the error name and message only (no request data), drain, and exit 1 even when the drain itself succeeded; systemd restarts the process. No Sentry until Slice 4 (owner). |
+| Smoke | **PASS** | `dev:api` (built `server.js` with `.env.example` mocks, dev DB on 5433, throwaway secrets): `/api/healthz` and `/api/readyz` `{"status":"ok"}`, `/api/store/availability` 200, no error lines. |
+| Mutants | **PASS** | 10 planted faults, all caught; the pool-close fault only after the test counted real connections instead of trusting the server's own flag. |
+| Open | NOTE | On Windows a signal sent to another process ends it without a drain, so the drain is proven in-process; on the Linux server systemd sends SIGTERM. The systemd unit (`TimeoutStopSec` ≥ 12 s) is Slice 4 infra. |

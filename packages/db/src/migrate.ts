@@ -9,6 +9,7 @@
 //  - Crash mid-file: the file and its ledger row commit together, so a crash leaves the previous version.
 //  - Search-path hijack: search_path is pinned to public for every migration transaction.
 //  - pg_dump as app_backup must read the ledger too, so app_backup gets USAGE + SELECT on bvr_meta.
+//  - The server (app_runtime) reads it at start-up and refuses a stale schema: USAGE + SELECT only (BD-87 b).
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -114,7 +115,9 @@ CREATE TABLE IF NOT EXISTS bvr_meta.schema_migrations (
 );
 REVOKE ALL ON SCHEMA bvr_meta FROM PUBLIC;
 GRANT USAGE ON SCHEMA bvr_meta TO app_backup;
-GRANT SELECT ON bvr_meta.schema_migrations TO app_backup;`;
+GRANT SELECT ON bvr_meta.schema_migrations TO app_backup;
+GRANT USAGE ON SCHEMA bvr_meta TO app_runtime;
+GRANT SELECT ON bvr_meta.schema_migrations TO app_runtime;`;
 
 export async function migrate(opts: MigrateOptions): Promise<{ applied: string[] }> {
   const files = readMigrationFiles(opts.dir ?? MIGRATIONS_DIR);

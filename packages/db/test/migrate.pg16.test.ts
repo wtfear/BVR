@@ -37,8 +37,13 @@ describe('migrate() on PG16', () => {
     expect(await tableCount()).toBe(32); // 0008 adds staff_auth_challenges, staff_recovery_codes (BD-64)
     const own = await adminQuery<{ o: string }>(db, "SELECT DISTINCT tableowner AS o FROM pg_tables WHERE schemaname IN ('public','bvr_meta')");
     expect(own.rows.map((x) => x.o)).toEqual(['app_migrator']);
-    const priv = await adminQuery<{ b: boolean; r: boolean }>(db, "SELECT has_table_privilege('app_backup','bvr_meta.schema_migrations','SELECT') AS b, has_schema_privilege('app_runtime','bvr_meta','USAGE') AS r");
-    expect(priv.rows[0]).toEqual({ b: true, r: false }); // pg_dump as app_backup can read the ledger; runtime cannot
+    // pg_dump as app_backup reads the ledger; the server (app_runtime) reads it at start-up to refuse a stale schema, but
+    // never writes it (BD-87 b, owner 2026-12-14)
+    const priv = await adminQuery<Record<string, boolean>>(db, `SELECT has_table_privilege('app_backup', 'bvr_meta.schema_migrations', 'SELECT') AS backup,
+      has_schema_privilege('app_runtime', 'bvr_meta', 'USAGE') AS usage, has_table_privilege('app_runtime', 'bvr_meta.schema_migrations', 'SELECT') AS read,
+      has_table_privilege('app_runtime', 'bvr_meta.schema_migrations', 'INSERT, UPDATE, DELETE, TRUNCATE') AS write,
+      has_schema_privilege('app_runtime', 'bvr_meta', 'CREATE') AS create`);
+    expect(priv.rows[0]).toEqual({ backup: true, usage: true, read: true, write: false, create: false });
   });
 
   it('second run is a no-op (exit gate: migrate twice)', async () => {
