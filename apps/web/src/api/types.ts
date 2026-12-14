@@ -495,22 +495,10 @@ export interface RefundExecuteResponse {
 
 export type RefundManualBody = InferIn<typeof C.RefundManualBodySchema>;
 
-export interface SettlementPendingOrder {
-  order_id: string;
-  display_code: string;
-  amount_paise: number;
-  collected_at: string;
-}
-
-export interface RiderSettlementSummary {
-  rider_id: string;
-  name: string;
-  expected_paise: number;
-  pending_orders: SettlementPendingOrder[];
-  pg_upi_settled_paise: number;
-}
-
 export type SettlementsResponse = Infer<typeof C.SettlementsResponseSchema>;
+// Slice 3.6c (audit P2): derived from the contract instead of hand-copied.
+export type RiderSettlementSummary = SettlementsResponse['riders'][number];
+export type SettlementPendingOrder = RiderSettlementSummary['pending_orders'][number];
 
 export type ShiftSettlementInput = InferIn<typeof C.ShiftSettlementInputSchema>;
 
@@ -590,22 +578,9 @@ export type ItemPatchBody = InferIn<typeof C.ItemPatchBodySchema>;
 
 export type BulkImportResponse = Infer<typeof C.BulkImportResponseSchema>;
 
-export interface BillSlipConfig {
-  header_name?: string;
-  address_line?: string;
-  phone_line?: string;
-  footer_lines?: string[];
-  support_url?: string;
-  show_note?: boolean;
-  show_landmark?: boolean;
-}
-
-export interface KotSlipConfig {
-  title?: string;
-  footer_line?: string;
-  buzzer?: { beeps: number; length: number };
-  copies?: number;
-}
+// Slice 3.6c (audit P2): the contract's own slip types instead of hand-copied ones.
+export type BillSlipConfig = C.BillSlipConfig;
+export type KotSlipConfig = C.KotSlipConfig;
 
 export type PrintSlipConfig = Infer<typeof C.PrintSlipConfigSchema>;
 
