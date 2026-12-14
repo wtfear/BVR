@@ -36,7 +36,7 @@ function makeKitchenOrder(overrides: Partial<KitchenOrder> = {}): KitchenOrder {
   };
 }
 
-function mockKdsStaffAndSse() {
+function mockKdsStaffAndSse(handlers: Record<string, () => void> = {}) {
   vi.spyOn(staffSessionModule, 'useStaffSession').mockReturnValue({
     status: 'authenticated',
     user: {
@@ -63,7 +63,10 @@ function mockKdsStaffAndSse() {
       cb({ state: 'connected', lastEventAt: Date.now(), lastEventSeq: '1', reconnectAttempts: 0 });
       return () => {};
     },
-    subscribe: () => () => {},
+    subscribe: (type: string, cb: () => void) => {
+      handlers[type] = cb;
+      return () => {};
+    },
     reconnect: vi.fn(),
     close: vi.fn(),
   } as unknown as sseModule.BvrSseClient);
@@ -225,5 +228,45 @@ describe('Sector 7 — Kitchen KDS Zero-PII, 5s Undo Buffer & Telugu Cancel Sire
       await Promise.resolve();
     });
     expect(patchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  // RT-13b (C2:L632, L831, L847): the Counter cancels while the 5 s MARK_PACKED bar runs. The SSE ORDER_EVENT refetch
+  // shows CANCELLED_BY_COUNTER, the bar is gone at once, and MARK_PACKED is never sent.
+  it('RT-13b: a Counter cancel arriving over SSE aborts the 5 s packing bar; MARK_PACKED is never sent', async () => {
+    vi.useFakeTimers();
+    const handlers: Record<string, () => void> = {};
+    mockKdsStaffAndSse(handlers);
+    let current = [makeKitchenOrder({ id: 'kds-prep', version: 4 })];
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (String(path).startsWith('/orders')) return Promise.resolve({ data: current, pagination: { has_more: false, next_cursor: null } });
+      if (path === '/menu') return Promise.resolve({ menu_version: 1, eta_base_min: 30, categories: [] });
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({ ok: true });
+    render(
+      <I18nProvider>
+        <KitchenKdsPortal />
+      </I18nProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /MARK PACKED \(5s\)/i }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(screen.getAllByText(/PACKING IN \ds\.\.\./i).length).toBeGreaterThanOrEqual(1);
+
+    current = [makeKitchenOrder({ id: 'kds-prep', status: 'CANCELLED_BY_COUNTER', version: 6, kds_cancel_acked_at: null })];
+    await act(async () => {
+      handlers['ORDER_EVENT']!();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(screen.queryAllByText(/PACKING IN \ds\.\.\./i)).toHaveLength(0);
+    expect(screen.getByText(/ORDER CANCELLED — STOP COOKING!/i)).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(postSpy.mock.calls.filter(([p]) => String(p).endsWith('/transition'))).toEqual([]);
   });
 });
