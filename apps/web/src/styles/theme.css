@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  /* Typography: zero external font downloads; Android Noto Sans Telugu system fallback */
+  --font-brand: "Playfair Display", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Noto Sans Telugu", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Royal Editorial Express Palette */
+  --color-dark-espresso: #302314;
+  --color-royal-ivory: #FBF4E9;
+  --color-warm-ivory: #EFE8D6;
+  --color-soft-cream: #F3E7CF;
+  --color-crisp-white: #FFFFFF;
+
+  --color-burnt-brown: #643100;
+  --color-burnt-brown-hover: #4E2600;
+  --color-royal-gold: #8F641D;
+  --color-rust-brown: #974900;
+
+  /* Borders & Gold Detailing (never use antique-gold or champagne-gold as body ink on light bg) */
+  --color-antique-gold: #C49C57;
+  --color-royal-bronze: #B0812C;
+  --color-champagne-gold: #F4D484;
+  --color-golden-champagne: #ECC164;
+
+  /* Statutory Food & Operational Semantic Tokens */
+  --color-veg-green: #16823B;
+  --color-prepaid-green: #0F5127;
+  --color-prepaid-soft: #E8F5EC;
+
+  --color-non-veg-red: #BF3E0A;
+  --color-danger-soft: #FDECE6;
+
+  --color-cod-orange: #CA6302;
+  --color-cod-fill: #FFF3E0;
+
+  --color-muted-ink: #544433;
+  --color-offline-bg: #1E293B;
+  --color-offline-ink: #F8FAFC;
+
+  /* Radii & Shadows */
+  --radius-card: 10px;
+  --radius-btn: 8px;
+  --radius-pill: 9999px;
+  --shadow-warm: 0 4px 20px rgba(48, 35, 20, 0.08);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-royal-ivory);
+    color: var(--color-dark-espresso);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-royal-ivory);
+    color: var(--color-dark-espresso);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.telugu-leading {
+  line-height: 1.5;
+}
+
+/* Color-blind-safe diagonal hatched pattern for COD collect strips */
+.cod-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(202, 99, 2, 0.22),
+    rgba(202, 99, 2, 0.22) 8px,
+    rgba(151, 73, 0, 0.1) 8px,
+    rgba(151, 73, 0, 0.1) 16px
+  );
+}

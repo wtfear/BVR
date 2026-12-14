@@ -1,7 +1,7 @@
 # Session State (living — update after EVERY milestone, CLAUDE.md Rule 7)
 
 ## Now
-- **Active slice:** **3 — IN PROGRESS** (plan `docs/plans/SLICE_3_PLAN.md`, owner-approved 2026-12-14, BD-90: the owner's frontend becomes `apps/web`). Done: 3.0 (plan). Slice 2 CLOSED 2026-12-14 (BD-89); T-14 launch-ops clock started 2026-12-14 (BD-11). Push needs owner approval (BD-10).
+- **Active slice:** **3 — IN PROGRESS** (plan `docs/plans/SLICE_3_PLAN.md`, owner-approved 2026-12-14, BD-90: the owner's frontend becomes `apps/web`). Done: 3.0 (plan), 3.1 (frontend imported with its packages; `pnpm verify:fast` green, unit 940 incl. 31 web). Slice 2 CLOSED 2026-12-14 (BD-89); T-14 launch-ops clock started 2026-12-14 (BD-11). Push needs owner approval (BD-10).
 - **Branch:** `main`, pushed to `origin/main` (`wtfear/BVR`). The owner chose a solo direct-to-main workflow on 2026-12-11 (CLAUDE.md §10): fast-forward pushes only, never force, each push needs `verify:slice2` (pre-push hook, BD-89) and GitHub CI green. `feat/slice-1-domain` is merged and no longer used.
 - **Last verified commit:** Slice 2 exit gate (this commit) — dev DB rebuilt (`db:reset`, `db:migrate` ×2 → 8 then 0 applied, `db:seed`), then `pnpm verify:slice2` ALL PASS (unit 909, pg16 769; routes conformance; AT ledger; RT register 14 rows; boot smoke healthz/readyz/zones 200). `origin/main` is at `4344059` (BD-88); this commit is not pushed yet (BD-10). ESLint ignores `.claude/**`, so a Claude worktree cannot break the gate.
 - **Base:** `main` @ `3753e28` ("Stitch prompts Updated").

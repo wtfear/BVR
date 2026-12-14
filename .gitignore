@@ -11,3 +11,6 @@ coverage/
 dev-media/
 .DS_Store
 Thumbs.db
+apps/web/qa-screenshots/
+apps/web/test-results/
+apps/web/playwright-report/

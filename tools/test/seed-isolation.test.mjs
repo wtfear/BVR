@@ -16,6 +16,8 @@ function walk(dir) {
 }
 const files = SRC.flatMap((d) => walk(join(root, d)));
 const rel = (p) => p.slice(root.length).split(sep).join('/');
+// Test files colocated with web source (apps/web/src/__tests__) are not runtime source.
+const isTest = (p) => /\/__tests__\//.test(rel(p));
 const isSeed = (p) => /packages\/db\/src\/(seed\.ts|cli\/seed\.ts)$/.test(rel(p));
 
 describe('seed isolation (BD-51)', () => {
@@ -28,7 +30,7 @@ describe('seed isolation (BD-51)', () => {
     expect(importers.map(rel)).toEqual([]);
   });
   it('no runtime source hardcodes a zone radius', () => {
-    const bad = files.filter((p) => !isSeed(p) && /radius_m\s*[:=]\s*\d|\b5000\b.*radius|radius.*\b5000\b/i.test(readFileSync(p, 'utf8')));
+    const bad = files.filter((p) => !isSeed(p) && !isTest(p) && /radius_m\s*[:=]\s*\d|\b5000\b.*radius|radius.*\b5000\b/i.test(readFileSync(p, 'utf8')));
     expect(bad.map(rel)).toEqual([]);
   });
 });

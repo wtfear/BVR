@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Bangaru Vakili monogram">
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="#302314" />
+  <rect x="38" y="38" width="436" height="436" rx="76" fill="none" stroke="#C49C57" stroke-width="10" />
+  <rect x="58" y="58" width="396" height="396" rx="60" fill="none" stroke="#C49C57" stroke-opacity="0.7" stroke-width="4" />
+  <text
+    x="256"
+    y="324"
+    text-anchor="middle"
+    fill="#F4D484"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="220"
+    font-weight="700"
+    letter-spacing="-6"
+  >BV</text>
+</svg>

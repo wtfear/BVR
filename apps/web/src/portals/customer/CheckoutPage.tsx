@@ -1,0 +1,1471 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import { ApiClientError, apiClient } from '../../api/client';
+import type {
+  AddressLabel,
+  AddressRecord,
+  AddressesResponse,
+  CheckoutSummary,
+  CodInitResponse,
+  CreateSessionResponse,
+  CustomerMeResponse,
+  DetailsResponse,
+  MenuResponse,
+  OrderPlacedResponse,
+  PrepaidResponse,
+  PricingBreakdown,
+  PublicZone,
+  StoreAvailabilityResponse,
+  ZonesResponse,
+} from '../../api/types';
+import { FssaiIcon } from '../../components/ui/FssaiIcon';
+import { ChevronLeftIcon, ClockIcon, ShieldCheckIcon } from '../../components/ui/Icons';
+import {
+  EmptyState,
+  ErrorBanner,
+  OfflineBanner,
+  SkeletonCard,
+} from '../../components/ui/StatePrimitives';
+import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { CUSTOMER_COPY } from './copy';
+import {
+  clearCheckoutDraft,
+  EMPTY_CHECKOUT_DRAFT,
+  readCheckoutDraft,
+  readStoredSessionId,
+  useCustomerCart,
+  writeCheckoutDraft,
+  writeStoredPaymentAttempt,
+  writeStoredSessionId,
+  type CheckoutDraft,
+} from './CustomerCartContext';
+import {
+  COD_CAP_PAISE,
+  DEFAULT_DELIVERY_FEE_PAISE,
+  DEFAULT_FREE_DELIVERY_PAISE,
+  DEFAULT_MOV_PAISE,
+  DPDP_CONSENT_VERSION,
+  extractIndian10Digits,
+  formatApiError,
+  formatInr,
+  getOrCreateScopedKey,
+  isValidIndianMobile,
+  isValidUuid,
+  shouldKeepIdempotencyKeyOnError,
+  type ScopedIdempotencyKey,
+} from './format';
+import { launchCashfreeCheckout } from './sdk';
+import { TurnstileWidget } from './TurnstileWidget';
+
+const NALGONDA_LOCALITIES = [
+  'Ramagiri',
+  'Prakasham Bazar',
+  'Clock Tower',
+  'Devarakonda Road',
+  'Manyamchalka',
+  'Savarigudem',
+];
+
+const ADDRESS_LABELS: AddressLabel[] = ['Home', 'Work', 'Other'];
+
+export function CheckoutPage() {
+  const { locale, pickText } = useI18n();
+  const copy = CUSTOMER_COPY[locale];
+  const [, setLocation] = useLocation();
+  const {
+    entries,
+    specialInstructions,
+    subtotalPaise,
+    menuVersion,
+    setMenuVersion,
+    addOrIncrement,
+    removeVariants,
+    setSpecialInstructions,
+    syncFromServerPrices,
+    clearCart,
+  } = useCustomerCart();
+
+  const [step, setStep] = useState<'details' | 'payment'>('details');
+  const [sid, setSid] = useState<string | null>(() => {
+    const raw = readStoredSessionId();
+    return raw && isValidUuid(raw) ? raw : null;
+  });
+  const [summary, setSummary] = useState<CheckoutSummary | null>(null);
+  const [detailsResult, setDetailsResult] = useState<DetailsResponse | null>(null);
+  const [availability, setAvailability] = useState<StoreAvailabilityResponse | null>(null);
+  const [zones, setZones] = useState<PublicZone[]>([]);
+  const [customerMe, setCustomerMe] = useState<CustomerMeResponse | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<AddressRecord[]>([]);
+
+  const [draft, setDraft] = useState<CheckoutDraft>(readCheckoutDraft);
+  const [saveAddressChecked, setSaveAddressChecked] = useState(false);
+  const [dpdpConsent, setDpdpConsent] = useState(false); // Unchecked by default per DPDP Rule 3
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'error'>('idle');
+
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+  const [bootLoading, setBootLoading] = useState(true);
+  const [syncingCart, setSyncingCart] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
+  const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
+  const [movShortfallPaise, setMovShortfallPaise] = useState<number | null>(null);
+
+  // Payment Step 2 states
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [codOtpPending, setCodOtpPending] = useState(false);
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [otpCountdownSec, setOtpCountdownSec] = useState(300);
+  const [codFirstOrderBlocked, setCodFirstOrderBlocked] = useState(false);
+  const sidRef = useRef(sid);
+  sidRef.current = sid;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const cartDirtyRef = useRef(false);
+  const cartSyncTimerRef = useRef<number | null>(null);
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const submitLockRef = useRef(false);
+  const prepaidKeyRef = useRef<ScopedIdempotencyKey | null>(null);
+  const codKeyRef = useRef<ScopedIdempotencyKey | null>(null);
+  const codOtpKeyRef = useRef<ScopedIdempotencyKey | null>(null);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    writeCheckoutDraft(draft);
+  }, [draft]);
+
+  useEffect(() => {
+    if (!codOtpPending) return;
+    const timer = window.setInterval(() => {
+      setOtpCountdownSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [codOtpPending]);
+
+  const ensureSessionAndSyncCart = useCallback(
+    async (
+      currentSid: string | null,
+      forceNew = false,
+      preserveError = false,
+    ): Promise<string | null> => {
+      if (entries.length === 0) return null;
+      setSyncingCart(true);
+      try {
+        let activeSid = !forceNew && currentSid && isValidUuid(currentSid) ? currentSid : null;
+        if (!activeSid) {
+          const created = await apiClient.post<CreateSessionResponse>(
+            '/checkout/sessions',
+            {},
+            { staffAuth: false },
+          );
+          activeSid = created.session_id;
+          sidRef.current = activeSid;
+          setSid(activeSid);
+          writeStoredSessionId(activeSid);
+          setMenuVersion(created.menu_version);
+        }
+
+        const payload = {
+          items: entries.map((e) => ({ variant_id: e.variant_id, qty: e.qty })),
+          ...(specialInstructions.trim()
+            ? { special_instructions: specialInstructions.trim() }
+            : {}),
+        };
+
+        try {
+          const nextSummary = await apiClient.patch<CheckoutSummary>(
+            `/checkout/sessions/${encodeURIComponent(activeSid)}/cart`,
+            payload,
+            { staffAuth: false },
+          );
+          cartDirtyRef.current = false;
+          setSummary(nextSummary);
+          setMenuVersion(nextSummary.menu_version);
+          if (!preserveError && stepRef.current === 'details') {
+            setUnavailableIds([]);
+            setMovShortfallPaise(null);
+            setErrorBox(null);
+          }
+          return activeSid;
+        } catch (err) {
+          if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
+            setDetailsResult(null);
+            const recreated = await apiClient.post<CreateSessionResponse>(
+              '/checkout/sessions',
+              {},
+              { staffAuth: false },
+            );
+            sidRef.current = recreated.session_id;
+            setSid(recreated.session_id);
+            writeStoredSessionId(recreated.session_id);
+            setMenuVersion(recreated.menu_version);
+            const retried = await apiClient.patch<CheckoutSummary>(
+              `/checkout/sessions/${encodeURIComponent(recreated.session_id)}/cart`,
+              payload,
+              { staffAuth: false },
+            );
+            cartDirtyRef.current = false;
+            setSummary(retried);
+            setMenuVersion(retried.menu_version);
+            if (!preserveError && stepRef.current === 'details') {
+              setUnavailableIds([]);
+              setMovShortfallPaise(null);
+              setErrorBox(null);
+            }
+            return recreated.session_id;
+          }
+          throw err;
+        }
+      } catch (err) {
+        if (err instanceof ApiClientError) {
+          if (err.code === 'ITEM_OUT_OF_STOCK') {
+            const ids = Array.isArray(err.details?.unavailable_variant_ids)
+              ? (err.details.unavailable_variant_ids as string[])
+              : [];
+            setUnavailableIds(ids);
+          } else if (err.code === 'BELOW_MINIMUM_ORDER_VALUE') {
+            const shortfall =
+              typeof err.details?.shortfall_paise === 'number'
+                ? err.details.shortfall_paise
+                : Math.max(0, DEFAULT_MOV_PAISE - subtotalPaise);
+            setMovShortfallPaise(shortfall);
+          } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
+            try {
+              const latestMenu = await apiClient.get<MenuResponse>('/menu', { staffAuth: false });
+              setMenuVersion(latestMenu.menu_version);
+              const priceUpdates = latestMenu.categories.flatMap((c) =>
+                c.items.flatMap((i) =>
+                  i.variants.map((v) => ({ variant_id: v.id, unit_price_paise: v.price_paise })),
+                ),
+              );
+              syncFromServerPrices(priceUpdates);
+            } catch {
+              // Ignore secondary refresh error.
+            }
+          } else if (err.code === 'STORE_CLOSED') {
+            void apiClient
+              .get<StoreAvailabilityResponse>('/store/availability', { staffAuth: false })
+              .then(setAvailability)
+              .catch(() => {});
+          }
+        }
+        setErrorBox(formatApiError(err, locale));
+        return null;
+      } finally {
+        setSyncingCart(false);
+      }
+    },
+    [entries, specialInstructions, subtotalPaise, locale, setMenuVersion, syncFromServerPrices],
+  );
+
+  // Boot: silently check returning customer (#A-10 + #18), availability (#1), zones (#3), and checkout session (#4/#5).
+  useEffect(() => {
+    let active = true;
+    setBootLoading(true);
+
+    const boot = async () => {
+      const [availRes, zonesRes, meRes] = await Promise.all([
+        apiClient
+          .get<StoreAvailabilityResponse>('/store/availability', { staffAuth: false })
+          .catch(() => null),
+        apiClient
+          .get<ZonesResponse>('/zones', { staffAuth: false })
+          .catch(() => ({ zones: [] as PublicZone[] })),
+        apiClient
+          .get<CustomerMeResponse>('/customer/me', { staffAuth: false })
+          .catch(() => null),
+      ]);
+
+      if (!active) return;
+      if (availRes) setAvailability(availRes);
+      setZones(zonesRes.zones);
+
+      if (meRes) {
+        setCustomerMe(meRes);
+        const addrRes = await apiClient
+          .get<AddressesResponse>('/customer/addresses', { staffAuth: false })
+          .catch(() => ({ addresses: meRes.saved_addresses }));
+        if (!active) return;
+        setSavedAddresses(addrRes.addresses);
+
+        const firstAddr = addrRes.addresses[0];
+        setDraft((prev) => ({
+          ...prev,
+          customer_name: prev.customer_name || meRes.name || '',
+          ...(firstAddr && !prev.house_no
+            ? {
+                label: firstAddr.label,
+                house_no: firstAddr.house_no,
+                colony_or_street: firstAddr.colony_or_street,
+                landmark: firstAddr.landmark,
+                area_tag: firstAddr.area_tag,
+                lat: firstAddr.lat,
+                lng: firstAddr.lng,
+              }
+            : {}),
+        }));
+      }
+
+      if (entries.length > 0) {
+        const storedSid = readStoredSessionId();
+        await ensureSessionAndSyncCart(storedSid && isValidUuid(storedSid) ? storedSid : null);
+      }
+      if (active) setBootLoading(false);
+    };
+
+    void boot();
+    return () => {
+      active = false;
+    };
+    // Run on initial /checkout mount; cart changes sync via dedicated effect below.
+  }, []);
+
+  // Re-sync cart when quantities or cooking note change after boot.
+  useEffect(() => {
+    if (bootLoading || entries.length === 0) return;
+    cartDirtyRef.current = true;
+    setDetailsResult(null);
+    if (cartSyncTimerRef.current !== null) {
+      window.clearTimeout(cartSyncTimerRef.current);
+    }
+    cartSyncTimerRef.current = window.setTimeout(() => {
+      cartSyncTimerRef.current = null;
+      if (stepRef.current === 'details') {
+        void ensureSessionAndSyncCart(sidRef.current);
+      }
+    }, 250);
+    return () => {
+      if (cartSyncTimerRef.current !== null) {
+        window.clearTimeout(cartSyncTimerRef.current);
+        cartSyncTimerRef.current = null;
+      }
+    };
+  }, [entries, specialInstructions]);
+
+  const activePricing: PricingBreakdown | null =
+    detailsResult?.pricing ?? summary?.pricing ?? null;
+  const primaryZone = zones[0] ?? null;
+  const movPaise = primaryZone?.min_order_value_paise ?? DEFAULT_MOV_PAISE;
+  const freeThresholdPaise =
+    primaryZone !== null ? primaryZone.free_delivery_above_paise : DEFAULT_FREE_DELIVERY_PAISE;
+  const defaultFeePaise = primaryZone?.delivery_fee_paise ?? DEFAULT_DELIVERY_FEE_PAISE;
+  const checkoutAllowed = availability?.checkout_allowed ?? true;
+
+  const localityOptions = useMemo(() => {
+    const names = new Set<string>(NALGONDA_LOCALITIES);
+    for (const z of zones) {
+      if (z.name) names.add(z.name);
+    }
+    if (draft.area_tag) names.add(draft.area_tag);
+    return Array.from(names);
+  }, [zones, draft.area_tag]);
+
+  const handleSelectSavedAddress = (addr: AddressRecord) => {
+    setDraft((prev) => ({
+      ...prev,
+      label: addr.label,
+      house_no: addr.house_no,
+      colony_or_street: addr.colony_or_street,
+      landmark: addr.landmark,
+      area_tag: addr.area_tag,
+      lat: addr.lat,
+      lng: addr.lng,
+    }));
+  };
+
+  const handleDeleteSavedAddress = async (addrId: string) => {
+    if (!isValidUuid(addrId)) return;
+    try {
+      await apiClient.delete(`/customer/addresses/${encodeURIComponent(addrId)}`, {
+        staffAuth: false,
+      });
+      setSavedAddresses((prev) => prev.filter((a) => a.id !== addrId));
+    } catch (err) {
+      setErrorBox(formatApiError(err, locale));
+    }
+  };
+
+  const handleClearSavedSession = async () => {
+    try {
+      await apiClient.post('/customer/logout', {}, { staffAuth: false });
+    } catch {
+      // Ignore optional cookie logout errors.
+    }
+    clearCheckoutDraft();
+    clearCart();
+    writeStoredSessionId(null);
+    writeStoredPaymentAttempt(null);
+    prepaidKeyRef.current = null;
+    codKeyRef.current = null;
+    codOtpKeyRef.current = null;
+    setSid(null);
+    setSummary(null);
+    setCustomerMe(null);
+    setSavedAddresses([]);
+    setDraft(EMPTY_CHECKOUT_DRAFT);
+    setDetailsResult(null);
+    setTurnstileToken(null);
+    setCodOtpPending(false);
+    setCodFirstOrderBlocked(false);
+    setErrorBox(null);
+    setStep('details');
+  };
+
+  const handleCaptureGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('error');
+      return;
+    }
+    setGpsStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setDraft((prev) => ({
+          ...prev,
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        }));
+        setGpsStatus('idle');
+      },
+      () => setGpsStatus('error'),
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  };
+
+  const handleSubmitDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorBox(null);
+
+    if (!checkoutAllowed) {
+      setErrorBox({
+        code: 'STORE_CLOSED',
+        message: copy.storeClosedBrowse,
+      });
+      return;
+    }
+    if (!dpdpConsent) {
+      setErrorBox({
+        code: 'DPDP_CONSENT_REQUIRED',
+        message:
+          locale === 'te'
+            ? 'కొనసాగడానికి దయచేసి DPDP సమ్మతి చెక్‌బాక్స్‌ను టిక్ చేయండి.'
+            : 'Please accept the DPDP consent notice to continue.',
+      });
+      return;
+    }
+    if (!draft.customer_name.trim()) {
+      setErrorBox({ code: 'VALIDATION_ERROR', message: 'Please enter your name.' });
+      return;
+    }
+    if (!isValidIndianMobile(draft.phone)) {
+      setErrorBox({
+        code: 'INVALID_PHONE_NUMBER',
+        message: 'Enter a valid 10-digit Indian mobile number.',
+      });
+      return;
+    }
+    if (
+      !draft.house_no.trim() ||
+      draft.colony_or_street.trim().length < 3 ||
+      draft.landmark.trim().length < 3 ||
+      draft.area_tag.trim().length < 2
+    ) {
+      setErrorBox({
+        code: 'VALIDATION_ERROR',
+        message: 'Please complete house number, street (3+ chars), and nearby landmark (3+ chars).',
+      });
+      return;
+    }
+
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    setSubmitting(true);
+    try {
+      if (cartSyncTimerRef.current !== null) {
+        window.clearTimeout(cartSyncTimerRef.current);
+        cartSyncTimerRef.current = null;
+      }
+      let activeSid = sidRef.current && isValidUuid(sidRef.current) ? sidRef.current : null;
+      if (!activeSid || cartDirtyRef.current) {
+        activeSid = await ensureSessionAndSyncCart(activeSid, false, true);
+        if (!activeSid) {
+          return;
+        }
+      }
+
+      const addressPayload = {
+        label: draft.label,
+        house_no: draft.house_no.trim(),
+        colony_or_street: draft.colony_or_street.trim(),
+        landmark: draft.landmark.trim(),
+        area_tag: draft.area_tag.trim(),
+        ...(draft.lat !== undefined && draft.lng !== undefined
+          ? { lat: draft.lat, lng: draft.lng }
+          : {}),
+      };
+
+      const res = await apiClient.post<DetailsResponse>(
+        `/checkout/sessions/${encodeURIComponent(activeSid)}/details`,
+        {
+          customer_name: draft.customer_name.trim(),
+          phone: extractIndian10Digits(draft.phone),
+          address: addressPayload,
+          dpdp_consent: true,
+          dpdp_consent_version: DPDP_CONSENT_VERSION,
+        },
+        { staffAuth: false },
+      );
+
+      if (saveAddressChecked && customerMe && savedAddresses.length < 3) {
+        void apiClient
+          .post<{ address: AddressRecord }>('/customer/addresses', addressPayload, {
+            staffAuth: false,
+          })
+          .then((saved) => setSavedAddresses((prev) => [saved.address, ...prev].slice(0, 3)))
+          .catch(() => {});
+      }
+
+      setDetailsResult(res);
+      setCodFirstOrderBlocked(false);
+      setCodOtpPending(false);
+      setTurnstileToken(null);
+      setStep('payment');
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
+        setDetailsResult(null);
+        await ensureSessionAndSyncCart(null, true, true);
+      }
+      setErrorBox(formatApiError(err, locale));
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const navigateOrderPlaced = (placed: OrderPlacedResponse) => {
+    prepaidKeyRef.current = null;
+    codKeyRef.current = null;
+    codOtpKeyRef.current = null;
+    clearCart();
+    clearCheckoutDraft();
+    setLocation(`/order/${placed.order_id}?t=${encodeURIComponent(placed.status_token)}`);
+  };
+
+  const handlePayViaUpi = async () => {
+    if (!sid || !isValidUuid(sid) || submitLockRef.current) return;
+    submitLockRef.current = true;
+    setErrorBox(null);
+    setSubmitting(true);
+    const idempotencyKey = getOrCreateScopedKey(prepaidKeyRef, `${sid}:${menuVersion}`);
+    try {
+      const res = await apiClient.post<PrepaidResponse>(
+        `/checkout/sessions/${encodeURIComponent(sid)}/prepaid`,
+        { menu_version: menuVersion },
+        { idempotent: true, idempotencyKey, staffAuth: false },
+      );
+      prepaidKeyRef.current = null;
+      writeStoredPaymentAttempt({
+        sid,
+        attempt_id: res.attempt_id,
+        gateway_order_id: res.gateway_order_id,
+        menu_version: menuVersion,
+      });
+
+      await launchCashfreeCheckout(res.payment_session_id);
+      setLocation(
+        `/order/return?sid=${encodeURIComponent(sid)}&aid=${encodeURIComponent(res.attempt_id)}`,
+      );
+    } catch (err) {
+      if (!shouldKeepIdempotencyKeyOnError(err)) {
+        prepaidKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError) {
+        if (err.code === 'ITEM_OUT_OF_STOCK') {
+          const ids = Array.isArray(err.details?.unavailable_variant_ids)
+            ? (err.details.unavailable_variant_ids as string[])
+            : [];
+          if (ids.length > 0) setUnavailableIds(ids);
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'SESSION_EXPIRED') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(null, true, true);
+        }
+      }
+      setErrorBox(formatApiError(err, locale));
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const codUnlockedViaCookie = detailsResult?.cod_unlocked_via_cookie ?? false;
+  const grandTotalPaise = activePricing?.total_paise ?? subtotalPaise;
+  const overCodCap = grandTotalPaise > COD_CAP_PAISE;
+
+  const handlePlaceCod = async () => {
+    if (!sid || !isValidUuid(sid) || overCodCap || codFirstOrderBlocked || submitLockRef.current) {
+      return;
+    }
+    setErrorBox(null);
+
+    if (!codUnlockedViaCookie && !turnstileToken) {
+      setErrorBox({
+        code: 'TURNSTILE_FAILED',
+        message: 'Please complete the human verification check first.',
+      });
+      return;
+    }
+
+    submitLockRef.current = true;
+    setSubmitting(true);
+    const idempotencyKey = getOrCreateScopedKey(
+      codKeyRef,
+      `${sid}:${menuVersion}:${codUnlockedViaCookie ? 'cookie' : 'otp'}`,
+    );
+    try {
+      const res = await apiClient.post<CodInitResponse>(
+        `/checkout/sessions/${encodeURIComponent(sid)}/cod`,
+        {
+          menu_version: menuVersion,
+          ...(codUnlockedViaCookie ? {} : { turnstile_token: turnstileToken ?? undefined }),
+        },
+        { idempotent: true, idempotencyKey, staffAuth: false },
+      );
+      codKeyRef.current = null;
+
+      if ('order_id' in res) {
+        navigateOrderPlaced(res);
+        return;
+      }
+      if (res.status === 'UPI_REQUIRED_FIRST_ORDER') {
+        setCodFirstOrderBlocked(true);
+        return;
+      }
+      if (res.status === 'COD_OTP_PENDING') {
+        setTurnstileToken(null);
+        setCodOtpPending(true);
+        setOtpCountdownSec(300);
+        setOtpDigits(['', '', '', '', '', '']);
+      }
+    } catch (err) {
+      if (!shouldKeepIdempotencyKeyOnError(err)) {
+        codKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError) {
+        if (err.code === 'TURNSTILE_FAILED') {
+          setTurnstileResetKey((k) => k + 1);
+        } else if (err.code === 'ITEM_OUT_OF_STOCK') {
+          const ids = Array.isArray(err.details?.unavailable_variant_ids)
+            ? (err.details.unavailable_variant_ids as string[])
+            : [];
+          if (ids.length > 0) setUnavailableIds(ids);
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'SESSION_EXPIRED') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(null, true, true);
+        }
+      }
+      setErrorBox(formatApiError(err, locale));
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyCodOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sid || !isValidUuid(sid) || submitLockRef.current) return;
+    const otp = otpDigits.join('');
+    if (!/^\d{6}$/.test(otp)) {
+      setErrorBox({
+        code: 'INVALID_OTP',
+        message: 'Enter the 6-digit WhatsApp OTP.',
+      });
+      return;
+    }
+
+    submitLockRef.current = true;
+    setErrorBox(null);
+    setSubmitting(true);
+    const idempotencyKey = getOrCreateScopedKey(codOtpKeyRef, `${sid}:${otp}`);
+    try {
+      const placed = await apiClient.post<OrderPlacedResponse>(
+        `/checkout/sessions/${encodeURIComponent(sid)}/cod/verify-otp`,
+        { otp },
+        { idempotent: true, idempotencyKey, staffAuth: false },
+      );
+      codOtpKeyRef.current = null;
+      navigateOrderPlaced(placed);
+    } catch (err) {
+      if (!shouldKeepIdempotencyKeyOnError(err)) {
+        codOtpKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError) {
+        if (err.code === 'ITEM_OUT_OF_STOCK') {
+          const ids = Array.isArray(err.details?.unavailable_variant_ids)
+            ? (err.details.unavailable_variant_ids as string[])
+            : [];
+          if (ids.length > 0) setUnavailableIds(ids);
+          setStep('details');
+          setDetailsResult(null);
+          setCodOtpPending(false);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
+          setStep('details');
+          setDetailsResult(null);
+          setCodOtpPending(false);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'SESSION_EXPIRED') {
+          setStep('details');
+          setDetailsResult(null);
+          setCodOtpPending(false);
+          void ensureSessionAndSyncCart(null, true, true);
+        }
+      }
+      setErrorBox(formatApiError(err, locale));
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleOtpInput = (idx: number, rawVal: string) => {
+    const clean = rawVal.replace(/\D/g, '');
+    if (clean.length > 1) {
+      const chars = clean.slice(0, 6).split('');
+      const next = ['', '', '', '', '', ''];
+      chars.forEach((c, i) => {
+        next[i] = c;
+      });
+      setOtpDigits(next);
+      otpRefs.current[Math.min(5, chars.length)]?.focus();
+      return;
+    }
+    const next = [...otpDigits];
+    next[idx] = clean;
+    setOtpDigits(next);
+    if (clean && idx < 5) {
+      otpRefs.current[idx + 1]?.focus();
+    }
+  };
+
+  const formattedCountdown = `${String(Math.floor(otpCountdownSec / 60)).padStart(2, '0')}:${String(
+    otpCountdownSec % 60,
+  ).padStart(2, '0')}`;
+
+  if (entries.length === 0) {
+    return (
+      <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso">
+        <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
+          <div className="mx-auto flex max-w-[390px] items-center justify-between gap-2">
+            <Link href="/" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
+              <ChevronLeftIcon size={20} />
+              <span className="font-brand text-base font-bold">{copy.checkoutTitle}</span>
+            </Link>
+            <LanguageToggle />
+          </div>
+        </header>
+        <main className="mx-auto max-w-[390px] px-4 py-8">
+          <EmptyState
+            title={copy.emptyCartTitle}
+            description={copy.emptyCartBody}
+            actionLabel={copy.browseMenu}
+            onAction={() => setLocation('/')}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`min-h-screen w-full bg-royal-ivory text-dark-espresso ${
+        step === 'details' ? 'pb-0 flex flex-col' : 'pb-10'
+      }`}
+    >
+      {/* Compact Dark Espresso Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
+        <div className="mx-auto max-w-[390px]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                aria-label={step === 'payment' ? 'Back to checkout details' : 'Back to menu'}
+                onClick={() => {
+                  if (step === 'payment') {
+                    setStep('details');
+                    setDetailsResult(null);
+                    setCodOtpPending(false);
+                    setTurnstileToken(null);
+                    setErrorBox(null);
+                  } else {
+                    setLocation('/');
+                  }
+                }}
+                className="-ml-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-royal-ivory hover:bg-white/10"
+              >
+                <ChevronLeftIcon size={20} />
+              </button>
+              <div className="min-w-0">
+                <h1 className="m-0 truncate font-brand text-base font-bold text-champagne-gold">
+                  {step === 'payment' ? copy.selectPaymentTitle : copy.checkoutTitle}
+                </h1>
+                <span className="text-[11px] font-semibold text-royal-ivory/90 tabular-nums">
+                  {step === 'payment' ? copy.step2Of2 : copy.step1Of2}
+                </span>
+              </div>
+            </div>
+            <LanguageToggle />
+          </div>
+
+          {step === 'payment' && detailsResult ? (
+            <div className="mt-2 flex items-center justify-end">
+              <span className="rounded-full border border-antique-gold/50 px-2.5 py-0.5 text-xs font-semibold text-royal-ivory tabular-nums">
+                {detailsResult.area_tag} · {formatInr(grandTotalPaise)}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </header>
+
+      {!isOnline ? <OfflineBanner /> : null}
+
+      {availability && !checkoutAllowed ? (
+        <div role="status" className="border-b border-antique-gold bg-soft-cream px-4 py-2.5">
+          <div className="mx-auto flex max-w-[390px] items-center gap-2 text-xs font-bold text-rust-brown">
+            <ClockIcon size={16} className="shrink-0" />
+            <span>
+              {copy.storeClosedPrefix}{' '}
+              {availability.next_open_ist ? `${copy.opensAt} ${availability.next_open_ist} IST` : ''}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="mx-auto max-w-[390px]">
+        {errorBox ? (
+          <div className="px-4 pt-4 space-y-2">
+            <ErrorBanner
+              code={errorBox.code}
+              message={errorBox.message}
+              onRetry={
+                unavailableIds.length > 0
+                  ? () => {
+                      removeVariants(unavailableIds);
+                      setUnavailableIds([]);
+                      setErrorBox(null);
+                    }
+                  : () => void ensureSessionAndSyncCart(sid)
+              }
+              retryLabel={unavailableIds.length > 0 ? copy.removeUnavailable : undefined}
+            />
+          </div>
+        ) : null}
+
+        {bootLoading ? (
+          <div className="space-y-3 px-4 py-4">
+            <SkeletonCard lines={3} />
+            <SkeletonCard lines={4} />
+          </div>
+        ) : step === 'details' ? (
+          <form onSubmit={(e) => void handleSubmitDetails(e)}>
+            {/* Cart Rows (1px #C49C57/35 hairlines) */}
+            <section aria-label="Cart items" className="px-4 pt-2">
+              {entries.map((entry) => {
+                const isOos = unavailableIds.includes(entry.variant_id);
+                const serverLine = summary?.lines.find((l) => l.variant_id === entry.variant_id);
+                const lineTotal = serverLine
+                  ? serverLine.line_total_paise
+                  : entry.unit_price_paise * entry.qty;
+
+                return (
+                  <div
+                    key={entry.variant_id}
+                    className={`flex items-center justify-between gap-3 border-b border-antique-gold/35 py-3.5 ${
+                      isOos ? 'bg-danger-soft/70 -mx-2 px-2 rounded' : ''
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <FssaiIcon dietType={entry.diet_type} size={16} className="mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="telugu-leading m-0 text-sm font-bold text-dark-espresso">
+                          {pickText(entry.name, entry.name_te)}{' '}
+                          {entry.variant_label !== 'Standard' ? (
+                            <span className="font-semibold text-muted-ink">
+                              [{pickText(entry.variant_label, entry.variant_label_te)}]
+                            </span>
+                          ) : null}
+                        </p>
+                        {isOos ? (
+                          <span className="text-[11px] font-bold text-non-veg-red">
+                            Sold out — remove to continue
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <div
+                        role="group"
+                        aria-label={`${entry.name} quantity`}
+                        className="flex min-h-[44px] items-center gap-1 rounded bg-burnt-brown px-1 text-sm font-bold text-royal-ivory"
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${entry.name}`}
+                          onClick={() => addOrIncrement(entry, -1)}
+                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
+                        >
+                          −
+                        </button>
+                        <span className="w-5 text-center tabular-nums">{entry.qty}</span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${entry.name}`}
+                          onClick={() => addOrIncrement(entry, 1)}
+                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className="w-14 text-right text-sm font-bold text-dark-espresso tabular-nums">
+                        {formatInr(lineTotal)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Cooking Note */}
+              <div className="py-3.5 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="cooking-note" className="text-xs font-bold text-dark-espresso">
+                    {copy.cookingNoteLabel}
+                  </label>
+                  <span className="text-[11px] text-muted-ink tabular-nums">
+                    {specialInstructions.length}/150
+                  </span>
+                </div>
+                <input
+                  id="cooking-note"
+                  type="text"
+                  maxLength={150}
+                  value={specialInstructions}
+                  onChange={(e) => setSpecialInstructions(e.target.value)}
+                  placeholder={copy.cookingNotePlaceholder}
+                  className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso placeholder:text-muted-ink focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                />
+              </div>
+            </section>
+
+            {/* Server-Calculated Pricing Summary Strip (#F3E7CF) */}
+            <section
+              aria-label="Pricing breakdown"
+              className="border-y border-antique-gold/35 bg-soft-cream px-4 py-3.5 space-y-2"
+            >
+              <div className="flex items-center justify-between text-sm">
+                <span>{copy.itemSubtotal}</span>
+                <span className="font-bold tabular-nums">
+                  {formatInr(activePricing?.subtotal_paise ?? subtotalPaise)}
+                </span>
+              </div>
+
+              {(activePricing?.packaging_fee_paise ?? 0) > 0 ? (
+                <div className="flex items-center justify-between text-sm">
+                  <span>{copy.packagingFee}</span>
+                  <span className="font-bold tabular-nums">
+                    {formatInr(activePricing?.packaging_fee_paise ?? 0)}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between text-sm">
+                  <div className="flex items-center gap-2">
+                    <span>{copy.deliveryFee}</span>
+                    {activePricing && activePricing.delivery_fee_paise === 0 ? (
+                      <span className="rounded-full bg-veg-green px-2 py-0.5 text-[11px] font-bold text-crisp-white tabular-nums">
+                        {copy.freePill}
+                        {freeThresholdPaise ? ` (≥ ${formatInr(freeThresholdPaise)})` : ''}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="font-bold tabular-nums">
+                    {activePricing
+                      ? formatInr(activePricing.delivery_fee_paise)
+                      : formatInr(defaultFeePaise)}
+                  </span>
+                </div>
+                <p className="m-0 text-[11px] text-muted-ink tabular-nums">
+                  Min {formatInr(movPaise)} · Std {formatInr(defaultFeePaise)}
+                  {freeThresholdPaise ? ` below ${formatInr(freeThresholdPaise)}` : ''}
+                </p>
+              </div>
+
+              {activePricing ? (
+                <div className="flex items-center justify-between border-b border-antique-gold/35 pb-2 text-xs text-muted-ink">
+                  <span>
+                    {copy.gstLabel}{' '}
+                    {activePricing.gst_mode === 'INCLUSIVE' ? copy.gstIncluded : ''}
+                  </span>
+                  <span className="tabular-nums">
+                    {formatInr(activePricing.cgst_paise + activePricing.sgst_paise, true)}
+                  </span>
+                </div>
+              ) : null}
+
+              {activePricing && activePricing.round_off_paise !== 0 ? (
+                <div className="flex items-center justify-between text-xs text-muted-ink">
+                  <span>{copy.roundOff}</span>
+                  <span className="tabular-nums">{formatInr(activePricing.round_off_paise, true)}</span>
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-between pt-0.5 text-base font-extrabold text-dark-espresso">
+                <span>{copy.grandTotal}</span>
+                <span className="tabular-nums">
+                  {syncingCart ? '…' : formatInr(grandTotalPaise)}
+                </span>
+              </div>
+
+              {movShortfallPaise !== null && movShortfallPaise > 0 ? (
+                <p className="m-0 rounded bg-danger-soft px-2.5 py-1.5 text-xs font-bold text-non-veg-red tabular-nums">
+                  Add {formatInr(movShortfallPaise)} more to meet {formatInr(movPaise)} minimum order.
+                </p>
+              ) : null}
+            </section>
+
+            {/* Nalgonda Landmark-First Address Form */}
+            <section aria-label="Delivery address" className="px-4 py-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="m-0 font-brand text-lg font-bold text-dark-espresso">
+                    {copy.addressTitle}
+                  </h2>
+                  <p className="mt-0.5 mb-0 text-xs text-muted-ink">{copy.addressSubtitle}</p>
+                </div>
+                {customerMe || draft.customer_name || draft.phone || draft.house_no ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearSavedSession()}
+                    className="shrink-0 text-xs font-bold text-rust-brown underline underline-offset-2"
+                  >
+                    {copy.notYouClear}
+                  </button>
+                ) : null}
+              </div>
+
+              {customerMe ? (
+                <div className="rounded-lg border border-veg-green/40 bg-prepaid-soft px-3 py-2 text-xs font-semibold text-prepaid-green tabular-nums">
+                  Signed in as {customerMe.name || 'Customer'} ({customerMe.phone_masked})
+                </div>
+              ) : null}
+
+              {savedAddresses.length > 0 ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Saved addresses">
+                  {savedAddresses.map((addr) => {
+                    const active =
+                      draft.house_no === addr.house_no &&
+                      draft.colony_or_street === addr.colony_or_street;
+                    return (
+                      <div
+                        key={addr.id}
+                        className={`inline-flex items-center rounded-full border text-xs font-semibold ${
+                          active
+                            ? 'border-burnt-brown bg-soft-cream text-dark-espresso'
+                            : 'border-antique-gold/40 bg-warm-ivory text-dark-espresso'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSavedAddress(addr)}
+                          className="px-3 py-1.5 text-left"
+                        >
+                          {addr.label} — {addr.area_tag} ({addr.landmark})
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete saved address ${addr.label}`}
+                          onClick={() => void handleDeleteSavedAddress(addr.id)}
+                          className="pr-2.5 pl-1 py-1.5 text-muted-ink hover:text-non-veg-red"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="cust-name" className="mb-1 block text-xs font-bold">
+                    {copy.nameLabel}
+                  </label>
+                  <input
+                    id="cust-name"
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={draft.customer_name}
+                    onChange={(e) => setDraft({ ...draft, customer_name: e.target.value })}
+                    placeholder="Ramesh Kumar"
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cust-phone" className="mb-1 block text-xs font-bold">
+                    {copy.phoneLabel}
+                  </label>
+                  <input
+                    id="cust-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    required
+                    maxLength={14}
+                    value={draft.phone}
+                    onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                    placeholder="98480 12345"
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso tabular-nums focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  />
+                </div>
+
+                <div>
+                  <span className="mb-1 block text-xs font-bold">{copy.addrTypeLabel}</span>
+                  <div className="flex gap-2">
+                    {ADDRESS_LABELS.map((lbl) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, label: lbl })}
+                        className={`min-h-9 rounded-full border px-3.5 text-xs font-bold ${
+                          draft.label === lbl
+                            ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
+                            : 'border-antique-gold/40 bg-warm-ivory text-dark-espresso'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="addr-house" className="mb-1 block text-xs font-bold">
+                    {copy.houseLabel}
+                  </label>
+                  <input
+                    id="addr-house"
+                    type="text"
+                    required
+                    maxLength={40}
+                    value={draft.house_no}
+                    onChange={(e) => setDraft({ ...draft, house_no: e.target.value })}
+                    placeholder="H.No 4-2-118"
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="addr-street" className="mb-1 block text-xs font-bold">
+                    {copy.streetLabel}
+                  </label>
+                  <input
+                    id="addr-street"
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={draft.colony_or_street}
+                    onChange={(e) => setDraft({ ...draft, colony_or_street: e.target.value })}
+                    placeholder="Ramagiri Main Road"
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="addr-landmark" className="mb-1 block text-xs font-bold">
+                    {copy.landmarkLabel}
+                  </label>
+                  <input
+                    id="addr-landmark"
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={draft.landmark}
+                    onChange={(e) => setDraft({ ...draft, landmark: e.target.value })}
+                    placeholder="Opposite SBI Main Branch"
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="addr-area" className="mb-1 block text-xs font-bold">
+                    {copy.areaLabel}
+                  </label>
+                  <select
+                    id="addr-area"
+                    value={draft.area_tag}
+                    onChange={(e) => setDraft({ ...draft, area_tag: e.target.value })}
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  >
+                    {localityOptions.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCaptureGps}
+                    className="min-h-10 rounded-lg border border-royal-gold px-3 py-1.5 text-xs font-bold text-royal-gold hover:bg-soft-cream"
+                  >
+                    {draft.lat !== undefined
+                      ? `${copy.gpsCaptured} (${draft.lat}, ${draft.lng})`
+                      : gpsStatus === 'locating'
+                        ? 'Locating…'
+                        : copy.useGpsPin}
+                  </button>
+                  {gpsStatus === 'error' ? (
+                    <span className="text-[11px] font-semibold text-non-veg-red">
+                      GPS permission unavailable — landmark is sufficient.
+                    </span>
+                  ) : null}
+                </div>
+
+                {customerMe && savedAddresses.length < 3 ? (
+                  <label className="flex items-center gap-2.5 pt-1 text-xs font-semibold text-dark-espresso">
+                    <input
+                      type="checkbox"
+                      checked={saveAddressChecked}
+                      onChange={(e) => setSaveAddressChecked(e.target.checked)}
+                      className="h-5 w-5 rounded border-antique-gold text-burnt-brown focus:ring-burnt-brown"
+                    />
+                    <span>{copy.saveAddressForLater}</span>
+                  </label>
+                ) : null}
+              </div>
+            </section>
+
+            {/* Unchecked-by-default DPDP Rule 3 Consent (02_NFR_COMPLIANCE.md §5.1) */}
+            <section aria-label="DPDP Act consent" className="px-4 pb-4">
+              <label className="flex items-start gap-3 rounded-[10px] border border-antique-gold/45 bg-soft-cream p-3.5 text-xs leading-relaxed text-dark-espresso">
+                <input
+                  type="checkbox"
+                  checked={dpdpConsent}
+                  onChange={(e) => setDpdpConsent(e.target.checked)}
+                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-burnt-brown text-burnt-brown focus:ring-burnt-brown"
+                />
+                <span>
+                  {copy.dpdpConsent}{' '}
+                  <Link href="/privacy-policy" className="font-bold text-burnt-brown underline">
+                    {copy.privacyPolicyLink}
+                  </Link>
+                  .
+                </span>
+              </label>
+            </section>
+
+            {/* Full-Width Docked Dark Espresso Bar (in-flow below DPDP so zero form fields are obscured) */}
+            <div className="mt-4 w-full border-t border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[0_-4px_18px_rgba(48,35,20,0.12)]">
+              <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
+              <div className="mx-auto flex max-w-[390px] items-center justify-between gap-3 px-4 py-3">
+                <div className="text-sm font-bold tabular-nums">
+                  Total {formatInr(grandTotalPaise)}
+                </div>
+                <button
+                  type="submit"
+                  disabled={
+                    submitting ||
+                    syncingCart ||
+                    !checkoutAllowed ||
+                    !isOnline ||
+                    !dpdpConsent ||
+                    unavailableIds.length > 0 ||
+                    (movShortfallPaise !== null && movShortfallPaise > 0)
+                  }
+                  className="min-h-[44px] rounded-lg bg-golden-champagne px-4 py-2 text-sm font-extrabold text-dark-espresso hover:bg-champagne-gold disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {submitting ? 'Checking…' : copy.continueToPayment}
+                </button>
+              </div>
+            </div>
+          </form>
+        ) : (
+          /* Step 2: Payment Method Selection (C-04) */
+          <div className="px-4 py-4 space-y-4">
+            {/* Primary Payment Sheet — Pay Online via UPI */}
+            <section
+              aria-label="Pay Online via UPI"
+              className="rounded-[10px] border-2 border-burnt-brown bg-crisp-white p-4 shadow-[var(--shadow-warm)] space-y-3.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="m-0 text-base font-bold text-dark-espresso">
+                    {copy.payViaUpiTitle}
+                  </h2>
+                  <span className="mt-1 inline-block rounded-full bg-champagne-gold px-2.5 py-0.5 text-[11px] font-bold text-dark-espresso">
+                    {copy.instantConfirmation}
+                  </span>
+                </div>
+                <ShieldCheckIcon size={20} className="shrink-0 text-veg-green" />
+              </div>
+
+              <p className="m-0 border-t border-antique-gold/30 pt-2.5 text-xs font-medium text-muted-ink">
+                {copy.poweredByCashfree}
+              </p>
+
+              <button
+                type="button"
+                disabled={submitting || !isOnline || !checkoutAllowed}
+                onClick={() => void handlePayViaUpi()}
+                className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-3 text-sm font-bold text-royal-ivory tabular-nums hover:bg-burnt-brown-hover disabled:opacity-50"
+              >
+                {submitting ? 'Connecting Cashfree…' : `${copy.payOnlineBtn} · ${formatInr(grandTotalPaise)}`}
+              </button>
+            </section>
+
+            {/* Secondary Payment Sheet — Cash on Delivery / Doorstep QR */}
+            <section
+              aria-label="Cash on Delivery or Doorstep UPI QR"
+              className="rounded-[10px] border border-antique-gold/45 bg-crisp-white p-4 shadow-[var(--shadow-warm)] space-y-3"
+            >
+              <div>
+                <h2 className="m-0 text-base font-bold text-dark-espresso">{copy.codTitle}</h2>
+                <p className="mt-1 mb-0 text-xs text-muted-ink">{copy.codRules}</p>
+              </div>
+
+              {overCodCap ? (
+                <div className="rounded-lg border border-cod-orange/50 bg-cod-fill px-3 py-2.5 text-xs font-bold text-rust-brown">
+                  {copy.codAboveCap}
+                </div>
+              ) : codFirstOrderBlocked ? (
+                <div className="rounded-lg border border-antique-gold bg-warm-ivory px-3 py-2.5 text-xs font-bold text-dark-espresso">
+                  {copy.codFirstOrderNotice}
+                </div>
+              ) : codOtpPending ? (
+                <form
+                  onSubmit={(e) => void handleVerifyCodOtp(e)}
+                  className="rounded-lg border border-antique-gold/40 bg-soft-cream p-3.5 space-y-3"
+                >
+                  <p className="m-0 text-xs font-semibold text-dark-espresso tabular-nums">
+                    {copy.otpPrompt} <strong>+91 {extractIndian10Digits(draft.phone)}</strong>
+                  </p>
+
+                  <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="6-digit WhatsApp OTP">
+                    {otpDigits.map((digit, idx) => (
+                      <input
+                        key={idx}
+                        ref={(el) => {
+                          otpRefs.current[idx] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={digit}
+                        onChange={(e) => handleOtpInput(idx, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
+                            otpRefs.current[idx - 1]?.focus();
+                          }
+                        }}
+                        aria-label={`OTP digit ${idx + 1}`}
+                        className="h-12 w-full rounded border border-antique-gold/60 bg-crisp-white text-center text-base font-bold text-dark-espresso tabular-nums focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                      />
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-rust-brown tabular-nums">
+                      Expires in {formattedCountdown}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        codKeyRef.current = null;
+                        codOtpKeyRef.current = null;
+                        setTurnstileToken(null);
+                        setCodOtpPending(false);
+                        setTurnstileResetKey((k) => k + 1);
+                      }}
+                      className="font-bold text-burnt-brown underline"
+                    >
+                      Resend OTP
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !isOnline}
+                    className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-2.5 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-50"
+                  >
+                    {submitting ? 'Verifying…' : copy.verifyOtpBtn}
+                  </button>
+                </form>
+              ) : (
+                <div className="rounded-lg border border-antique-gold/40 bg-soft-cream p-3 space-y-3">
+                  {codUnlockedViaCookie ? (
+                    <p className="m-0 text-xs font-bold text-veg-green">
+                      ✓ Verified returning customer — instant COD available
+                    </p>
+                  ) : (
+                    <TurnstileWidget
+                      resetKey={turnstileResetKey}
+                      onToken={(tok) => setTurnstileToken(tok)}
+                    />
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={
+                      submitting ||
+                      !isOnline ||
+                      !checkoutAllowed ||
+                      (!codUnlockedViaCookie && !turnstileToken)
+                    }
+                    onClick={() => void handlePlaceCod()}
+                    className="min-h-12 w-full rounded-lg border-2 border-burnt-brown bg-crisp-white px-4 py-2.5 text-sm font-bold text-burnt-brown hover:bg-warm-ivory disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {submitting
+                      ? 'Submitting…'
+                      : codUnlockedViaCookie
+                        ? `${copy.codPlaceVerifiedBtn} · ${formatInr(grandTotalPaise)}`
+                        : copy.codSendOtpBtn}
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

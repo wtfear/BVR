@@ -16,6 +16,9 @@ export default defineConfig([
     languageOptions: { globals: { ...globals.node } },
   },
   { files: ['apps/web/src/**/*.{ts,tsx}'], languageOptions: { globals: { ...globals.browser } } },
+  // BD-90: the service worker runs in a worker scope; the visual-QA script is Node that also runs code in the page.
+  { files: ['apps/web/public/sw.js'], languageOptions: { globals: { ...globals.serviceworker } } },
+  { files: ['apps/web/scripts/**/*.mjs'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs' } },
   {
     rules: {

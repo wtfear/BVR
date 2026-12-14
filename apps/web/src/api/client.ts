@@ -1,0 +1,283 @@
+import type { ApiErrorResponse, ErrorCode } from './types';
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode | (string & {});
+  readonly details?: Record<string, unknown>;
+  readonly retryable: boolean;
+  readonly requestId?: string;
+  readonly retryAfterSec?: number;
+
+  constructor(
+    status: number,
+    code: ErrorCode | (string & {}),
+    message: string,
+    details?: Record<string, unknown>,
+    retryable = false,
+    requestId?: string,
+    retryAfterSec?: number,
+  ) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.retryable = retryable;
+    this.requestId = requestId;
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
+export interface ApiRequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  idempotent?: boolean;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+  /** Set true on staff routes; auto-detected for staff prefixes/portals when omitted. */
+  staffAuth?: boolean;
+}
+
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
+const SKIP_REFRESH_PATHS = new Set([
+  '/auth/staff/login',
+  '/auth/staff/login/verify',
+  '/auth/staff/login/resend',
+  '/auth/staff/refresh',
+  '/auth/device/pair',
+  '/auth/login',
+  '/auth/refresh',
+  '/devices/pair',
+]);
+
+function normalizePath(path: string): string {
+  let clean = path.startsWith('/') ? path : `/${path}`;
+  if (API_BASE === '/api' && (clean === '/api' || clean.startsWith('/api/'))) {
+    clean = clean.slice(4) || '/';
+  }
+  return clean;
+}
+
+function buildUrl(path: string): string {
+  const normalized = normalizePath(path);
+  return `${API_BASE}${normalized}`;
+}
+
+function isStaffPortalPathname(): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = window.location.pathname;
+  return (
+    p.startsWith('/counter') ||
+    p.startsWith('/kds') ||
+    p.startsWith('/kot') ||
+    p.startsWith('/delivery') ||
+    p.startsWith('/admin') ||
+    p.startsWith('/staff') ||
+    p.startsWith('/pair')
+  );
+}
+
+function shouldAttemptStaffRefresh(normalizedPath: string, explicitFlag?: boolean): boolean {
+  const pathOnly = normalizedPath.split('?')[0] ?? normalizedPath;
+  if (SKIP_REFRESH_PATHS.has(pathOnly)) {
+    return false;
+  }
+  if (explicitFlag === false) {
+    return false;
+  }
+  if (explicitFlag === true) {
+    return true;
+  }
+  if (
+    pathOnly.startsWith('/auth/staff/') ||
+    pathOnly.startsWith('/admin') ||
+    pathOnly.startsWith('/counter') ||
+    pathOnly.startsWith('/delivery') ||
+    pathOnly.startsWith('/assignments') ||
+    pathOnly.startsWith('/riders') ||
+    pathOnly.startsWith('/refunds') ||
+    pathOnly.startsWith('/sse') ||
+    (pathOnly.startsWith('/menu/') && pathOnly.endsWith('/availability'))
+  ) {
+    return true;
+  }
+  return isStaffPortalPathname();
+}
+
+async function singleFlightRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch(buildUrl('/auth/staff/refresh'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: '{}',
+        });
+        return res.ok;
+      } catch {
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+function parseRetryAfter(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const parsed = Number(headerValue.trim());
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+async function parseErrorResponse(res: Response): Promise<ApiClientError> {
+  const retryAfterSec = parseRetryAfter(res.headers.get('Retry-After'));
+  try {
+    const raw = (await res.json()) as Partial<ApiErrorResponse> & {
+      code?: string;
+      message?: string;
+      details?: Record<string, unknown>;
+    };
+    if (raw && raw.error && typeof raw.error === 'object') {
+      return new ApiClientError(
+        res.status,
+        raw.error.code || 'INTERNAL_ERROR',
+        raw.error.message || res.statusText || 'Request failed',
+        raw.error.details,
+        Boolean(raw.error.retryable),
+        raw.error.request_id,
+        retryAfterSec,
+      );
+    }
+    return new ApiClientError(
+      res.status,
+      raw?.code || 'INTERNAL_ERROR',
+      raw?.message || res.statusText || 'Request failed',
+      raw?.details,
+      res.status >= 500 || res.status === 429,
+      undefined,
+      retryAfterSec,
+    );
+  } catch {
+    return new ApiClientError(
+      res.status,
+      res.status === 401 ? 'UNAUTHENTICATED' : 'INTERNAL_ERROR',
+      res.statusText || `HTTP ${res.status}`,
+      undefined,
+      res.status >= 500 || res.status === 429,
+      undefined,
+      retryAfterSec,
+    );
+  }
+}
+
+async function executeRequest<T>(
+  path: string,
+  options: ApiRequestOptions,
+  idempotencyKey: string | undefined,
+  retriedAfterRefresh: boolean,
+): Promise<T> {
+  const normalized = normalizePath(path);
+  const method = options.method ?? 'GET';
+  const headers = new Headers(options.headers);
+
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  let bodyPayload: BodyInit | undefined;
+
+  if (options.body !== undefined) {
+    if (isFormData) {
+      // Omit Content-Type so the browser attaches the multipart boundary automatically (#63).
+      headers.delete('Content-Type');
+      bodyPayload = options.body as FormData;
+    } else if (typeof options.body === 'string') {
+      if (!headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      bodyPayload = options.body;
+    } else {
+      if (!headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      bodyPayload = JSON.stringify(options.body);
+    }
+  }
+
+  if (idempotencyKey && !headers.has('Idempotency-Key')) {
+    headers.set('Idempotency-Key', idempotencyKey);
+  }
+
+  const res = await fetch(buildUrl(normalized), {
+    method,
+    credentials: 'include',
+    headers,
+    body: bodyPayload,
+    signal: options.signal,
+  });
+
+  if (res.status === 401 && !retriedAfterRefresh && shouldAttemptStaffRefresh(normalized, options.staffAuth)) {
+    const refreshed = await singleFlightRefresh();
+    if (refreshed) {
+      return executeRequest<T>(normalized, options, idempotencyKey, true);
+    }
+    unauthorizedHandler?.();
+  }
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = res.headers.get('Content-Type') ?? '';
+  if (contentType.includes('application/json')) {
+    return (await res.json()) as T;
+  }
+
+  return (await res.text()) as unknown as T;
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const key = options.idempotent
+    ? (options.idempotencyKey ?? crypto.randomUUID())
+    : options.idempotencyKey;
+  return executeRequest<T>(path, options, key, false);
+}
+
+export const apiClient = {
+  get: <T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>) =>
+    apiRequest<T>(path, { ...options, method: 'GET' }),
+
+  post: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) =>
+    apiRequest<T>(path, { ...options, method: 'POST', body: body ?? {} }),
+
+  put: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) =>
+    apiRequest<T>(path, { ...options, method: 'PUT', body }),
+
+  patch: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) =>
+    apiRequest<T>(path, { ...options, method: 'PATCH', body }),
+
+  delete: <T = void>(path: string, options?: Omit<ApiRequestOptions, 'method'>) =>
+    apiRequest<T>(path, { ...options, method: 'DELETE', body: options?.body ?? {} }),
+
+  upload: <T>(
+    path: string,
+    formData: FormData,
+    options?: Omit<ApiRequestOptions, 'method' | 'body'>,
+  ) => apiRequest<T>(path, { ...options, method: 'POST', body: formData }),
+};
