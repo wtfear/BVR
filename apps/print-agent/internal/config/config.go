@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 )
 
@@ -117,6 +118,9 @@ func (f File) validate() (*Config, error) {
 		}
 	}
 	if f.DevPlaintextToken != "" {
+		if !ValidToken(f.DevPlaintextToken) {
+			return nil, errors.New("config: dev_plaintext_token must be 32-256 characters of A-Z a-z 0-9 . _ ~ - (the server's token rule)")
+		}
 		// RT-10: a plaintext token at rest is a dev convenience; it must never reach a remote server.
 		if !(u.Scheme == "ws" && loopbackURL) {
 			return nil, errors.New("config: dev_plaintext_token is allowed only with a loopback ws:// wss_url; use the DPAPI token")
@@ -163,3 +167,10 @@ func isLoopbackHost(h string) bool {
 	a, err := netip.ParseAddr(h)
 	return err == nil && a.IsLoopback()
 }
+
+// tokenRe is the hub's rule (apps/api/src/realtime/printWssHub.ts TOKEN): a token outside it can never
+// authenticate, and it keeps CR/LF and spaces out of the Authorization header.
+var tokenRe = regexp.MustCompile(`^[A-Za-z0-9._~-]{32,256}$`)
+
+// ValidToken reports whether s can be a device API token.
+func ValidToken(s string) bool { return tokenRe.MatchString(s) }

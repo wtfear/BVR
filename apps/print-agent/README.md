@@ -10,7 +10,8 @@ Print-WSS frames of `packages/contracts/src/wss.ts` and raw ESC/POS bytes. The a
 | 3.7a | `internal/config` (DX §4.4 config.json, strict), `cmd/agent` (`--version`, `--check-config`) | done |
 | 3.7b | `internal/printer` (two isolated pipelines), `internal/printer/tcp9100` (DLE EOT, RT-13c), `internal/printer/dedup` (1,000-entry ring) | done |
 | 3.7c | `internal/wss` (frame codec on the shared fixture, client: bearer dial, heartbeat 15 s, watchdog, close codes, backoff), run loop in `cmd/agent` (dev token) | done |
-| 3.7d | `internal/loopback` (127.0.0.1:9191), DPAPI token store | next |
+| 3.7d1 | `internal/secure` (DPAPI user scope, RT-10 ACL check), `--protect-token`, token rule | done |
+| 3.7d2 | `internal/loopback` (127.0.0.1:9191) | next |
 | 3.7e | `internal/updater` (Ed25519, SemVer) | planned |
 | 3.7f | `internal/win32/overlay`, `internal/wasapi/audio` | planned |
 

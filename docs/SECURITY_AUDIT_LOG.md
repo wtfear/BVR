@@ -701,3 +701,13 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 - A hub that is silent while the TCP link looks open (sleeping router) is dropped after 45 s; a pinging but otherwise idle hub is kept (`TestWatchdog`).
 - An answer produced while the link is down waits in the buffer and goes out on the next connection; if the buffer is full the hub's resend recovers it.
 - `-race` cannot run on the dev box (no gcc); the windows-latest CI job runs `go test -race`.
+
+### 2026-12-14 — Slice 3.7d1 print agent: DPAPI token at rest, config ACL (BD-94 n-q) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S7 Secrets | PASS | The token is DPAPI-encrypted in user scope with agent entropy (`TestDPAPIRoundTrip`). Tampered, foreign or entropy-less blobs are refused (`TestDPAPIRejectsTamperAndForeignBlobs`). It is decrypted per dial and never logged or echoed (`TestDPAPITokenReachesTheHub`, `TestProtectToken`). |
+| RT-10 ACL | PASS | A config readable by Everyone, Authenticated Users or Users refuses to start with the DPAPI token (`TestConfigACLCheck`, `TestWorldReadableConfigRefusesToStart`); a deny entry is not a grant. The null-DACL branch is untested (`icacls` cannot create one). |
+| Header injection | PASS | A token outside the hub rule (32-256 of `A-Za-z0-9._~-`) is refused at load and after decryption, so CR/LF never reaches `Authorization` (`TestDevTokenMatchesTheHubTokenRule`, `TestMalformedDecryptedTokenRefusesToStart`). |
+| S9 Supply chain | PASS | `golang.org/x/sys` v0.51.0 (owner-approved for 3.7); govulncheck: "No vulnerabilities found." |
+| Mutants | PASS | 7 caught: no entropy, Users group not checked, deny entries counted, prod ACL check skipped, dev token rule off, decrypted token unchecked, no startup decrypt check. The prod-ACL mutant first hung (the test had no deadline); the start-up tests now fail within 3 s. 1 untestable: null DACL accepted. |

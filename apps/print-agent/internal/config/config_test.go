@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// DX §4.4 L133-150 (schema and dev values), C2:L667 (printer IPs: private LAN only, RT-05), BD-93.
+// DX §4.4 L133-150 (schema and dev values; the sample token is lengthened to the hub's 32-char minimum, BD-94 n), C2:L667 (printer IPs: private LAN only, RT-05), BD-93.
 const devJSON = `{
   "wss_url": "ws://127.0.0.1:3000/api/wss/print-agent",
   "counter_bill_ip": "127.0.0.1",
@@ -16,7 +16,7 @@ const devJSON = `{
   "kitchen_kot_ip": "127.0.0.1",
   "kitchen_kot_port": 9101,
   "device_api_token_dpapi_b64": "",
-  "dev_plaintext_token": "dev_st13_print_token_local_only",
+  "dev_plaintext_token": "dev_st13_print_token_local_only_0001",
   "update_manifest_url": "",
   "agent_ed25519_public_key": ""
 }`
@@ -38,7 +38,7 @@ func TestLoadDevConfig(t *testing.T) {
 	if c.CounterBill.Addr() != "127.0.0.1:9100" || c.KitchenKot.Addr() != "127.0.0.1:9101" {
 		t.Fatalf("printer addresses: %s / %s", c.CounterBill.Addr(), c.KitchenKot.Addr())
 	}
-	if c.DevPlaintextToken != "dev_st13_print_token_local_only" {
+	if c.DevPlaintextToken != "dev_st13_print_token_local_only_0001" {
 		t.Fatal("dev token not read")
 	}
 }
@@ -49,7 +49,7 @@ func TestProductionShape(t *testing.T) {
 		`"counter_bill_ip": "127.0.0.1"`, `"counter_bill_ip": "192.168.1.200"`,
 		`"kitchen_kot_ip": "127.0.0.1"`, `"kitchen_kot_ip": "192.168.1.201"`,
 		`"kitchen_kot_port": 9101`, `"kitchen_kot_port": 9100`,
-		`"dev_plaintext_token": "dev_st13_print_token_local_only"`, `"dev_plaintext_token": ""`,
+		`"dev_plaintext_token": "dev_st13_print_token_local_only_0001"`, `"dev_plaintext_token": ""`,
 		`"device_api_token_dpapi_b64": ""`, `"device_api_token_dpapi_b64": "`+base64.StdEncoding.EncodeToString([]byte("dpapi blob"))+`"`,
 		`"update_manifest_url": ""`, `"update_manifest_url": "https://order.example.test/agent/latest.json"`,
 		`"agent_ed25519_public_key": ""`, `"agent_ed25519_public_key": "`+base64.StdEncoding.EncodeToString(make([]byte, 32))+`"`,
@@ -76,7 +76,7 @@ func TestRefusals(t *testing.T) {
 		{"query in url", `/api/wss/print-agent"`, `/api/wss/print-agent?token=x"`, "wss_url"},
 		// A plaintext token is a dev convenience only; production must use DPAPI (RT-10).
 		{"dev token with remote wss", `ws://127.0.0.1:3000`, `wss://order.example.test`, "dev_plaintext_token"},
-		{"no token at all", `"dev_plaintext_token": "dev_st13_print_token_local_only"`, `"dev_plaintext_token": ""`, "token"},
+		{"no token at all", `"dev_plaintext_token": "dev_st13_print_token_local_only_0001"`, `"dev_plaintext_token": ""`, "token"},
 		{"manifest over http", `"update_manifest_url": ""`, `"update_manifest_url": "http://order.example.test/latest.json"`, "update_manifest_url"},
 		{"short public key", `"agent_ed25519_public_key": ""`, `"agent_ed25519_public_key": "AAAA"`, "agent_ed25519_public_key"},
 		// A typo in a hand-edited file must not be silently ignored.
@@ -105,7 +105,7 @@ func TestRefusals(t *testing.T) {
 func TestErrorsNeverEchoTheToken(t *testing.T) {
 	body := strings.Replace(devJSON, `ws://127.0.0.1:3000`, `wss://order.example.test`, 1)
 	_, err := Load(write(t, body))
-	if err == nil || strings.Contains(err.Error(), "dev_st13_print_token_local_only") {
+	if err == nil || strings.Contains(err.Error(), "dev_st13_print_token_local_only_0001") {
 		t.Fatalf("error must exist and must not contain the token: %v", err)
 	}
 }
@@ -120,7 +120,7 @@ func TestMissingFile(t *testing.T) {
 // DPAPI-token config, so the dev-token rule cannot be what refuses it.
 func TestPlainWsOnlyToLoopback(t *testing.T) {
 	dpapi := strings.NewReplacer(
-		`"dev_plaintext_token": "dev_st13_print_token_local_only"`, `"dev_plaintext_token": ""`,
+		`"dev_plaintext_token": "dev_st13_print_token_local_only_0001"`, `"dev_plaintext_token": ""`,
 		`"device_api_token_dpapi_b64": ""`, `"device_api_token_dpapi_b64": "`+base64.StdEncoding.EncodeToString([]byte("dpapi blob"))+`"`,
 	).Replace(devJSON)
 	for _, host := range []string{"127.0.0.1:3000", "localhost:3000", "[::1]:3000"} {
@@ -133,5 +133,19 @@ func TestPlainWsOnlyToLoopback(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "must use wss://") {
 			t.Errorf("ws://%s: want the wss:// refusal, got %v", host, err)
 		}
+	}
+}
+
+// The hub accepts only ^Bearer ([A-Za-z0-9._~-]{32,256})$ (printWssHub.ts TOKEN). A token it can never accept
+// fails here with a clear message instead of a 401 loop; it also keeps header-breaking bytes out (BD-94 n).
+func TestDevTokenMatchesTheHubTokenRule(t *testing.T) {
+	for _, tok := range []string{"dev_st13_print_token_local_only", "has space in it but is long enough!!", "line\\nbreak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", strings.Repeat("a", 257)} {
+		body := strings.Replace(devJSON, "dev_st13_print_token_local_only_0001", tok, 1)
+		if _, err := Parse([]byte(body)); err == nil || !strings.Contains(err.Error(), "32") {
+			t.Errorf("token %q: want a 32-256 character rule error, got %v", tok, err)
+		}
+	}
+	if !ValidToken(strings.Repeat("A", 32)) || !ValidToken(strings.Repeat("z9._~-", 43)[:256]) || ValidToken(strings.Repeat("A", 31)) {
+		t.Fatal("ValidToken bounds")
 	}
 }

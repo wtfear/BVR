@@ -20,7 +20,7 @@ func TestVersionAndCheckConfig(t *testing.T) {
 
 	good := filepath.Join(t.TempDir(), "config.json")
 	body := `{"wss_url":"ws://127.0.0.1:3000/api/wss/print-agent","counter_bill_ip":"127.0.0.1","counter_bill_port":9100,` +
-		`"kitchen_kot_ip":"127.0.0.1","kitchen_kot_port":9101,"device_api_token_dpapi_b64":"","dev_plaintext_token":"dev_token_value_here",` +
+		`"kitchen_kot_ip":"127.0.0.1","kitchen_kot_port":9101,"device_api_token_dpapi_b64":"","dev_plaintext_token":"dev_token_value_here_32_chars_min",` +
 		`"update_manifest_url":"","agent_ed25519_public_key":""}`
 	if err := os.WriteFile(good, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -59,17 +59,17 @@ func TestRunStopsWithExit3WhenTheTokenIsRejected(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	cfg := writeConfig(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/wss/print-agent", "dev_token_value_here", "")
+	cfg := writeConfig(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/wss/print-agent", "dev_token_value_here_32_chars_min", "")
 	var out, errOut bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if code := runCtx(ctx, []string{"--config", cfg}, &out, &errOut); code != 3 {
 		t.Fatalf("exit %d, log %s", code, errOut.String())
 	}
-	if auth != "Bearer dev_token_value_here" {
+	if auth != "Bearer dev_token_value_here_32_chars_min" {
 		t.Fatalf("authorization %q", auth)
 	}
-	if strings.Contains(errOut.String(), "dev_token_value_here") {
+	if strings.Contains(errOut.String(), "dev_token_value_here_32_chars_min") {
 		t.Fatal("the token must never be logged")
 	}
 }
@@ -77,19 +77,11 @@ func TestRunStopsWithExit3WhenTheTokenIsRejected(t *testing.T) {
 func TestRunStopsCleanlyOnCancel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
 	defer srv.Close()
-	cfg := writeConfig(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/wss/print-agent", "dev_token_value_here", "")
+	cfg := writeConfig(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/wss/print-agent", "dev_token_value_here_32_chars_min", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(300*time.Millisecond, cancel)
 	var out, errOut bytes.Buffer
 	if code := runCtx(ctx, []string{"--config", cfg}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d", code)
-	}
-}
-
-func TestDPAPIOnlyConfigRefusesToStartUntil37d(t *testing.T) {
-	cfg := writeConfig(t, "wss://bvr.example.test/api/wss/print-agent", "", "ZHBhcGkgYmxvYg==")
-	var out, errOut bytes.Buffer
-	if code := run([]string{"--config", cfg}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "DPAPI") {
-		t.Fatalf("exit %d, err %q", code, errOut.String())
 	}
 }
