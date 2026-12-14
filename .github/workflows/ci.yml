@@ -84,6 +84,28 @@ jobs:
           pnpm db:seed
           pnpm db:seed
 
+  # BD-93 (D2): the Go print agent. Windows, because its DPAPI, Win32 overlay and Core Audio code builds and runs
+  # only there. govulncheck is pinned as a go.mod tool (OPS:L155).
+  print-agent:
+    name: print-agent (Go)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/print-agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/print-agent/go.mod
+          cache-dependency-path: apps/print-agent/go.sum
+      - run: go vet ./...
+      - name: go test -race (the runner image ships gcc; the race detector needs cgo)
+        run: go test -race ./...
+        env:
+          CGO_ENABLED: '1'
+      - run: go tool govulncheck ./...
+
   gitleaks:
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest

@@ -14,6 +14,8 @@
     "lint:dag": "depcruise packages apps tools/mock-printer --config .dependency-cruiser.cjs",
     "lint:dag:selftest": "node tools/dag-selftest.mjs",
     "test:unit": "vitest run",
+    "agent:test": "go -C apps/print-agent vet ./... && go -C apps/print-agent test ./...",
+    "agent:vuln": "go -C apps/print-agent tool govulncheck ./...",
     "verify:fast": "pnpm typecheck && pnpm lint && pnpm lint:dag && pnpm test:unit",
     "verify:slice1": "node tools/verify-slice1.mjs",
     "verify:slice2": "node tools/verify-slice2.mjs",

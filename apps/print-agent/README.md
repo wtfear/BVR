@@ -1,8 +1,24 @@
-# apps/print-agent (Go) — placeholder
+# apps/print-agent (Go): ST-13 Counter PC print agent
 
-The Go module is created in **Slice 3.7** (requires Go installed; see `tools/preflight.ps1`).
-Scope (C2 §6–§9): a Session-1 Scheduled Task on the Counter PC (ST-13) running two isolated raw
-`:9100` printer goroutines (`COUNTER_BILL` 192.168.1.200, `KITCHEN_KOT` 192.168.1.201), a Win32
-overlay pill, WASAPI audio, a DPAPI-protected device token, a `127.0.0.1:9191` loopback UI, and an
-Ed25519-signed updater. Binary name: `nagaraju-print-agent.exe` (BD-R38). It shares only wire
-formats (Print-WSS frames, ESC/POS) with the TypeScript workspace.
+`nagaraju-print-agent.exe` (BD-R38) runs in Session 1 on the Counter PC (C2 §9.2 L636-668). Plan:
+`docs/plans/SLICE_3_7_PLAN.md` (BD-93). It shares only wire formats with the TypeScript workspace: the
+Print-WSS frames of `packages/contracts/src/wss.ts` and raw ESC/POS bytes. The api draws every order slip
+(BD-74); the agent forwards `payloadEscposB64` to the right printer.
+
+| Sub-step | Package | State |
+|---|---|---|
+| 3.7a | `internal/config` (DX §4.4 config.json, strict), `cmd/agent` (`--version`, `--check-config`) | done |
+| 3.7b | `internal/printer/tcp9100`, `internal/printer/dedup` | next |
+| 3.7c | `internal/wss` | planned |
+| 3.7d | `internal/loopback` (127.0.0.1:9191), DPAPI token store | planned |
+| 3.7e | `internal/updater` (Ed25519, SemVer) | planned |
+| 3.7f | `internal/win32/overlay`, `internal/wasapi/audio` | planned |
+
+```powershell
+pnpm agent:test    # go vet + go test (apps/print-agent)
+pnpm agent:vuln    # govulncheck, pinned as a go.mod tool
+```
+
+Dev config (DX §4.4): `ws://127.0.0.1:3000/api/wss/print-agent`, printers on `127.0.0.1:9100` / `:9101`
+(`tools/mock-printer`). Printer IPs must be loopback or private LAN (RT-05); a plaintext token is accepted
+only with a loopback `ws://` URL (RT-10).
