@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+// Slice 4.5 (SLICE_4_PLAN; C2 §10.3 L744-L766; OPS L108-L114; README errata #1/#2; BD-R30, BD-R31, BD-101, BD-110):
+// proof of the Lightsail host scripts in infra/prod/scripts and their systemd units in infra/prod/systemd.
+// Everything runs in one throwaway container (postgres:16-alpine + age, iptables, GNU date) with NET_ADMIN, which
+// plays the host: PostgreSQL 16 stands in for RDS, an `aws` stub writes "S3" objects to a folder, and a `docker`
+// stub serves container logs from a fixture. Checks:
+//   backup   pg_dump | age -> s3://<bucket>/pg/bvr-<IST day>.dump.age; ciphertext only; pgboss excluded (errata #1);
+//            restore-check.sh decrypts and restores it and counts orders/events; a failed dump, a bad key or a failed
+//            upload exits non-zero, uploads nothing and leaves no temp file.
+//   audit    hourly `collect` files container logs under their IST day, split exactly at IST midnight, no duplicate
+//            on a re-run; `upload` sends each finished day as sec-logs/<day>.jsonl.gz.age and deletes it only after
+//            the upload succeeded; today is never uploaded.
+//   firewall TCP 80/443 from the outside interface only from Cloudflare's ranges, in DOCKER-USER (Docker's NAT
+//            bypasses UFW, errata #2) and INPUT, for IPv4 and IPv6; one jump per chain after any number of runs; a bad
+//            download falls back to the last good list and never leaves the rules half built.
+//   units    timers at 03:15 / 03:20 IST and hourly, every ExecStart points at a script that exists.
+//   shellcheck on every script (koalaman/shellcheck, pinned).
+//   pnpm host-scripts:check     needs Docker
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const SCRIPTS = join(ROOT, 'infra/prod/scripts');
+const UNITS = join(ROOT, 'infra/prod/systemd');
+const IMAGE = 'bvr-hostcheck:local';
+const SHELLCHECK = 'koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb'; // pinned by digest (N-16)
+const NAME = `bvr-hostcheck-${process.pid}`;
+const PW = 'backup-check-only-pw';
+
+function run(cmd, argv, { input, allowFail = false } = {}) {
+  const r = spawnSync(cmd, argv, { input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw r.error;
+  if (!allowFail && r.status !== 0) throw new Error(`${cmd} ${argv.slice(0, 4).join(' ')} … exit ${r.status}\n${r.stdout}\n${r.stderr}`);
+  return r;
+}
+const docker = (argv, opts) => run('docker', argv, opts);
+/** Run bash in the host container; env is passed with -e so nothing lands in a script file. */
+const sh = (script, env = {}, allowFail = false) =>
+  docker(['exec', ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), NAME, 'bash', '-c', script], { allowFail });
+const eq = (got, want, what) => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+};
+const ok = (cond, what) => { if (!cond) throw new Error(what); };
+let failed = 0;
+async function check(label, fn) {
+  try { const note = await fn(); console.log(`PASS  ${label}${note ? `  (${note})` : ''}`); }
+  catch (e) { failed++; console.log(`FAIL  ${label}\n      ${String(e.message).split('\n').join('\n      ')}`); }
+}
+
+// ---------- stubs (written to a temp dir, mounted read-only at /stubs) ----------
+const STUB_AWS = `#!/usr/bin/env bash
+# aws stub: only "aws s3 cp <file> s3://<bucket>/<key> [flags]"; objects land in $STUB_S3_DIR/<bucket>/<key>.
+set -euo pipefail
+[ "$1 $2" = "s3 cp" ] || { echo "aws stub: unsupported $*" >&2; exit 64; }
+[ "\${STUB_AWS_FAIL:-0}" = 1 ] && { echo "upload failed: stub" >&2; exit 1; }
+src=$3; dst=\${4#s3://}; mkdir -p "$STUB_S3_DIR/$(dirname "$dst")"; cp "$src" "$STUB_S3_DIR/$dst"
+`;
+// docker stub: "ps" lists the fixture containers; "logs --since A --until B NAME" prints fixture lines in [A, B).
+// Fixture line: "<epoch seconds> <log line>" in $STUB_LOGS/<name>.log.
+const STUB_DOCKER = `#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  ps) svc=""; for a in "$@"; do case "$a" in label=com.docker.compose.service=*) svc=\${a#*service=};; esac; done
+      [ -f "$STUB_LOGS/bvr-prod-$svc-1.log" ] && echo "bvr-prod-$svc-1"; exit 0;;
+  logs) shift; since=""; until=""; while [ $# -gt 1 ]; do case "$1" in --since) since=$2; shift 2;; --until) until=$2; shift 2;; *) shift;; esac; done
+      s=$(date -u -d "$since" +%s); u=$(date -u -d "$until" +%s)
+      while read -r t line; do if [ "$t" -ge "$s" ] && [ "$t" -lt "$u" ]; then echo "$line"; fi; done < "$STUB_LOGS/$1.log"; exit 0;;
+  *) echo "docker stub: unsupported $1" >&2; exit 64;;
+esac
+`;
+
+const ist = (s) => Math.floor(Date.parse(`${s}+05:30`) / 1000); // "2026-12-14T23:59:00" -> epoch
+
+async function main() {
+  const stubs = mkdtempSync(join(tmpdir(), 'bvr-hostcheck-'));
+  writeFileSync(join(stubs, 'aws'), STUB_AWS.replace(/\r\n/g, '\n'), { mode: 0o755 });
+  writeFileSync(join(stubs, 'docker'), STUB_DOCKER.replace(/\r\n/g, '\n'), { mode: 0o755 });
+  writeFileSync(join(stubs, 'Dockerfile'), 'FROM postgres:16-alpine\nRUN apk add --no-cache bash age iptables ip6tables gzip coreutils util-linux tzdata curl\n');
+  try {
+    docker(['build', '-q', '-t', IMAGE, stubs]);
+    docker(['run', '-d', '--name', NAME, '--cap-add', 'NET_ADMIN', '-e', 'POSTGRES_PASSWORD=postgres',
+      '-v', `${SCRIPTS}:/opt/bvr/scripts:ro`, '-v', `${stubs}:/stubs:ro`, IMAGE]);
+    for (let i = 0; ; i++) {
+      if (sh('pg_isready -q -h 127.0.0.1 -U postgres', {}, true).status === 0) break;
+      if (i > 60) throw new Error('postgres did not start');
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    // stubs must be executable inside Linux even when the host is Windows (no exec bit on NTFS mounts)
+    sh('mkdir -p /stubbin && cp /stubs/aws /stubs/docker /stubbin/ && chmod 755 /stubbin/* && sed -i "s/\\r$//" /stubbin/*');
+    await backupChecks();
+    await auditChecks();
+    await firewallChecks();
+    await unitChecks();
+    await shellcheck();
+  } finally {
+    docker(['rm', '-f', NAME], { allowFail: true });
+    rmSync(stubs, { recursive: true, force: true });
+  }
+  console.log(failed ? `\n${failed} check(s) FAILED` : '\nALL PASS');
+  process.exit(failed ? 1 : 0);
+}
+
+// ---------- backup + restore ----------
+const STUB_PATH = 'PATH=/stubbin:/usr/local/bin:/usr/bin:/bin';
+async function backupChecks() {
+  // An RDS-like database: app_backup reads public only (bootstrap-roles.sql), pgboss is unreadable to it, so a dump
+  // that did not exclude pgboss would fail (README errata #1).
+  sh(`psql -v ON_ERROR_STOP=1 -q -U postgres <<'SQL'
+CREATE ROLE app_backup LOGIN PASSWORD '${PW}';
+CREATE DATABASE bangaruvakili_bvr;
+\\c bangaruvakili_bvr
+CREATE TABLE orders (id int PRIMARY KEY, note text);
+CREATE TABLE order_state_events (event_seq bigserial PRIMARY KEY, order_id int);
+INSERT INTO orders VALUES (1, 'PLAINTEXT-CANARY'), (2, 'b'), (3, 'c');
+INSERT INTO order_state_events (order_id) SELECT 1 FROM generate_series(1, 5);
+CREATE SCHEMA pgboss; CREATE TABLE pgboss.job (id int); INSERT INTO pgboss.job VALUES (1);
+GRANT USAGE ON SCHEMA public TO app_backup;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO app_backup;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_backup;
+SQL
+mkdir -p /keys && age-keygen -o /keys/id 2>/dev/null && age-keygen -y /keys/id > /keys/pub`);
+  const pub = sh('cat /keys/pub').stdout.trim();
+  // Not 127.0.0.1: the postgres image trusts loopback without a password, which would hide a wrong-password failure.
+  const pgHost = sh("ip -o -4 addr show eth0 | awk '{print $4}' | cut -d/ -f1").stdout.trim();
+  const env = (over = {}) => ({ PG_HOST: pgHost, PG_BACKUP_PASSWORD: PW, PGSSLMODE: 'disable', BACKUP_AGE_PUBKEY: pub,
+    S3_BACKUPS_BUCKET: 'test-backups', STUB_S3_DIR: '/s3', TMPDIR: '/work', ...over });
+  const backup = (over, allowFail = false) =>
+    sh(`mkdir -p /work && ${STUB_PATH} /opt/bvr/scripts/backup-pg.sh`, env(over), allowFail);
+  const day = sh('TZ=Asia/Kolkata date +%F').stdout.trim();
+  const key = `/s3/test-backups/pg/bvr-${day}.dump.age`;
+
+  await check('backup: pg_dump | age uploads pg/bvr-<IST day>.dump.age (C2:L744-L758)', () => {
+    const r = backup();
+    ok(!(r.stdout + r.stderr).includes(PW), 'the password appears in the output');
+    eq(sh(`head -c 21 ${key}`).stdout, 'age-encryption.org/v1', 'object header');
+    eq(sh(`grep -c PLAINTEXT-CANARY ${key} || true`).stdout.trim(), '0', 'plaintext rows in the object');
+    eq(sh('ls -A /work').stdout.trim(), '', 'temp files left behind');
+    return `${sh(`stat -c %s ${key}`).stdout.trim()} bytes`;
+  });
+  await check('restore: restore-check.sh decrypts, restores into a scratch DB, counts, drops it (C2:L762-L765)', () => {
+    const r = sh(`${STUB_PATH} /opt/bvr/scripts/restore-check.sh ${key} /keys/id`,
+      { PGHOST: '127.0.0.1', PGUSER: 'postgres', PGPASSWORD: 'postgres', PGSSLMODE: 'disable', TMPDIR: '/work' });
+    ok(/orders=3 events=5/.test(r.stdout), `count line missing: ${r.stdout}`);
+    eq(sh(`psql -U postgres -Atc "SELECT count(*) FROM pg_database WHERE datname LIKE 'bvr_restore_check_%'"`).stdout.trim(), '0', 'scratch DBs left');
+    eq(sh('ls -A /work').stdout.trim(), '', 'decrypted dump left on disk');
+    return r.stdout.trim().split('\n').pop();
+  });
+  await check('restore: the dump has no pgboss schema (README errata #1)', () => {
+    ok(sh(`test -s ${key} && echo y`, {}, true).stdout.trim() === 'y', 'no backup object to inspect');
+    const r = sh(`set -o pipefail; age -d -i /keys/id ${key} | pg_restore --list | { grep -ci pgboss || true; }`);
+    eq(r.stdout.trim(), '0', 'pgboss entries in the dump');
+  });
+  await check('backup: a failed pg_dump (wrong password) exits non-zero and uploads nothing', () => {
+    sh('rm -rf /s3');
+    const r = backup({ PG_BACKUP_PASSWORD: 'wrong' }, true);
+    ok(r.status !== 0, 'exit 0 on a failed dump');
+    ok(/password authentication failed/.test(r.stderr), `not a pg_dump failure: ${r.stderr.trim()}`);
+    eq(sh('ls -A /s3 2>/dev/null || true').stdout.trim(), '', 'objects uploaded');
+    eq(sh('ls -A /work').stdout.trim(), '', 'temp files left behind');
+    return `exit ${r.status}`;
+  });
+  await check('backup: refuses a missing or non-age public key before dumping', () => {
+    for (const k of ['', 'ssh-ed25519 AAAA']) {
+      const r = backup({ BACKUP_AGE_PUBKEY: k }, true);
+      ok(r.status === 2 && /BACKUP_AGE_PUBKEY/.test(r.stderr), `key "${k}": exit ${r.status} ${r.stderr.trim()}`);
+    }
+    eq(sh('ls -A /s3 2>/dev/null || true').stdout.trim(), '', 'objects uploaded');
+  });
+  await check('backup: a failed upload exits non-zero and leaves no plaintext or ciphertext behind', () => {
+    const r = backup({ STUB_AWS_FAIL: '1' }, true);
+    ok(r.status !== 0 && /upload failed: stub/.test(r.stderr), `not an upload failure: ${r.status} ${r.stderr.trim()}`);
+    eq(sh('ls -A /work').stdout.trim(), '', 'temp files left behind');
+  });
+}
+
+// ---------- audit log archive ----------
+async function auditChecks() {
+  const pub = sh('cat /keys/pub').stdout.trim();
+  // Fixture around IST midnight 14 -> 15 Dec 2026 (18:30 UTC).
+  const lines = {
+    'bvr-prod-api-1': [[ist('2026-12-14T23:59:00'), '{"msg":"api day14"}'], [ist('2026-12-15T00:01:00'), '{"msg":"api day15"}'],
+      [ist('2026-12-16T01:00:00'), '{"msg":"api day16"}']],
+    'bvr-prod-caddy-1': [[ist('2026-12-14T23:59:59'), '{"logger":"http.log.access","n":14}'], [ist('2026-12-15T00:00:00'), '{"logger":"http.log.access","n":15}']],
+  };
+  sh(`mkdir -p /logs && ${Object.entries(lines).map(([n, ls]) => `printf '%s\\n' ${ls.map(([t, l]) => `'${t} ${l}'`).join(' ')} > /logs/${n}.log`).join(' && ')}`);
+  const env = (now, over = {}) => ({ BVR_NOW: String(now), BVR_AUDIT_DIR: '/audit', STUB_LOGS: '/logs', STUB_S3_DIR: '/s3',
+    S3_AUDIT_LOGS_BUCKET: 'test-audit', BACKUP_AGE_PUBKEY: pub, TMPDIR: '/work', ...over });
+  const audit = (cmd, now, over, allowFail = false) => sh(`${STUB_PATH} /opt/bvr/scripts/audit-logs.sh ${cmd}`, env(now, over), allowFail);
+  sh(`rm -rf /s3 /audit && mkdir -p /audit && echo ${ist('2026-12-14T23:00:00')} > /audit/last-collected`);
+
+  await check('audit collect: lines land in their IST day, split exactly at IST midnight', () => {
+    audit('collect', ist('2026-12-15T01:00:00'));
+    eq(sh('cat /audit/days/2026-12-14/api.jsonl').stdout.trim().split('\n'), ['{"msg":"api day14"}'], 'api day 14');
+    eq(sh('cat /audit/days/2026-12-15/api.jsonl').stdout.trim().split('\n'), ['{"msg":"api day15"}'], 'api day 15');
+    eq(sh('cat /audit/days/2026-12-14/caddy.jsonl').stdout.trim(), '{"logger":"http.log.access","n":14}', 'caddy 23:59:59');
+    eq(sh('cat /audit/days/2026-12-15/caddy.jsonl').stdout.trim(), '{"logger":"http.log.access","n":15}', 'caddy 00:00:00');
+    eq(sh('cat /audit/last-collected').stdout.trim(), String(ist('2026-12-15T01:00:00')), 'state');
+  });
+  await check('audit collect: a second run over the same time adds nothing (no duplicates)', () => {
+    audit('collect', ist('2026-12-15T01:00:00'));
+    eq(sh('cat /audit/days/2026-12-14/api.jsonl /audit/days/2026-12-15/api.jsonl | wc -l').stdout.trim(), '2', 'line count');
+  });
+  await check('audit upload: a failed upload keeps the day on disk and exits non-zero', () => {
+    const r = audit('upload', ist('2026-12-15T03:20:00'), { STUB_AWS_FAIL: '1' }, true);
+    ok(r.status !== 0, 'exit 0 on a failed upload');
+    ok(sh('test -s /audit/days/2026-12-14/api.jsonl && echo y', {}, true).stdout.trim() === 'y', 'day 14 deleted after a failed upload');
+    eq(sh('ls -A /work').stdout.trim(), '', 'temp files left behind');
+  });
+  await check('audit upload: finished days go to sec-logs/<day>.jsonl.gz.age, then are deleted; today stays (OPS:L114)', () => {
+    audit('upload', ist('2026-12-16T03:20:00'));
+    const objs = sh('cd /s3/test-audit && find . -type f | sort').stdout.trim().split('\n');
+    eq(objs, ['./sec-logs/2026-12-14.jsonl.gz.age', './sec-logs/2026-12-15.jsonl.gz.age'], 'objects');
+    const day15 = sh('age -d -i /keys/id /s3/test-audit/sec-logs/2026-12-15.jsonl.gz.age | gunzip').stdout.trim().split('\n').sort();
+    eq(day15, ['{"logger":"http.log.access","n":15}', '{"msg":"api day15"}'], 'day 15 content');
+    eq(sh('ls /audit/days').stdout.trim(), '2026-12-16', 'days left on disk');
+    eq(sh('cat /audit/days/2026-12-16/api.jsonl').stdout.trim(), '{"msg":"api day16"}', 'upload collects first');
+  });
+}
+
+// ---------- Cloudflare-only firewall ----------
+async function firewallChecks() {
+  const v4 = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18'];
+  const v6 = ['2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32'];
+  const write = (name, body) => sh(`mkdir -p /cf && printf '%s\\n' ${body.map((l) => `'${l}'`).join(' ')} > /cf/${name}`);
+  sh('iptables -N DOCKER-USER && iptables -A DOCKER-USER -j RETURN && ip6tables -N DOCKER-USER && ip6tables -A DOCKER-USER -j RETURN');
+  const env = (over = {}) => ({ CF_IPS_V4_URL: 'file:///cf/v4', CF_IPS_V6_URL: 'file:///cf/v6', BVR_CF_STATE_DIR: '/cfstate',
+    BVR_EXT_IF: 'eth0', BVR_CADDYFILE: '/nonexistent', ...over });
+  const fw = (over, allowFail = false) => sh('/opt/bvr/scripts/cf-firewall.sh', env(over), allowFail);
+  const jumps = (bin, chain) => sh(`${bin} -S ${chain} | grep -c -- '-j BVR-CF-' || true`).stdout.trim();
+  const rules = (bin) => {
+    const s = sh(`${bin} -S`).stdout;
+    const chain = (s.match(/-N (BVR-CF-\S+)/g) ?? []).map((x) => x.slice(3));
+    return { chains: chain, returns: chain.length === 1 ? (s.match(new RegExp(`-A ${chain[0]} -s \\S+ -j RETURN`, 'g')) ?? []).length : -1,
+      dropLast: chain.length === 1 && s.trim().split('\n').filter((l) => l.startsWith(`-A ${chain[0]} `)).pop() === `-A ${chain[0]} -j DROP` };
+  };
+
+  await check('firewall: 80/443 from eth0 only from Cloudflare, in DOCKER-USER and INPUT, IPv4 + IPv6 (errata #2)', () => {
+    write('v4', v4); write('v6', v6);
+    fw();
+    for (const [bin, n] of [['iptables', v4.length], ['ip6tables', v6.length]]) {
+      const r = rules(bin);
+      eq(r.chains.length, 1, `${bin} BVR-CF chains`); eq(r.returns, n, `${bin} allowed ranges`); ok(r.dropLast, `${bin} chain must end in DROP`);
+      eq(jumps(bin, 'DOCKER-USER'), '1', `${bin} DOCKER-USER jumps`); eq(jumps(bin, 'INPUT'), '1', `${bin} INPUT jumps`);
+      const first = sh(`${bin} -S DOCKER-USER | sed -n 2p`).stdout.trim();
+      ok(/^-A DOCKER-USER -i eth0 -p tcp -m multiport --dports 80,443 -j BVR-CF-/.test(first), `${bin} first DOCKER-USER rule: ${first}`);
+    }
+  });
+  await check('firewall: a changed list replaces the chain; still one jump per chain after re-runs', () => {
+    write('v4', [...v4, '104.16.0.0/13']);
+    fw(); fw();
+    const r = rules('iptables');
+    eq(r.chains.length, 1, 'chains'); eq(r.returns, v4.length + 1, 'ranges');
+    eq(jumps('iptables', 'DOCKER-USER'), '1', 'DOCKER-USER jumps'); eq(jumps('iptables', 'INPUT'), '1', 'INPUT jumps');
+  });
+  await check('firewall: a bad download (HTML, too short) keeps the last good list (fail-safe)', () => {
+    const before = sh('iptables -S; ip6tables -S').stdout;
+    for (const bad of [['<html>error</html>'], ['1.2.3.0/24'], ['1.2.3.4.5/99', ...v4]]) {
+      write('v4', bad);
+      const r = fw({}, true);
+      eq(r.status, 0, 'exit with a cached list');
+      ok(/WARN/.test(r.stdout + r.stderr), 'no warning about the bad list');
+      eq(rules('iptables').returns, v4.length + 1, 'ranges after a bad download');
+    }
+    write('v4', [...v4, '104.16.0.0/13']);
+    const after = sh('iptables -S; ip6tables -S').stdout;
+    eq(after.replace(/BVR-CF-\S+/g, 'X'), before.replace(/BVR-CF-\S+/g, 'X'), 'rules changed shape');
+  });
+  await check('firewall: a bad download with no cached list exits non-zero and touches nothing', () => {
+    const before = sh('iptables -S; ip6tables -S').stdout;
+    write('v4', ['<html>error</html>']);
+    const r = fw({ BVR_CF_STATE_DIR: '/cfstate-empty' }, true);
+    ok(r.status !== 0 && /no usable/i.test(r.stderr), `not a refusal: ${r.status} ${r.stderr.trim()}`);
+    eq(sh('iptables -S; ip6tables -S').stdout, before, 'rules changed');
+  });
+  await check('firewall: warns when the Caddyfile trusted_proxies differ from the live list (BD-107 a)', () => {
+    write('v4', v4);
+    sh(`printf '\\ttrusted_proxies static ${[...v4, ...v6].join(' ')}\\n' > /tmp/Caddyfile.same; printf '\\ttrusted_proxies static ${v4[0]}\\n' > /tmp/Caddyfile.old`);
+    const out = (r) => r.stdout + r.stderr;
+    ok(!/WARN/.test(out(fw({ BVR_CADDYFILE: '/tmp/Caddyfile.same' }))), 'warned on a matching Caddyfile');
+    ok(/WARN.*Caddyfile/.test(out(fw({ BVR_CADDYFILE: '/tmp/Caddyfile.old' }))), 'no warning on a stale Caddyfile');
+  });
+}
+
+// ---------- systemd units ----------
+async function unitChecks() {
+  await check('units: timers at 03:15 / 03:20 IST, hourly collect, weekly firewall; every ExecStart exists', () => {
+    const files = readdirSync(UNITS).sort();
+    const read = (f) => readFileSync(join(UNITS, f), 'utf8');
+    eq(files, ['bvr-audit-collect.service', 'bvr-audit-collect.timer', 'bvr-audit-upload.service', 'bvr-audit-upload.timer',
+      'bvr-backup.service', 'bvr-backup.timer', 'bvr-cf-firewall.service', 'bvr-cf-firewall.timer'], 'unit files');
+    ok(/OnCalendar=\*-\*-\* 03:15:00 Asia\/Kolkata/.test(read('bvr-backup.timer')), 'backup 03:15 IST');
+    ok(/OnCalendar=\*-\*-\* 03:20:00 Asia\/Kolkata/.test(read('bvr-audit-upload.timer')), 'audit upload 03:20 IST');
+    ok(/OnCalendar=hourly/.test(read('bvr-audit-collect.timer')), 'hourly collect');
+    ok(/OnCalendar=weekly/.test(read('bvr-cf-firewall.timer')), 'weekly firewall refresh');
+    ok(/WantedBy=multi-user.target/.test(read('bvr-cf-firewall.service')) && /After=docker.service/.test(read('bvr-cf-firewall.service')), 'firewall at boot after docker');
+    for (const f of files.filter((x) => x.endsWith('.timer'))) ok(/Persistent=true/.test(read(f)), `${f}: Persistent=true`);
+    const scripts = new Set(readdirSync(SCRIPTS));
+    for (const f of files.filter((x) => x.endsWith('.service'))) {
+      const m = read(f).match(/^ExecStart=\/opt\/bvr\/scripts\/(\S+)/m);
+      ok(m && scripts.has(m[1]), `${f}: ExecStart must be /opt/bvr/scripts/<existing script>`);
+      ok(/EnvironmentFile=\/etc\/bvr\/host\.env/.test(read(f)), `${f}: EnvironmentFile=/etc/bvr/host.env`);
+    }
+  });
+}
+
+async function shellcheck() {
+  await check(`shellcheck (${SHELLCHECK}) on every host script`, () => {
+    const files = readdirSync(SCRIPTS).filter((f) => f.endsWith('.sh')).sort();
+    ok(files.length >= 4, `scripts: ${files.join(', ')}`);
+    for (const f of files) ok(readFileSync(join(SCRIPTS, f), 'utf8').indexOf('\r') < 0, `${f} has CRLF line endings`);
+    docker(['run', '--rm', '-v', `${SCRIPTS}:/mnt:ro`, SHELLCHECK, '-S', 'style', ...files.map((f) => `/mnt/${f}`)]);
+    return files.join(', ');
+  });
+}
+
+main().catch((e) => { console.error(e); docker(['rm', '-f', NAME], { allowFail: true }); process.exit(1); });

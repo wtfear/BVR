@@ -101,6 +101,10 @@ jobs:
       # routing, N-31 spoofed client IP, SSE, WSS, log redaction.
       - name: Production ingress check (caddy:check)
         run: pnpm caddy:check
+      # Slice 4.5 (BD-110): Lightsail host scripts in a throwaway container: encrypted backup + restore round trip,
+      # audit log archive across IST midnight, Cloudflare-only DOCKER-USER/INPUT firewall (fail-safe), units, shellcheck.
+      - name: Host scripts check (host-scripts:check)
+        run: pnpm host-scripts:check
       # Trivy 0.77.0 (latest release, checked 2026-12-15), pinned by digest. HIGH or CRITICAL fails the job.
       - name: Trivy scan of the api image
         run: >-

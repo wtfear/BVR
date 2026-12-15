@@ -1,0 +1,14 @@
+# Slice 4.5 (BD-110): install to /etc/systemd/system, then systemctl daemon-reload. Proof: pnpm host-scripts:check.
+[Unit]
+Description=BVR nightly encrypted PostgreSQL backup to S3 (C2 §10.3)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/bvr/host.env
+ExecStart=/opt/bvr/scripts/backup-pg.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes

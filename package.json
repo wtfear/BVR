@@ -31,6 +31,7 @@
     "wa:templates": "node tools/wa-templates.mjs",
     "prod-db:check": "node tools/prod-db-check.mjs",
     "caddy:check": "node tools/caddy-check.mjs",
+    "host-scripts:check": "node tools/host-scripts-check.mjs",
     "image:smoke": "node tools/image-smoke.mjs",
     "check:bundle-budget": "node tools/measure-bundle.mjs apps/web/dist --check",
     "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",

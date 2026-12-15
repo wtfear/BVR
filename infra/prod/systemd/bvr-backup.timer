@@ -1,0 +1,11 @@
+# Slice 4.5 (BD-110): systemctl enable --now <this timer>. Persistent=true runs a missed slot after a reboot.
+[Unit]
+Description=BVR nightly backup at 03:15 IST
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Kolkata
+Persistent=true
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

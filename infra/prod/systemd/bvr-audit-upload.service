@@ -1,0 +1,15 @@
+# Slice 4.5 (BD-110): install to /etc/systemd/system, then systemctl daemon-reload. Proof: pnpm host-scripts:check.
+[Unit]
+Description=BVR archive finished days of security/access logs to S3 (365 d)
+Wants=network-online.target
+After=network-online.target
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/bvr/host.env
+ExecStart=/opt/bvr/scripts/audit-logs.sh upload
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes

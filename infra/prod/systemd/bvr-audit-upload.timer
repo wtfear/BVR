@@ -1,0 +1,10 @@
+# Slice 4.5 (BD-110): systemctl enable --now <this timer>. Persistent=true runs a missed slot after a reboot.
+[Unit]
+Description=BVR audit log archive at 03:20 IST
+
+[Timer]
+OnCalendar=*-*-* 03:20:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+# Slice 4.5 (BD-110): install to /etc/systemd/system, then systemctl daemon-reload. Proof: pnpm host-scripts:check.
+[Unit]
+Description=BVR copy container logs off Docker (hourly, before deploys)
+Wants=network-online.target
+After=network-online.target
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/bvr/host.env
+ExecStart=/opt/bvr/scripts/audit-logs.sh collect
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes

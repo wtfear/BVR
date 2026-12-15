@@ -771,3 +771,16 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Business rule | PASS | Rejected / counter-cancelled orders are not demand; sold-out dishes never offered; mutant (status filter removed) fails 1 test. |
 | Statutory | PASS | Dish cards carry the FSSAI veg/non-veg mark (`FssaiIcon`); the GST split stays on the printed bill (owner 2026-12-15) and on-screen only when GST is added on top (EXCLUSIVE). |
 | S1, S4, S6–S10 | N/A | No auth, cookie, upload, SSE/WSS, secret or dependency change. |
+
+### 2026-12-15 — Slice 4.5 host scripts: backup, audit archive, Cloudflare-only firewall (BD-110) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Origin exposure (errata #2) | PASS | 80/443 from the outside interface only from Cloudflare, in `DOCKER-USER` (Docker NAT bypasses UFW) and `INPUT`, IPv4 + IPv6; first rule of `DOCKER-USER`; exactly one jump after repeated runs; mutant that keeps old jumps fails. |
+| Fail-safe | PASS | HTML, too-short or mixed-garbage downloads are rejected whole; the last good list is used (WARN); with none the script exits 1 and `iptables -S` is unchanged. New chain is live before the old one is removed. |
+| S7 Secrets | PASS | Backups and audit archives are `age`-encrypted with a public key on the host (ciphertext header checked, canary row absent); the private key never goes to the host. The DB password is not in script output; settings live in root-only `/etc/bvr/host.env`. |
+| S2 PII | PASS | Audit archive copies already-redacted logs (pino redaction, Caddy `t`/`sid`/`aid` REDACTED, BD-107); nothing is added. |
+| Least privilege (AWS) | PASS | Read with the read-only key: both buckets private (4/4 Block Public Access), SSE AES256; backup IAM user has List/Get/Put/abort-multipart on the two buckets only, no delete. **Open:** lifecycle 30 d / 365 d not set (owner). |
+| Integrity | PASS | `pipefail`: a failed `pg_dump` uploads nothing (wrong-password test); an upload failure leaves no temp file; audit days are deleted only after a successful upload. |
+| S1, S3–S6, S8 | N/A | No application code, routes, SQL, uploads, SSE/WSS or auth changed. |
+| S9 Supply chain | PASS | shellcheck v0.10.0 pinned by digest; host packages from the Ubuntu archive (BD-R40). |
