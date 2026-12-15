@@ -27,6 +27,7 @@ import {
   SkeletonCard,
 } from '../../components/ui/StatePrimitives';
 import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { formatNextOpenIst } from '../../i18n/nextOpenTime';
 import { CUSTOMER_COPY } from './copy';
 import {
   clearCheckoutDraft,
@@ -864,7 +865,7 @@ export function CheckoutPage() {
             <ClockIcon size={16} className="shrink-0" />
             <span>
               {copy.storeClosedPrefix}{' '}
-              {availability.next_open_ist ? `${copy.opensAt} ${availability.next_open_ist} IST` : ''}
+              {availability.next_open_ist ? `${copy.opensAt} ${formatNextOpenIst(availability.next_open_ist)} IST` : ''}
             </span>
           </div>
         </div>

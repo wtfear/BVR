@@ -19,6 +19,7 @@ import {
   SkeletonCard,
 } from '../../components/ui/StatePrimitives';
 import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { formatNextOpenIst } from '../../i18n/nextOpenTime';
 import { CUSTOMER_COPY } from './copy';
 import { useCustomerCart } from './CustomerCartContext';
 import {
@@ -36,7 +37,7 @@ const MyOrdersDrawer = lazy(() =>
 );
 
 function formatOpenTimeIst(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = formatNextOpenIst(raw);
   return /\bIST$/i.test(trimmed) ? trimmed : `${trimmed} IST`;
 }
 

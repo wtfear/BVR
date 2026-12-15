@@ -11,6 +11,7 @@ import type {
   StoreShift,
 } from '../../api/types';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
+import { formatNextOpenIst } from '../../i18n/nextOpenTime';
 import { useAdmin } from './AdminContext';
 import { AdminSectionCard, PendingEndpointNotice } from './AdminUi';
 import {
@@ -488,7 +489,7 @@ export function AdminDashboardPage() {
           </p>
           <p className="m-0 mt-1 text-xs text-muted-ink tabular-nums">
             {storeAvailability?.next_open_ist
-              ? `Next open: ${storeAvailability.next_open_ist} IST`
+              ? `Next open: ${formatNextOpenIst(storeAvailability.next_open_ist)} IST`
               : storeAvailability?.checkout_allowed
                 ? 'Customer checkout enabled'
                 : 'Checkout currently paused'}

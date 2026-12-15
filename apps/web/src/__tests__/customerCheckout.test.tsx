@@ -136,7 +136,7 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     const availabilityClosed: StoreAvailabilityResponse = {
       state: 'CLOSED_SCHEDULED',
       checkout_allowed: false,
-      next_open_ist: '18:30',
+      next_open_ist: '2099-01-01T18:30:00+05:30', // the real BD-42 shape (ISO, +05:30), not a bare time
     };
     const zonesPayload = {
       zones: [
@@ -173,7 +173,8 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     );
 
     // Closed store keeps menu visible, shows un-dismissible closed banner, and omits ADD CTAs
-    await screen.findByText(/Store Closed — Opens 18:30 IST/i);
+    await screen.findByText(/Store Closed — Opens .*6:30 PM IST/i);
+    expect(document.body.textContent).not.toMatch(/T18:30|\+05:30/); // never the raw timestamp (walkthrough 2026-12-15)
     expect(screen.getByText('Chicken Dum Biryani')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /ADD \+/i })).toBeNull();
     unmount();
