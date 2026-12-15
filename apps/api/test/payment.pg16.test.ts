@@ -152,13 +152,13 @@ describe('#7 POST …/prepaid (Class B, API:L141, C1:L176)', () => {
       const aid = (r.json() as { attempt_id: string }).attempt_id;
       const meta = (JSON.parse(body) as { order_meta: { return_url: string } }).order_meta;
       expect(meta.return_url).toBe(`${h.config.APP_ORIGIN}/order/return?sid=${sid}&aid=${aid}`);
-      // C1:L225 (BD-75): Cashfree stops taking payments after 10 min; our own attempt stays open for the 22 min recon buffer
+      // BD-109 (amends C1:L225): Cashfree stops taking payments after 16 min (it refuses <= 15); our attempt stays open 28 min
       const sentFor = Date.parse((JSON.parse(body) as { order_expiry_time: string }).order_expiry_time) - before;
-      expect(sentFor).toBeGreaterThanOrEqual(600_000);
-      expect(sentFor).toBeLessThan(603_000);
+      expect(sentFor).toBeGreaterThanOrEqual(960_000);
+      expect(sentFor).toBeLessThan(963_000);
       const own = (await q1<{ s: number }>('SELECT extract(epoch FROM expires_at - now())::float8 AS s FROM payment_attempts WHERE id = $1', [aid])).s;
-      expect(own).toBeGreaterThan(21.9 * 60);
-      expect(own).toBeLessThanOrEqual(22 * 60);
+      expect(own).toBeGreaterThan(27.9 * 60);
+      expect(own).toBeLessThanOrEqual(28 * 60);
     } finally { await agent.close(); }
   });
 

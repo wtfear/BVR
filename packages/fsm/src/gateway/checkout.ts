@@ -1,14 +1,15 @@
 // BD-26(a): Class B Txn 1 of SELECT_PREPAID / RETRY_PREPAID starts with ONE conditional UPDATE (a read-then-
 // check would leave the sweep race open). It takes the rank-1 row lock that serializes it against the expiry
 // sweep; under READ COMMITTED a waiting UPDATE re-checks the committed row. version is not bumped.
-// 27 min = 22 min attempt expiry + 5 min (C1's GREATEST(expires_at, attempt.expires_at + 5m)).
+// 33 min = 28 min attempt expiry + 5 min (C1's GREATEST(expires_at, attempt.expires_at + 5m); BD-109 timers).
 // BD-44c: on refusal, expired/ABANDONED → SESSION_EXPIRED (catalog: 410); another live state → VERSION_CONFLICT.
 import { sql } from '@bvr/db';
 import type { CheckoutSessionStatus } from '@bvr/contracts/types';
 import { GatewayError } from './errors.js';
+import { PAYMENT_TIMERS } from '../pure/paymentTimers.js';
 import type { TxCtx } from './transaction.js';
 
-export const CLASS_B_CHECKOUT_EXTENSION_MIN = 27;
+export const CLASS_B_CHECKOUT_EXTENSION_MIN: number = PAYMENT_TIMERS.checkoutClassBExtensionMin;
 
 export async function extendCheckoutForClassB(tx: TxCtx, sessionId: string, expected: CheckoutSessionStatus): Promise<void> {
   tx.locks.claim('checkout_sessions', [sessionId]);

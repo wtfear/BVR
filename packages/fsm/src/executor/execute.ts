@@ -18,6 +18,7 @@ import { enqueueWa, type Wa2Reason, type WaInput } from '../effects/outbox.js';
 import { customerOf, queueSlip } from '../effects/print.js';
 import { noteHoldsCustomerData } from '../pure/kotPrivacy.js';
 import { sanitizeFreeText } from '../pure/sanitize.js';
+import { attemptExpiryMin, reconStepsMin } from '../pure/paymentTimers.js';
 import { assertRiderFree, lockRider } from '../effects/riders.js';
 import { hashCode, issueStatusToken, newCode, newSalt, seal } from '../effects/secrets.js';
 import { MACHINES } from '../machines/index.js';
@@ -283,14 +284,14 @@ async function insertAttempt(run: Run, parent: { m: ExecMachine; id: string }): 
     if (!s || s.total_paise === null || s.total_paise <= 0) throw new InvariantViolation('ATTEMPT_WITHOUT_PRICE', 'session pricing not frozen');
     const gid = `CS-${parent.id.replaceAll('-', '').slice(-12)}-ATT${Number(s.n) + 1}`;
     await sql`INSERT INTO payment_attempts (id, purpose, checkout_session_id, gateway_order_id, amount_paise, status, expires_at)
-              VALUES (${id}::uuid, 'CHECKOUT_PREPAID', ${parent.id}::uuid, ${gid}, ${s.total_paise}, 'INITIATED', now() + interval '22 minutes')`.execute(run.tx.trx);
+              VALUES (${id}::uuid, 'CHECKOUT_PREPAID', ${parent.id}::uuid, ${gid}, ${s.total_paise}, 'INITIATED', now() + make_interval(mins => ${attemptExpiryMin('CHECKOUT_PREPAID')}))`.execute(run.tx.trx);
   } else {
     const oid = orderIdOf(run);
     const o = (await sql<{ total_paise: number; display_code: string; n: string }>`
       SELECT total_paise, display_code, (SELECT count(*) FROM payment_attempts WHERE order_id = ${oid}::uuid)::text AS n FROM orders WHERE id = ${oid}::uuid`.execute(run.tx.trx)).rows[0];
     if (!o) throw new InvariantViolation('ATTEMPT_WITHOUT_ORDER');
     await sql`INSERT INTO payment_attempts (id, purpose, order_id, gateway_order_id, amount_paise, status, expires_at)
-              VALUES (${id}::uuid, 'DOORSTEP_COD_UPI', ${oid}::uuid, ${`${o.display_code}-COD${Number(o.n) + 1}`}, ${o.total_paise}, 'INITIATED', now() + interval '17 minutes')`.execute(run.tx.trx);
+              VALUES (${id}::uuid, 'DOORSTEP_COD_UPI', ${oid}::uuid, ${`${o.display_code}-COD${Number(o.n) + 1}`}, ${o.total_paise}, 'INITIATED', now() + make_interval(mins => ${attemptExpiryMin('DOORSTEP_COD_UPI')}))`.execute(run.tx.trx);
   }
   run.tx.locks.adopt('payment_attempts', [id]);
   return id;
@@ -450,7 +451,7 @@ async function apply(run: Run, m: ExecMachine, id: string, ctx: AnyCtx, e: Effec
     case 'TIMER':
       if (m === 'payment' && e.what.startsWith('cf-recon')) {
         const doorstep = (ctx as { purpose?: string }).purpose === 'DOORSTEP_COD_UPI';
-        const steps = doorstep ? [16] : [2, 5, 12, 21]; // C2 §7.1 L497
+        const steps = reconStepsMin(doorstep ? 'DOORSTEP_COD_UPI' : 'CHECKOUT_PREPAID'); // C2 §7.1 L497 + BD-109
         for (const [i, min] of steps.entries()) {
           tx.effects.bossJobs.push({ queue: 'cf-recon', data: { attemptId: id, step: i + 1 }, opts: { singletonKey: `recon:${id}:${i + 1}`, startAfter: min * 60 } });
         }
@@ -603,7 +604,7 @@ async function setField(run: Run, m: ExecMachine, id: string, field: string, val
     case 'payment.gateway_order_id': case 'order.display_code': case 'order.exception_reasons': case 'cod.expected_paise': case 'refund.refund_id': case 'refund.reason':
       return; // written by the insert
     case 'payment.expires_at':
-      await sql`UPDATE payment_attempts SET expires_at = now() + make_interval(mins => ${value.endsWith('22m') ? 22 : 17}) WHERE id = ${id}::uuid`.execute(t);
+      await sql`UPDATE payment_attempts SET expires_at = now() + make_interval(mins => ${attemptExpiryMin(value === 'now()+expiry:DOORSTEP_COD_UPI' ? 'DOORSTEP_COD_UPI' : 'CHECKOUT_PREPAID')}) WHERE id = ${id}::uuid`.execute(t);
       return;
     case 'payment.failure_reason':
       await sql`UPDATE payment_attempts SET failure_reason = ${short(d.webhook?.failureReason, 200) ?? 'UNKNOWN'} WHERE id = ${id}::uuid`.execute(t);

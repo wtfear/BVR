@@ -84,7 +84,7 @@ export async function insertInitiatedAttempt(trx: Kysely<DB>, sessionId: string)
   const id = uuidv7();
   const n = id.slice(-6); // unique per attempt (gateway_order_id is UNIQUE)
   await sql`INSERT INTO payment_attempts (id, purpose, checkout_session_id, gateway_order_id, amount_paise, status, expires_at)
-            VALUES (${id}, 'CHECKOUT_PREPAID', ${sessionId}, ${`CS-${sessionId.slice(-8)}-ATT${n}`}, 32000, 'INITIATED', now() + interval '22 minutes')`.execute(trx);
+            VALUES (${id}, 'CHECKOUT_PREPAID', ${sessionId}, ${`CS-${sessionId.slice(-8)}-ATT${n}`}, 32000, 'INITIATED', now() + interval '28 minutes')`.execute(trx);
   return id;
 }
 

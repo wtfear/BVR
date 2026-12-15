@@ -36,10 +36,10 @@ beforeEach(async () => {
 async function pending(): Promise<Prepaid> { const p = await prepaidAttempt(h); cf.calls.length = 0; return p; }
 
 describe('schedule (C2:L497)', () => {
-  it('a prepaid attempt queues recon at +2, +5, +12 and +21 min with singleton keys recon:{attemptId}:{step}', async () => {
+  it('a prepaid attempt queues recon at +2, +5, +12, +21 and +27 min (BD-109) with singleton keys recon:{attemptId}:{step}', async () => {
     const p = await prepaidAttempt(h);
-    expect(h.jobs.filter((j) => j.queue === 'cf-recon')).toEqual([1, 2, 3, 4].map((step, i) => ({
-      queue: 'cf-recon', data: { attemptId: p.aid, step }, opts: { singletonKey: `recon:${p.aid}:${step}`, startAfter: [120, 300, 720, 1260][i] },
+    expect(h.jobs.filter((j) => j.queue === 'cf-recon')).toEqual([1, 2, 3, 4, 5].map((step, i) => ({
+      queue: 'cf-recon', data: { attemptId: p.aid, step }, opts: { singletonKey: `recon:${p.aid}:${step}`, startAfter: [120, 300, 720, 1260, 1620][i] },
     })));
   });
 });

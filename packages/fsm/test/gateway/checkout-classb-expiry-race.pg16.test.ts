@@ -27,7 +27,7 @@ const codeOf = (p: Promise<unknown>) => p.then(() => 'ok', (e: unknown) => (e in
 
 describe('checkout Class B expiry race (BD-26)', () => {
   it('the constant is C1\'s formula: 22 m attempt expiry + 5 m = 27 m', () => {
-    expect(CLASS_B_CHECKOUT_EXTENSION_MIN).toBe(27);
+    expect(CLASS_B_CHECKOUT_EXTENSION_MIN).toBe(33); // BD-109: 28 min attempt + 5
   });
 
   it('Txn1 extends expires_at to ≥ now()+27m, never shortens it, and does not bump version (no status change)', async () => {

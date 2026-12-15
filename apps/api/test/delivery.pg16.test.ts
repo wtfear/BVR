@@ -176,12 +176,12 @@ describe('#44 doorstep QR (RT-03, AT-03)', () => {
     upiQr.mockRestore();
     create.mockRestore();
     const ttl = Date.parse((taps[0]!.json() as { expires_at: string }).expires_at) - Date.now();
-    expect(ttl).toBeGreaterThan(4 * 60_000);
-    expect(ttl).toBeLessThanOrEqual(5 * 60_000 + 1000); // what the customer really has (C1:L225), not our 17 min recon window
+    expect(ttl).toBeGreaterThan(15 * 60_000);
+    expect(ttl).toBeLessThanOrEqual(16 * 60_000 + 1000); // what the customer really has (BD-109: Cashfree's 16 min), not our 28 min recon window
     expect((await attempts(p.order)).map((x) => x.status)).toEqual(['PENDING']);
     expect(await cod(p.order)).toEqual({ status: 'UPI_QR_PENDING', attempt: a!.id });
     expect((await bag(p.aid)).doorstep_attempt_id).toBe(a!.id); // "Check Payment Status" survives a reload (#12)
-    expect(reconJobs(a!.id)).toEqual([['1', 16 * 60]]);
+    expect(reconJobs(a!.id)).toEqual([['1', 27 * 60]]); // BD-109: one look a minute before the 28 min expiry
     expect(status(await act(p.aid, 'confirm-cash'))).toEqual([409, 'INVALID_STATE_TRANSITION']); // the QR is live: only switch-cash may take cash
 
     await capture(p, a!.id);

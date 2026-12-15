@@ -62,7 +62,7 @@ const rows: T[] = [
   { id: 'payment.CREATE_ATTEMPT', ref: 'C1:L224', from: 'CREATE', event: 'CREATE_ATTEMPT', actors: ['SYSTEM'], toStates: ['INITIATED'],
     guard: () => OK, effects: () => [{ kind: 'SET', field: 'gateway_order_id', value: 'CS-<short>-ATTn | NLG-...-CODn' }] },
   { id: 'payment.CF_SESSION_CREATED', ref: 'C1:L225', from: ['INITIATED'], event: 'CF_SESSION_CREATED', actors: ['SYSTEM'], toStates: ['PENDING'],
-    guard: () => OK, effects: (c) => [{ kind: 'SET', field: 'expires_at', value: c.purpose === 'CHECKOUT_PREPAID' ? 'now()+22m' : 'now()+17m' }, { kind: 'TIMER', what: 'cf-recon +2m,+5m,+12m,+21m' }] },
+    guard: () => OK, effects: (c) => [{ kind: 'SET', field: 'expires_at', value: c.purpose === 'CHECKOUT_PREPAID' ? 'now()+expiry:CHECKOUT_PREPAID' : 'now()+expiry:DOORSTEP_COD_UPI' }, { kind: 'TIMER', what: 'cf-recon +2m,+5m,+12m,+21m' }] },
   { id: 'payment.CF_CREATE_ERROR', ref: 'C1:L226', from: ['INITIATED'], event: 'CF_CREATE_ERROR', actors: ['SYSTEM'], toStates: ['FAILED'],
     guard: (c) => (c.createErrorConfirmed ? OK : fail('GATEWAY_TIMEOUT_RETRY', 'KEEP_INITIATED_PROBE_RECON')),
     effects: (c) => [
@@ -81,7 +81,7 @@ const rows: T[] = [
     when: (c) => c.terminateResult === 'TERMINATED', guard: () => OK, effects: () => [{ kind: 'EXTERNAL', call: 'CF_TERMINATE' }] },
   { id: 'payment.REQUEST_TERMINATE.PENDING', ref: 'C1:L231', from: ['PENDING'], event: 'REQUEST_TERMINATE', actors: ['SYSTEM'], toStates: ['TERMINATION_PENDING'],
     when: (c) => c.terminateResult === 'TERMINATION_REQUESTED' || c.terminateResult === 'ERROR', guard: () => OK,
-    effects: () => [{ kind: 'EXTERNAL', call: 'CF_TERMINATE' }, { kind: 'TIMER', what: 'recon watch 17m/22m' }] },
+    effects: () => [{ kind: 'EXTERNAL', call: 'CF_TERMINATE' }, { kind: 'TIMER', what: 'recon watch (attempt expiry, BD-109)' }] },
   // BD-R10: an INITIATED sibling has no Cashfree session confirmed yet; the async terminate job parks it in
   // TERMINATION_PENDING so any later capture routes to LATE_CAPTURED.
   { id: 'payment.REQUEST_TERMINATE.INITIATED', ref: 'BD-R10', from: ['INITIATED'], event: 'REQUEST_TERMINATE', actors: ['SYSTEM'], toStates: ['TERMINATION_PENDING'],

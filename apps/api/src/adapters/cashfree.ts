@@ -3,7 +3,7 @@
 // cannot read is `unknown`, never `ok`: money decisions only follow a state we understood.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { ExternalOutcome } from '@bvr/fsm';
+import { PAYMENT_TIMERS, type ExternalOutcome } from '@bvr/fsm';
 import type { PaymentRail } from '@bvr/contracts';
 import { callJson, isObj, str, transient, type HttpDeps } from './http.js';
 
@@ -48,11 +48,11 @@ export interface CashfreePort {
 }
 
 /**
- * Minutes a customer may start paying, counted from the call (C1:L225, C2:L504). Shorter than the attempt's own
- * expires_at (22 / 17 min) on purpose: that buffer lets a payment begun in the last minute still arrive as CAPTURED.
- * Cashfree documents a 5 min floor, so the doorstep value sits exactly on it (BD-75: sandbox check before launch).
+ * Minutes a customer may start paying, counted from the call (C1:L225, C2:L504 as amended by BD-109). The BD-75
+ * sandbox check found Cashfree refuses 15 min or less, so both purposes get 16. Shorter than the attempt's own
+ * expires_at (28 min) on purpose: that 12-minute buffer lets a payment begun in the last minute still arrive as CAPTURED.
  */
-export const CF_ORDER_EXPIRY_MIN = { checkout: 10, doorstep: 5 } as const;
+export const CF_ORDER_EXPIRY_MIN = { checkout: PAYMENT_TIMERS.cfOrderExpiryMin, doorstep: PAYMENT_TIMERS.cfOrderExpiryMin } as const;
 /** Rounded up to the whole second the wire format carries, so the window is never shorter than promised. */
 const orderExpiry = (i: CreateOrderInput, nowMs: number) =>
   istIso(new Date(Math.ceil((nowMs + (i.checkoutSessionId === null ? CF_ORDER_EXPIRY_MIN.doorstep : CF_ORDER_EXPIRY_MIN.checkout) * 60_000) / 1000) * 1000));

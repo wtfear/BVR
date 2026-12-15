@@ -62,15 +62,15 @@ describe('createOrder (POST /pg/orders)', () => {
       order_id: 'CS-ab12-ATT1', order_amount: 423.15, order_currency: 'INR',
       customer_details: { customer_id: 'c0123456789abcdef', customer_phone: '9876543210' },
       order_meta: { return_url: `${ORIGIN}/order/return?sid=${input.checkoutSessionId}&aid=${input.attemptId}`, payment_methods: 'upi' },
-      order_expiry_time: '2026-12-11T15:40:01+05:30', // 10 min from the call, rounded up to the second (C1:L225)
+      order_expiry_time: '2026-12-11T15:46:01+05:30', // 16 min from the call, rounded up to the second (BD-109 amends C1:L225)
     });
   });
 
-  it('a doorstep order (no checkout session) lives 5 minutes (C1:L225) and returns only to the page it was given (BD-78)', async () => {
+  it('a doorstep order (no checkout session) lives 16 minutes too: Cashfree refuses 15 or less (BD-109) and returns only to the page it was given (BD-78)', async () => {
     let body = '';
     agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('ACTIVE') }; });
     await cf().createOrder({ ...input, checkoutSessionId: null });
-    expect(JSON.parse(body)).toMatchObject({ order_meta: { payment_methods: 'upi' }, order_expiry_time: '2026-12-11T15:35:01+05:30' });
+    expect(JSON.parse(body)).toMatchObject({ order_meta: { payment_methods: 'upi' }, order_expiry_time: '2026-12-11T15:46:01+05:30' });
     expect((JSON.parse(body) as { order_meta: unknown }).order_meta).toEqual({ payment_methods: 'upi' });
     const returnUrl = `${ORIGIN}/pay/doorstep?aid=${input.attemptId}`;
     agent.get(BASE).intercept({ path: '/pg/orders', method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: order('ACTIVE') }; });

@@ -139,7 +139,7 @@ describe('F1 prepaid happy path', () => {
     expect(a.gateway_order_id).toBe(`CS-${sid.replaceAll('-', '').slice(-12)}-ATT1`);
     const ports = fakePorts();
     await exec({ machine: 'payment', id: attempt, event: 'CF_SESSION_CREATED', actor: 'SYSTEM' }, ports);
-    expect(ports.log.filter((l) => l === 'job:cf-recon')).toHaveLength(4);
+    expect(ports.log.filter((l) => l === 'job:cf-recon')).toHaveLength(5); // +2, +5, +12, +21, +27 min (BD-109)
   });
 
   it('accept → KOT slip (no customer data), dispatch → keyed PIN, sealed WA #3, rider WA, bill; handover PIN → DELIVERED', async () => {
