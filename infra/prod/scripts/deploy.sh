@@ -23,6 +23,7 @@ STATE=${BVR_STATE_DIR:-/var/lib/bvr/deploy}
 UPLOAD=${BVR_UPLOAD_DIR:-/var/lib/bvr/upload}
 IMAGE=${BVR_IMAGE:-ghcr.io/wtfear/bvr-api}
 MIGRATE_ENV=${BVR_MIGRATE_ENV:-/etc/bvr/migrate.env}
+RDS_CA=${BVR_RDS_CA:-/etc/bvr/rds-ca.pem} # RDS certificate bundle; DATABASE_URLs use sslmode=verify-full&sslrootcert=/etc/bvr/rds-ca.pem
 READY_URL=${BVR_READY_URL:-http://127.0.0.1:3000/api/readyz}
 READY_TIMEOUT=${BVR_READY_TIMEOUT:-30}
 mkdir -p "$STATE" "$DIR/web-releases/releases"
@@ -121,12 +122,13 @@ deploy() {
   local sha=$1 prev
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse "usage: deploy.sh <40-hex sha> | --rollback"
   prev=$(tag_of current-tag)
+  [ -s "$RDS_CA" ] || refuse "RDS CA bundle $RDS_CA is missing (see docs/ops/FIRST_DEPLOY_SETUP.md)"
   CADDY_CHANGED=0
   adopt_upload "$sha"
   install_bundle "$sha"
   docker pull -q "$IMAGE:$sha" >/dev/null
   "$DIR/scripts/audit-logs.sh" collect || echo "deploy: WARN audit log collect failed; continuing" >&2
-  docker run --rm --env-file "$MIGRATE_ENV" "$IMAGE:$sha" node packages/db/dist/cli/migrate.js \
+  docker run --rm --env-file "$MIGRATE_ENV" --mount "type=bind,src=$RDS_CA,dst=/etc/bvr/rds-ca.pem,readonly" "$IMAGE:$sha" node packages/db/dist/cli/migrate.js \
     || { echo "deploy: migrations failed; nothing was changed" >&2; exit 1; }
   ROLLBACK_TO=$prev
   API_REPLACED=1

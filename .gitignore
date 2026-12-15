@@ -24,3 +24,6 @@ apps/web/playwright-report/
 *.pfx
 *accessKeys*.csv
 *credentials*.csv
+
+# Owner-only filled-in copies of guides (tools/deploy-values.mjs): real IPs, names and merchant details.
+*.local.md

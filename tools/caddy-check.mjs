@@ -67,7 +67,7 @@ function run(cmd, argv, { allowFail = false, env } = {}) {
   if (!allowFail && r.status !== 0) throw new Error(`${cmd} ${argv.slice(0, 4).join(' ')} exited ${r.status}: ${(r.stderr || r.stdout).slice(-600)}`);
   return r;
 }
-const composeEnv = { ...process.env, IMAGE_TAG: 'caddy-check', BVR_CERT_DIR: join(DIR, 'certs') };
+const composeEnv = { ...process.env, IMAGE_TAG: 'caddy-check', BVR_CERT_DIR: join(DIR, 'certs'), BVR_RDS_CA: join(DIR, 'rds-ca.pem') };
 const compose = (argv, opts = {}) => run('docker', ['compose', '-p', PROJECT, '-f', 'docker-compose.yml', '-f', 'override.yml', ...argv], { env: composeEnv, ...opts });
 
 /** HTTPS to the published port, SNI and Host = the site; the self-signed test certificate is accepted. */
@@ -106,6 +106,7 @@ async function check(label, fn) {
 
 function setup() {
   mkdirSync(join(DIR, 'certs'));
+  writeFileSync(join(DIR, 'rds-ca.pem'), 'stand-in RDS CA bundle\n');
   run('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', `/CN=${SITE}`,
     '-addext', `subjectAltName=DNS:${SITE}`, '-keyout', join(DIR, 'certs/origin.key'), '-out', join(DIR, 'certs/origin.pem')]);
   // Like the server (OPS Phase 4: root-owned, chmod 600). Caddy runs as root with cap_drop ALL, so it has no
@@ -142,6 +143,12 @@ async function main() {
       if (r.status === 0 || !/IMAGE_TAG/.test(r.stderr)) throw new Error(`exit ${r.status}: ${r.stderr.slice(-300)}`);
       compose(['config', '-q']);
       return 'IMAGE_TAG required';
+    });
+    await check('the api gets the RDS CA bundle read-only, and compose never creates it when missing (sslmode=verify-full)', () => {
+      const api = JSON.parse(run('docker', ['compose', '-p', PROJECT, '-f', 'docker-compose.yml', 'config', '--format', 'json'], { env: composeEnv }).stdout).services.api;
+      const v = (api.volumes ?? []).find((x) => x.target === '/etc/bvr/rds-ca.pem');
+      if (!v || v.type !== 'bind' || v.read_only !== true || v.bind?.create_host_path !== false) throw new Error(JSON.stringify(api.volumes));
+      return 'bind, read-only, create_host_path: false';
     });
 
     compose(['up', '-d', '--quiet-pull']);

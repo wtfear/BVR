@@ -51,6 +51,15 @@ services:
       - bvr_net
     env_file:
       - .env.production
+    # RDS server certificate bundle for sslmode=verify-full in DATABASE_URL (pg-connection-string treats require as
+    # verify-full). Read-only; never created by compose: a missing file stops the start instead of mounting an empty dir.
+    volumes:
+      - type: bind
+        source: ${BVR_RDS_CA:-/etc/bvr/rds-ca.pem}
+        target: /etc/bvr/rds-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       NODE_ENV: production
       NODE_OPTIONS: "--max-old-space-size=768"

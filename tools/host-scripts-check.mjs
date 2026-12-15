@@ -301,11 +301,11 @@ async function firewallChecks() {
 async function deployChecks() {
   const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40), D = 'd'.repeat(40), F = 'f'.repeat(40);
   sh(`mkdir -p /deploy/scripts && printf '#!/bin/sh\\necho collect >> /tmp/collect.log\\n' > /deploy/scripts/audit-logs.sh && chmod 755 /deploy/scripts/audit-logs.sh
-      cp /opt/bvr/scripts/deploy.sh /deploy/scripts/deploy.sh && printf 'services: {}\\n' > /deploy/docker-compose.yml && printf 'old caddy\\n' > /deploy/Caddyfile
+      cp /opt/bvr/scripts/deploy.sh /deploy/scripts/deploy.sh && printf 'services: {}\\n' > /deploy/docker-compose.yml && printf 'old caddy\\n' > /deploy/Caddyfile && printf 'ca\\n' > /deploy/rds-ca.pem
       : > /tmp/images`);
   // The CI uploads as the unprivileged `deploy` user into BVR_UPLOAD_DIR/<sha>; deploy.sh (root via one sudo line) adopts it.
   const bundle = (sha, { index = true, caddy } = {}) => sh(`rm -rf /tmp/w /upload/${sha} && mkdir -p /tmp/w /upload/${sha}/config && ${index ? `echo ${sha} > /tmp/w/index.html` : 'echo x > /tmp/w/other.html'} && tar -czf /upload/${sha}/web.tar.gz -C /tmp/w . ${caddy ? `&& printf '${caddy}\\n' > /upload/${sha}/config/Caddyfile` : ''} && chown -R deployer /upload && chmod 700 /upload`);
-  const env = (over = {}) => ({ PATH: '/stubbin:/usr/local/bin:/usr/bin:/bin', BVR_DIR: '/deploy', BVR_STATE_DIR: '/deploy-state', BVR_UPLOAD_DIR: '/upload', BVR_MIGRATE_ENV: '/dev/null',
+  const env = (over = {}) => ({ PATH: '/stubbin:/usr/local/bin:/usr/bin:/bin', BVR_DIR: '/deploy', BVR_STATE_DIR: '/deploy-state', BVR_UPLOAD_DIR: '/upload', BVR_RDS_CA: '/deploy/rds-ca.pem', BVR_MIGRATE_ENV: '/dev/null',
     BVR_READY_TIMEOUT: '2', STUB_API_TAG: '/tmp/api-tag', STUB_IMAGES: '/tmp/images', STUB_DOCKER_LOG: '/tmp/docker.log', STUB_GOOD_TAGS: [A, B, D].join(','), ...over });
   const deploy = (arg, over, allowFail = true) => { sh(': > /tmp/docker.log'); return sh(`/deploy/scripts/deploy.sh ${arg}`, env(over), allowFail); };
   const live = () => sh('readlink /deploy/web-releases/current; cat /deploy/web-releases/current/index.html 2>/dev/null; echo; cat /deploy-state/current-tag /deploy-state/previous-tag 2>/dev/null', {}, true).stdout.split(/\s+/).filter(Boolean);
@@ -319,6 +319,7 @@ async function deployChecks() {
     eq(live(), [`releases/${A}`, A, A], 'live web / tag');
     const l = log();
     ok(l.indexOf('migrate.js') >= 0 && l.indexOf('migrate.js') < l.indexOf('up -d --no-deps api'), 'migrations must run before the api is replaced');
+    ok(/^IMAGE_TAG=\S* run --rm --env-file \S+ --mount type=bind,src=\/deploy\/rds-ca\.pem,dst=\/etc\/bvr\/rds-ca\.pem,readonly \S+ node packages\/db\/dist\/cli\/migrate\.js$/m.test(l), 'migrations must see the RDS CA bundle read-only (sslmode=verify-full)');
     ok(sh('cat /tmp/collect.log').stdout.includes('collect'), 'audit logs collected before the api was replaced (BD-110)');
     eq(sh('ls /deploy/incoming').stdout.trim(), '', 'bundle left in incoming');
     eq(sh(`test -e /upload/${A} && echo left || echo gone`).stdout.trim(), 'gone', 'upload adopted');
@@ -347,6 +348,10 @@ async function deployChecks() {
   });
   await check('deploy: refuses a bad sha, a missing bundle or a tarball without index.html (exit 2, nothing changed)', () => {
     eq(deploy('main').status, 2, 'bad sha');
+    bundle(F);
+    const noCa = deploy(F, { BVR_RDS_CA: '/nope/rds-ca.pem' });
+    ok(noCa.status === 2 && /RDS CA bundle/.test(noCa.stderr), `missing CA: ${noCa.status} ${noCa.stderr.trim()}`);
+    sh(`rm -rf /upload/${F} /deploy/incoming/${F}`);
     eq(deploy(F).status, 2, 'missing bundle');
     bundle(F, { index: false });
     eq(deploy(F).status, 2, 'no index.html');
