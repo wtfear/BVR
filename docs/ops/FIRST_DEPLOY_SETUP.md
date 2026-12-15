@@ -213,8 +213,11 @@ ssh -i "{{LIGHTSAIL_SSH_KEY_PATH}}" {{LIGHTSAIL_SSH_USER}}@{{LIGHTSAIL_STATIC_IP
 ```
 ```bash
 sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-v2 postgresql-client-16 age curl
-sudo snap install aws-cli --classic
+sudo apt-get install -y docker.io docker-compose-v2 postgresql-client-16 age curl unzip
+# AWS CLI v2 from AWS's own installer, NOT the snap: a snap cannot run inside the sandboxed backup
+# and audit services (ProtectHome=yes), so every backup would fail (found live 2026-12-16).
+d=$(mktemp -d) && cd "$d" && curl -fsS --proto =https -o awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip \
+  && unzip -q awscliv2.zip && sudo ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli --update; cd ~ ; rm -rf "$d"
 sudo systemctl enable --now docker
 docker --version ; docker compose version ; psql --version ; age --version ; aws --version
 ```
