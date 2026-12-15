@@ -784,3 +784,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Integrity | PASS | `pipefail`: a failed `pg_dump` uploads nothing (wrong-password test); an upload failure leaves no temp file; audit days are deleted only after a successful upload. |
 | S1, S3–S6, S8 | N/A | No application code, routes, SQL, uploads, SSE/WSS or auth changed. |
 | S9 Supply chain | PASS | shellcheck v0.10.0 pinned by digest; host packages from the Ubuntu archive (BD-R40). |
+
+### 2026-12-15 — Slice 4.7 production deploy pipeline (BD-112) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Untrusted triggers | PASS | `workflow_run` only for a successful `push` run of `ci` on `main` from this repository; the commit must be the tip of `main`; top-level `permissions: {}`, per-job minimum (`decide`: contents/deployments read; `deploy`: contents read, packages write, id-token write); `persist-credentials: false`; actionlint clean. Environment `production` restricted to `main` (owner setting). |
+| S7 Secrets | PASS | No long-lived AWS keys in GitHub (OIDC, 1 h session, masked); role trust pinned to `repo:wtfear/BVR:environment:production`; the SSH key lives only in the job and is deleted at the end; host key pinned (`StrictHostKeyChecking=yes`); `VITE_*` are public values by design. |
+| Exposure window | PASS | Port 22 opened to the runner /32 only; the firewall snapshot is restored under `always()` and compared; a snapshot without a 443 rule aborts before any change. |
+| Integrity / rollback | PASS | Migrations before the api, web flipped only after `/api/readyz` 200 (RT-15), EXIT-trap rollback, one deploy at a time; 8 host checks + mutant. |
+| Supply chain | NOTE | Actions pinned by major tag like `ci.yml` (SHA pinning is N-16, open); no third-party AWS action used. |
+| S1–S6, S8–S10 | N/A | No application code, routes, SQL, uploads or auth changed. |

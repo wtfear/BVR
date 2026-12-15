@@ -1,0 +1,15 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LightsailFirewallForDeploySshOnly",
+      "Effect": "Allow",
+      "Action": [
+        "lightsail:GetInstancePortStates",
+        "lightsail:OpenInstancePublicPorts",
+        "lightsail:PutInstancePublicPorts"
+      ],
+      "Resource": "arn:aws:lightsail:ap-south-1:<ACCOUNT_ID>:Instance/*"
+    }
+  ]
+}

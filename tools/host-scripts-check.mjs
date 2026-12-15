@@ -62,7 +62,12 @@ src=$3; dst=\${4#s3://}; mkdir -p "$STUB_S3_DIR/$(dirname "$dst")"; cp "$src" "$
 // Fixture line: "<epoch seconds> <log line>" in $STUB_LOGS/<name>.log.
 const STUB_DOCKER = `#!/usr/bin/env bash
 set -euo pipefail
+[ -n "\${STUB_DOCKER_LOG:-}" ] && echo "IMAGE_TAG=\${IMAGE_TAG:-} $*" >> "$STUB_DOCKER_LOG"
 case "$1" in
+  pull) [ "\${STUB_PULL_FAIL:-0}" = 1 ] && exit 1; t=\${*: -1}; echo "\${t##*:}" >> "$STUB_IMAGES"; exit 0;;
+  run) case "$*" in *migrate.js*) exit "\${STUB_MIGRATE_RC:-0}";; esac; exit 0;;
+  compose) case "$*" in *" up "*) echo "$IMAGE_TAG" > "$STUB_API_TAG";; esac; exit 0;;
+  image) [ "$2" = ls ] && sort -u "$STUB_IMAGES"; [ "$2" = rm ] && { t=$3; grep -v -x "\${t##*:}" "$STUB_IMAGES" > "$STUB_IMAGES.n" || true; mv "$STUB_IMAGES.n" "$STUB_IMAGES"; }; exit 0;;
   ps) svc=""; for a in "$@"; do case "$a" in label=com.docker.compose.service=*) svc=\${a#*service=};; esac; done
       [ -f "$STUB_LOGS/bvr-prod-$svc-1.log" ] && echo "bvr-prod-$svc-1"; exit 0;;
   logs) shift; since=""; until=""; while [ $# -gt 1 ]; do case "$1" in --since) since=$2; shift 2;; --until) until=$2; shift 2;; *) shift;; esac; done
@@ -72,12 +77,19 @@ case "$1" in
 esac
 `;
 
+// curl stub for deploy.sh: /api/readyz answers only when the running api tag is listed in $STUB_GOOD_TAGS.
+const STUB_CURL = `#!/usr/bin/env bash
+case ",\${STUB_GOOD_TAGS:-}," in *",$(cat "$STUB_API_TAG" 2>/dev/null),"*) exit 0;; esac
+exit 7
+`;
+
 const ist = (s) => Math.floor(Date.parse(`${s}+05:30`) / 1000); // "2026-12-14T23:59:00" -> epoch
 
 async function main() {
   const stubs = mkdtempSync(join(tmpdir(), 'bvr-hostcheck-'));
   writeFileSync(join(stubs, 'aws'), STUB_AWS.replace(/\r\n/g, '\n'), { mode: 0o755 });
   writeFileSync(join(stubs, 'docker'), STUB_DOCKER.replace(/\r\n/g, '\n'), { mode: 0o755 });
+  writeFileSync(join(stubs, 'curl'), STUB_CURL.replace(/\r\n/g, '\n'), { mode: 0o755 });
   writeFileSync(join(stubs, 'Dockerfile'), 'FROM postgres:16-alpine\nRUN apk add --no-cache bash age iptables ip6tables gzip coreutils util-linux tzdata curl\n');
   try {
     docker(['build', '-q', '-t', IMAGE, stubs]);
@@ -89,10 +101,11 @@ async function main() {
       await new Promise((r) => setTimeout(r, 500));
     }
     // stubs must be executable inside Linux even when the host is Windows (no exec bit on NTFS mounts)
-    sh('mkdir -p /stubbin && cp /stubs/aws /stubs/docker /stubbin/ && chmod 755 /stubbin/* && sed -i "s/\\r$//" /stubbin/*');
+    sh('mkdir -p /stubbin && cp /stubs/aws /stubs/docker /stubs/curl /stubbin/ && chmod 755 /stubbin/* && sed -i "s/\\r$//" /stubbin/*');
     await backupChecks();
     await auditChecks();
     await firewallChecks();
+    await deployChecks();
     await unitChecks();
     await shellcheck();
   } finally {
@@ -281,6 +294,88 @@ async function firewallChecks() {
     const out = (r) => r.stdout + r.stderr;
     ok(!/WARN/.test(out(fw({ BVR_CADDYFILE: '/tmp/Caddyfile.same' }))), 'warned on a matching Caddyfile');
     ok(/WARN.*Caddyfile/.test(out(fw({ BVR_CADDYFILE: '/tmp/Caddyfile.old' }))), 'no warning on a stale Caddyfile');
+  });
+}
+
+// ---------- atomic deploy (C2 §10.2, RT-15) ----------
+async function deployChecks() {
+  const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40), D = 'd'.repeat(40), F = 'f'.repeat(40);
+  sh(`mkdir -p /deploy/scripts && printf '#!/bin/sh\\necho collect >> /tmp/collect.log\\n' > /deploy/scripts/audit-logs.sh && chmod 755 /deploy/scripts/audit-logs.sh
+      cp /opt/bvr/scripts/deploy.sh /deploy/scripts/deploy.sh && printf 'services: {}\\n' > /deploy/docker-compose.yml && printf 'old caddy\\n' > /deploy/Caddyfile
+      : > /tmp/images`);
+  const bundle = (sha, { index = true, caddy } = {}) => sh(`rm -rf /tmp/w && mkdir -p /tmp/w /deploy/incoming/${sha}/config && ${index ? `echo ${sha} > /tmp/w/index.html` : 'echo x > /tmp/w/other.html'} && tar -czf /deploy/incoming/${sha}/web.tar.gz -C /tmp/w . ${caddy ? `&& printf '${caddy}\\n' > /deploy/incoming/${sha}/config/Caddyfile` : ''}`);
+  const env = (over = {}) => ({ PATH: '/stubbin:/usr/local/bin:/usr/bin:/bin', BVR_DIR: '/deploy', BVR_STATE_DIR: '/deploy-state', BVR_MIGRATE_ENV: '/dev/null',
+    BVR_READY_TIMEOUT: '2', STUB_API_TAG: '/tmp/api-tag', STUB_IMAGES: '/tmp/images', STUB_DOCKER_LOG: '/tmp/docker.log', STUB_GOOD_TAGS: [A, B, D].join(','), ...over });
+  const deploy = (arg, over, allowFail = true) => { sh(': > /tmp/docker.log'); return sh(`/deploy/scripts/deploy.sh ${arg}`, env(over), allowFail); };
+  const live = () => sh('readlink /deploy/web-releases/current; cat /deploy/web-releases/current/index.html 2>/dev/null; echo; cat /deploy-state/current-tag /deploy-state/previous-tag 2>/dev/null', {}, true).stdout.split(/\s+/).filter(Boolean);
+  const log = () => sh('cat /tmp/docker.log').stdout;
+  const ups = () => [...log().matchAll(/^IMAGE_TAG=(\S+) compose .* up -d --no-deps api$/gm)].map((m) => m[1].slice(0, 1));
+
+  await check('deploy: first deploy unpacks, migrates, replaces the api, then flips web (C2 §10.2 L742-L747)', () => {
+    bundle(A);
+    const r = deploy(A);
+    eq(r.status, 0, `exit (${r.stderr.trim()})`);
+    eq(live(), [`releases/${A}`, A, A], 'live web / tag');
+    const l = log();
+    ok(l.indexOf('migrate.js') >= 0 && l.indexOf('migrate.js') < l.indexOf('up -d --no-deps api'), 'migrations must run before the api is replaced');
+    ok(sh('cat /tmp/collect.log').stdout.includes('collect'), 'audit logs collected before the api was replaced (BD-110)');
+    eq(sh('ls /deploy/incoming').stdout.trim(), '', 'bundle left in incoming');
+  });
+  await check('deploy: second deploy records the previous release and keeps both', () => {
+    bundle(B);
+    eq(deploy(B).status, 0, 'exit');
+    eq(live(), [`releases/${B}`, B, B, A], 'live / current / previous');
+    eq(sh('ls /deploy/web-releases/releases | sort').stdout.trim().split('\n'), [A, B], 'kept releases');
+  });
+  await check('deploy: a failed /api/readyz rolls the api back; web stays on the old release (RT-15)', () => {
+    bundle(C);
+    const r = deploy(C);
+    eq(r.status, 1, 'exit');
+    ok(/rolled back to b{40}/.test(r.stderr), `rollback message: ${r.stderr.trim()}`);
+    eq(ups(), ['c', 'b'], 'api replaced by C, then put back to B');
+    eq(live(), [`releases/${B}`, B, B, A], 'live web and tags unchanged');
+  });
+  await check('deploy: a failed migration stops before the api is touched', () => {
+    bundle(D);
+    const r = deploy(D, { STUB_MIGRATE_RC: '1' });
+    eq(r.status, 1, 'exit'); ok(/migrations failed/.test(r.stderr), r.stderr);
+    eq(ups(), [], 'compose up was called');
+    eq(live(), [`releases/${B}`, B, B, A], 'state changed');
+  });
+  await check('deploy: refuses a bad sha, a missing bundle or a tarball without index.html (exit 2, nothing changed)', () => {
+    eq(deploy('main').status, 2, 'bad sha');
+    eq(deploy(F).status, 2, 'missing bundle');
+    bundle(F, { index: false });
+    eq(deploy(F).status, 2, 'no index.html');
+    eq(sh(`test -e /deploy/web-releases/releases/${F} && echo y || echo n`).stdout.trim(), 'n', 'half-unpacked release left');
+    eq(live(), [`releases/${B}`, B, B, A], 'state changed');
+  });
+  await check('deploy: a changed Caddyfile is rewritten in place (same inode, bind mount) and Caddy reloads', () => {
+    const inode = () => sh('stat -c %i /deploy/Caddyfile').stdout.trim();
+    const before = inode();
+    bundle(D, { caddy: 'new caddy' });
+    eq(deploy(D).status, 0, 'exit');
+    eq(sh('cat /deploy/Caddyfile').stdout.trim(), 'new caddy', 'content'); eq(inode(), before, 'inode');
+    ok(/compose .*exec -T caddy caddy reload/.test(log()), 'no caddy reload');
+    bundle(A, { caddy: 'new caddy' });
+    eq(deploy(A).status, 0, 'exit');
+    ok(!/caddy reload/.test(log()), 'reloaded an unchanged Caddyfile');
+    eq(sh('ls /deploy/web-releases/releases | sort').stdout.trim().split('\n'), [A, D], 'pruned to current + previous');
+    ok(!sh('cat /tmp/images').stdout.includes(B), 'old image kept');
+  });
+  await check('deploy --rollback: one command back to the previous image and web release', () => {
+    const r = deploy('--rollback');
+    eq(r.status, 0, `exit (${r.stderr.trim()})`);
+    eq(live(), [`releases/${D}`, D, D, A], 'live / current / previous after rollback');
+  });
+  await check('deploy: one at a time; a first deploy that fails says there is nothing to roll back to', () => {
+    sh('(flock /deploy-state/.lock sleep 4 &) ; sleep 1');
+    const r = deploy(B);
+    ok(r.status === 1 && /another deploy is running/.test(r.stderr), `lock: ${r.status} ${r.stderr.trim()}`);
+    sh('sleep 4');
+    bundle(C);
+    const first = deploy(C, { BVR_STATE_DIR: '/deploy-state-fresh' });
+    ok(first.status === 1 && /no previous release/.test(first.stderr), `first failure: ${first.stderr.trim()}`);
   });
 }
 
