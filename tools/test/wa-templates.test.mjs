@@ -1,0 +1,126 @@
+// WhatsApp template definitions for Meta submission (OPS §2.3 L44-L57; BD-99 domain; Meta template-review rules read
+// 2026-12-15). Each template must match what the code sends: names from apps/api/src/adapters/whatsapp.ts:9-12,
+// body parameter counts and status-link buttons from packages/fsm/src/effects/outbox.ts:89-99 and :128, the
+// authentication template from apps/api/src/plugins/auth.ts:373 and routes/customer.ts:51.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { buildTemplates, createPayload, lintTemplate, planCreate } from '../lib/wa-templates.mjs';
+
+const ORIGIN = 'https://order.bangaruvakili.in';
+const T = buildTemplates(ORIGIN);
+const byName = Object.fromEntries(T.map((t) => [t.name, t]));
+const params = (text) => [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+
+/** What the code sends per template: body parameter count, and whether a status-link URL button is filled. */
+const CODE_SHAPE = {
+  order_confirmed_prepaid: { body: 2, link: true }, // outbox.ts:89 WA1A
+  order_placed_cod: { body: 2, link: true }, // outbox.ts:90 WA1B
+  order_status_cancelled_refund: { body: 3, link: false }, // outbox.ts:92-93 WA2
+  out_for_delivery_dispatch: { body: 4, link: false }, // outbox.ts:95 WA3
+  order_delivered_feedback: { body: 1, link: true }, // outbox.ts:96 WA4
+  delivery_boy_assigned: { body: 3, link: false }, // outbox.ts:98 BOY_WA
+  counter_offline_alert: { body: 1, link: false }, // outbox.ts:128
+};
+
+describe('WhatsApp templates match the code', () => {
+  it('defines exactly the 8 templates of WA_TEMPLATES (whatsapp.ts:9-12), in order', () => {
+    const src = readFileSync(new URL('../../apps/api/src/adapters/whatsapp.ts', import.meta.url), 'utf8');
+    const block = src.slice(src.indexOf('export const WA_TEMPLATES'), src.indexOf('] as const'));
+    const names = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    expect(names).toHaveLength(8);
+    expect(T.map((t) => t.name)).toEqual(names);
+  });
+
+  it('each UTILITY body takes exactly the parameters the code sends, with a URL button only where the code fills one', () => {
+    for (const [name, shape] of Object.entries(CODE_SHAPE)) {
+      const t = byName[name];
+      expect(t.category, name).toBe('UTILITY');
+      expect(new Set(params(t.body)).size, name).toBe(shape.body);
+      expect(t.example.length, name).toBe(shape.body);
+      expect(Boolean(t.button), name).toBe(shape.link);
+    }
+  });
+
+  it('returning_cod_otp is AUTHENTICATION with a copy-code button and a 5-minute expiry (OPS:L57, D-04)', () => {
+    const t = byName.returning_cod_otp;
+    expect(t.category).toBe('AUTHENTICATION');
+    expect(t.codeExpirationMinutes).toBe(5);
+  });
+
+  it('every link points at /order/{{1}} on the production origin, never the old domain (BD-99)', () => {
+    for (const t of T.filter((x) => x.button)) expect(t.button.url).toBe(`${ORIGIN}/order/{{1}}`);
+    expect(JSON.stringify(T)).not.toContain('nagarajurestaurant.in');
+    expect(byName.counter_offline_alert.body).toContain(`${ORIGIN}/counter`);
+  });
+
+  it('uses the brand Bangaru Vakili, never Nagaraju Restaurant (owner 2026-12-15, Udyam legal name; BD-101)', () => {
+    const text = JSON.stringify(T);
+    expect(text).not.toMatch(/Nagaraju/i);
+    for (const n of ['order_confirmed_prepaid', 'order_placed_cod', 'order_delivered_feedback']) expect(byName[n].body, n).toContain('Bangaru Vakili');
+    expect(byName.order_status_cancelled_refund.body).toBe('Update on order {{1}}: {{2}}. {{3}} - Bangaru Vakili.');
+  });
+
+  it('out_for_delivery_dispatch never says "OTP", so Meta keeps it UTILITY (OPS:L53)', () => {
+    expect(byName.out_for_delivery_dispatch.body).not.toMatch(/\bOTP\b/i);
+  });
+
+  it('samples look like what the code sends (rupees() without paise, NLG display code, 10-digit rider phone)', () => {
+    expect(byName.order_confirmed_prepaid.example).toEqual(['423', 'NLG-261210-042']);
+    expect(byName.out_for_delivery_dispatch.example[2]).toMatch(/^[6-9]\d{9}$/);
+  });
+});
+
+describe('lintTemplate: Meta review rules', () => {
+  it('all 8 templates pass', () => {
+    for (const t of T) expect(lintTemplate(t, ORIGIN), t.name).toEqual([]);
+  });
+
+  const base = { name: 'x_ok', category: 'UTILITY', body: 'Order {{1}} is ready.', example: ['NLG-261210-042'] };
+  it.each([
+    ['ends with a parameter (the OPS §2.3 #3 wording as written)', { ...base, body: 'Update on order {{1}}: {{2}}. {{3}}', example: ['a', 'b', 'c'] }, /end with a parameter/],
+    ['starts with a parameter', { ...base, body: '{{1}} is ready now.' }, /start with a parameter/],
+    ['parameters not sequential', { ...base, body: 'Order {{2}} is ready.' }, /sequential/],
+    ['sample count differs from parameters', { ...base, example: [] }, /sample/],
+    ['bad name', { ...base, name: 'Order-Ready' }, /name/],
+    ['body over 1024 characters', { ...base, body: `Order {{1}} ${'x'.repeat(1020)}.` }, /1024/],
+    ['button text over 25 characters', { ...base, button: { text: 'x'.repeat(26), url: 'https://order.bangaruvakili.in/order/{{1}}', example: 'a' } }, /25/],
+    ['button URL on another host', { ...base, button: { text: 'Track Order', url: 'https://evil.example/order/{{1}}', example: 'a' } }, /origin/],
+    ['button URL without a trailing {{1}}', { ...base, button: { text: 'Track Order', url: 'https://order.bangaruvakili.in/order/{{1}}/x', example: 'a' } }, /end with \{\{1\}\}/],
+  ])('rejects: %s', (_label, t, re) => {
+    expect(lintTemplate(t, ORIGIN).join(' | ')).toMatch(re);
+  });
+});
+
+describe('createPayload: Graph API shapes (Meta template components / authentication templates docs)', () => {
+  it('UTILITY: body example is nested, URL button example is a flat array', () => {
+    const p = createPayload(byName.order_confirmed_prepaid);
+    expect(p).toMatchObject({ name: 'order_confirmed_prepaid', language: 'en', category: 'UTILITY' });
+    expect(p.components[0]).toEqual({ type: 'BODY', text: byName.order_confirmed_prepaid.body, example: { body_text: [['423', 'NLG-261210-042']] } });
+    expect(p.components[1]).toEqual({ type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Track Order', url: `${ORIGIN}/order/{{1}}`, example: [byName.order_confirmed_prepaid.button.example] }] });
+  });
+
+  it('AUTHENTICATION: preset body with the security line, 5-minute footer, COPY_CODE button, "languages" for upsert', () => {
+    const p = createPayload(byName.returning_cod_otp);
+    expect(p).toEqual({
+      name: 'returning_cod_otp', languages: ['en'], category: 'AUTHENTICATION',
+      components: [
+        { type: 'BODY', add_security_recommendation: true },
+        { type: 'FOOTER', code_expiration_minutes: 5 },
+        { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
+      ],
+    });
+  });
+});
+
+describe('planCreate: never re-submits a template that already exists', () => {
+  it('skips any existing name+language whatever its status, and creates the rest', () => {
+    const existing = [
+      { name: 'order_placed_cod', language: 'en', status: 'APPROVED' },
+      { name: 'counter_offline_alert', language: 'en', status: 'REJECTED' },
+      { name: 'order_confirmed_prepaid', language: 'te', status: 'APPROVED' },
+    ];
+    const plan = planCreate(T, existing);
+    expect(plan.skip.map((s) => `${s.name}:${s.status}`)).toEqual(['order_placed_cod:APPROVED', 'counter_offline_alert:REJECTED']);
+    expect(plan.create.map((t) => t.name)).toEqual(T.map((t) => t.name).filter((n) => !['order_placed_cod', 'counter_offline_alert'].includes(n)));
+  });
+});

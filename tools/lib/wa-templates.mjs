@@ -1,0 +1,103 @@
+// The 8 WhatsApp templates to submit to Meta (OPS §2.3 L44-L57), as data, plus Meta's review rules and the Graph API
+// payload shapes (Meta docs "Template components", "Authentication templates", "Template review", read 2026-12-15).
+// Wording is OPS §2.3 verbatim except:
+//   - links and the Counter URL use the production origin (BD-99), not the old order.nagarajurestaurant.in;
+//   - the brand is Bangaru Vakili, the Udyam legal name (owner 2026-12-15, BD-101), not Nagaraju Restaurant;
+//   - #3 ends with " - Bangaru Vakili.": Meta rejects a body that ends with a parameter.
+// Proof: tools/test/wa-templates.test.mjs. Submission: tools/wa-templates.mjs.
+
+export const TEMPLATE_LANGUAGE = 'en'; // apps/api/src/adapters/whatsapp.ts TEMPLATE_LANG
+
+/** @param {string} origin e.g. https://order.bangaruvakili.in */
+export function buildTemplates(origin) {
+  const link = (text) => ({ text, url: `${origin}/order/{{1}}`, example: '0193d7a2-5b1c-7e4f-9a2b-3c4d5e6f7a8b?t=sample' });
+  return [
+    {
+      name: 'order_confirmed_prepaid', category: 'UTILITY',
+      body: 'Payment of ₹{{1}} received for Bangaru Vakili order {{2}}. Our counter is confirming your items now.',
+      example: ['423', 'NLG-261210-042'], button: link('Track Order'),
+    },
+    {
+      name: 'order_placed_cod', category: 'UTILITY',
+      body: 'Your COD order {{1}} (₹{{2}}) at Bangaru Vakili has been received and sent to our counter.',
+      example: ['NLG-261210-043', '340'], button: link('Track Order'),
+    },
+    {
+      name: 'order_status_cancelled_refund', category: 'UTILITY',
+      body: 'Update on order {{1}}: {{2}}. {{3}} - Bangaru Vakili.',
+      example: ['NLG-261210-042', 'Order could not be fulfilled', 'Full refund of ₹423 has been initiated to your original payment method.'],
+    },
+    {
+      name: 'out_for_delivery_dispatch', category: 'UTILITY',
+      body: 'Order {{1}} is packed and out for delivery with {{2}} ({{3}}). Please share Delivery Handover Code {{4}} with the rider upon receiving your order.',
+      example: ['NLG-261210-042', 'Ravi', '9000000004', '4821'],
+    },
+    {
+      name: 'order_delivered_feedback', category: 'UTILITY',
+      body: 'Your Bangaru Vakili order {{1}} has been delivered. Please rate your delivery experience using the link below.',
+      example: ['NLG-261210-042'], button: link('Rate Order'),
+    },
+    {
+      name: 'delivery_boy_assigned', category: 'UTILITY',
+      body: 'New delivery assigned: {{1}} ({{2}}). Payment: {{3}}. Open /delivery app to begin.',
+      example: ['NLG-261210-042', 'Ramagiri', 'COD ₹423'],
+    },
+    {
+      name: 'counter_offline_alert', category: 'UTILITY',
+      body: `Alert: Counter ST-13 print agent offline for {{1}}s. Open ${origin}/counter on mobile to manage live orders.`,
+      example: ['45'],
+    },
+    // Meta presets the body: "<code> is your verification code. For your security, do not share this code."
+    { name: 'returning_cod_otp', category: 'AUTHENTICATION', codeExpirationMinutes: 5, example: ['619204'] },
+  ];
+}
+
+/** Meta's documented review rules; returns a list of problems (empty = OK). */
+export function lintTemplate(t, origin) {
+  const p = [];
+  if (!/^[a-z0-9_]{1,512}$/.test(t.name)) p.push('name: lowercase letters, digits and underscores only');
+  if (t.category === 'AUTHENTICATION') return p;
+  const body = t.body ?? '';
+  if (body.length > 1024) p.push('body: over 1024 characters');
+  if (/^\s*\{\{\d+\}\}/.test(body)) p.push('body: must not start with a parameter');
+  if (/\{\{\d+\}\}\s*$/.test(body)) p.push('body: must not end with a parameter');
+  const nums = [...new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
+  if (nums.some((n, i) => n !== i + 1)) p.push('body: parameters must be sequential from {{1}}');
+  if ((t.example ?? []).length !== nums.length) p.push(`body: ${nums.length} parameter(s) but ${(t.example ?? []).length} sample(s)`);
+  if (/[{}]/.test(body.replace(/\{\{\d+\}\}/g, ''))) p.push('body: unmatched braces');
+  if (t.button) {
+    if (t.button.text.length > 25) p.push('button: text over 25 characters');
+    if (!t.button.url.startsWith(`${origin}/`)) p.push(`button: URL must be on the production origin ${origin}`);
+    if (!/\{\{1\}\}$/.test(t.button.url) || (t.button.url.match(/\{\{/g) ?? []).length !== 1) p.push('button: URL must end with {{1}} and have no other parameter');
+    if (!t.button.example) p.push('button: sample suffix missing');
+  }
+  return p;
+}
+
+/** The Graph API body: POST /<WABA>/message_templates (UTILITY) or POST /<WABA>/upsert_message_templates (AUTHENTICATION). */
+export function createPayload(t) {
+  if (t.category === 'AUTHENTICATION') {
+    return {
+      name: t.name, languages: [TEMPLATE_LANGUAGE], category: t.category,
+      components: [
+        { type: 'BODY', add_security_recommendation: true },
+        { type: 'FOOTER', code_expiration_minutes: t.codeExpirationMinutes },
+        { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
+      ],
+    };
+  }
+  const components = [{ type: 'BODY', text: t.body, example: { body_text: [t.example] } }];
+  if (t.button) components.push({ type: 'BUTTONS', buttons: [{ type: 'URL', text: t.button.text, url: t.button.url, example: [t.button.example] }] });
+  return { name: t.name, language: TEMPLATE_LANGUAGE, category: t.category, components };
+}
+
+/** Never re-submit: any existing template with the same name and language is skipped, whatever its status. */
+export function planCreate(templates, existing) {
+  const skip = [];
+  const create = [];
+  for (const t of templates) {
+    const e = existing.find((x) => x.name === t.name && x.language === TEMPLATE_LANGUAGE);
+    if (e) skip.push({ name: t.name, status: e.status }); else create.push(t);
+  }
+  return { skip, create };
+}
