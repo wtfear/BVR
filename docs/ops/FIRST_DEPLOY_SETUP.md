@@ -80,13 +80,17 @@ Sign in to **https://console.aws.amazon.com** as the account owner (root or an a
          "Condition": {
            "StringEquals": {
              "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-             "token.actions.githubusercontent.com:sub": "repo:wtfear/BVR:environment:production"
+             "token.actions.githubusercontent.com:sub": "repo:wtfear@357245942/BVR@1489967714:environment:production"
            }
          }
        }
      ]
    }
    ```
+   The `sub` value uses GitHub's **immutable subject** (owner and repo with their numeric ids), which this repo has
+   switched on. Check it with `gh api repos/wtfear/BVR/actions/oidc/customization/sub` (`sub_claim_prefix`): if the
+   trust says `repo:wtfear/BVR:…` while GitHub sends `repo:wtfear@…/BVR@…:…`, AWS answers
+   `Not authorized to perform sts:AssumeRoleWithWebIdentity` (first deploy, 2026-12-16, BD-117).
 3. **Next** → on "Add permissions" tick **nothing** → **Next**.
 4. Role name **`bangaruvakili-github-deploy`**, description `GitHub Actions deploy: Lightsail firewall only` → **Create role**.
 5. Open the new role → **Permissions** tab → **Add permissions** → **Create inline policy** → **JSON**. Replace the box with:
@@ -114,7 +118,7 @@ Sign in to **https://console.aws.amazon.com** as the account owner (root or an a
    You need it in Part 3.
 
 ✅ **Check:** the role has exactly 1 permission policy (`lightsail-deploy-firewall`), and its **Trust relationships**
-tab shows `repo:wtfear/BVR:environment:production`.
+tab shows `repo:wtfear@357245942/BVR@1489967714:environment:production`.
 
 ---
 

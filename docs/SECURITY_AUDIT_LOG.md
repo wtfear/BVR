@@ -823,3 +823,10 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Uploads as root input | PASS | Upload renamed under root before any read (no TOCTOU), owned by root, links/special files refused, tar entries limited to plain files and folders with safe relative names, extracted without owners/modes. Tests + 2 mutants (`host-scripts:check`). |
 | Public repo | PASS | The setup guide names no IPs, keys or current firewall state; values stay in `.env.deploy` and GitHub/AWS. |
 | Residual | ACCEPTED | `deploy` can deploy any commit (its purpose); key only in the `production` Environment secret, Environment limited to `main`. |
+
+### 2026-12-16: BD-117 deploy role trust on the immutable OIDC subject
+| Check | Result | Evidence |
+|---|---|---|
+| S7 Secrets / federation | PASS | Trust pinned to `repo:wtfear@357245942/BVR@1489967714:environment:production` + `aud=sts.amazonaws.com` (StringEquals, no wildcards); owner and repo numeric ids stop a renamed or recreated namesake from assuming the role. |
+| Fail-closed | PASS | With the old name-only trust, run 49623405035 stopped at the OIDC step: AccessDenied, firewall and host untouched. |
+| Public repo | PASS | Numeric GitHub ids are public metadata; no account id or IP committed (`<ACCOUNT_ID>` placeholder kept). |

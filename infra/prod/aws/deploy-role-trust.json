@@ -8,7 +8,7 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:wtfear/BVR:environment:production"
+          "token.actions.githubusercontent.com:sub": "repo:wtfear@357245942/BVR@1489967714:environment:production"
         }
       }
     }
