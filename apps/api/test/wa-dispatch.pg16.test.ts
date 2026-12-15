@@ -1,6 +1,6 @@
 // wa-dispatch, the Meta status webhook (#81, #82) and the 131042 breaker on live PG16 (Slice 2.13a; C1 SM7 L448-L451,
 // C2:L495, L512-L515, API:L228, DX:L237-L239; BD-24, BD-48, BD-58, BD-80).
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { ExternalOutcome } from '@bvr/fsm';
 import { SSE_PAYLOAD_SCHEMAS } from '@bvr/contracts';
@@ -165,10 +165,13 @@ describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
     wa.gate = new Promise((r) => { release = r; });
     wa.script = [UNKNOWN, UNKNOWN];
     const stalled = go(id);
-    await new Promise((r) => setTimeout(r, 200));
-    const held = await byId(id);
+    // Wait for the stalled worker's claim to commit; a fixed 200 ms sleep flaked under full-gate load (2026-12-15).
+    const held = await vi.waitFor(async () => {
+      const row = await byId(id);
+      expect(row.wait_s).toBeGreaterThan(50);
+      return row;
+    }, { timeout: 10_000, interval: 50 });
     expect(held).toMatchObject({ status: 'PENDING', attempts: 0 });
-    expect(held.wait_s).toBeGreaterThan(50);
     wa.gate = null;
     expect(await go(id)).toBe('NONE');
     await due(id);
