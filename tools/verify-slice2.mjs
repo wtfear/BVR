@@ -107,7 +107,12 @@ export async function smoke() {
       got.push(`${path} ${r.status}`);
       if (r.status !== 200) throw new Error(`${path} answered ${r.status}`);
     }
-    if (/"level":(50|60)/.test(out)) throw new Error('the server logged an error while booting');
+    const bad = out.split('\n').find((l) => /"level":(50|60)/.test(l));
+    if (bad) {
+      // name the error (pino lines are redacted at the source, BD-107), never the whole line
+      const j = (() => { try { return JSON.parse(bad); } catch { return {}; } })();
+      throw new Error(`the server logged an error while booting: ${[j.msg, j.err?.type, j.err?.code, j.err?.message].filter(Boolean).join(' | ').slice(0, 300)}`);
+    }
     return got.join(', ');
   } finally {
     // wait until the server has really gone: exiting while its pipes still close trips a libuv assertion on Windows
