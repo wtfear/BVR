@@ -108,6 +108,9 @@ function setup() {
   mkdirSync(join(DIR, 'certs'));
   run('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', `/CN=${SITE}`,
     '-addext', `subjectAltName=DNS:${SITE}`, '-keyout', join(DIR, 'certs/origin.key'), '-out', join(DIR, 'certs/origin.pem')]);
+  // Like the server (OPS Phase 4: root-owned, chmod 600). Caddy runs as root with cap_drop ALL, so it has no
+  // CAP_DAC_OVERRIDE: a key owned by anyone else (the CI runner's uid) is unreadable. No-op on Windows bind mounts.
+  run('docker', ['run', '--rm', '-v', `${join(DIR, 'certs')}:/c`, '--entrypoint', 'sh', CADDY_IMAGE, '-c', 'chown 0:0 /c/origin.key /c/origin.pem && chmod 600 /c/origin.key && chmod 644 /c/origin.pem']);
   const web = join(DIR, 'web-releases/releases/test');
   mkdirSync(join(web, 'assets'), { recursive: true });
   mkdirSync(join(web, 'about'));
