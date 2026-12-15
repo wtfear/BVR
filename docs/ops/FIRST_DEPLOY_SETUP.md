@@ -128,10 +128,16 @@ Open **PowerShell**.
    ```
    It makes `%USERPROFILE%\.ssh\bvr_deploy` (private, goes to GitHub) and `bvr_deploy.pub` (public, goes to the server).
 2. Read the server's SSH fingerprint, which GitHub will trust:
+   Use Git's `ssh-keyscan`, not Windows' own: Windows' older OpenSSH fails against Ubuntu 24.04 with
+   `choose_kex: unsupported KEX method sntrup761x25519-sha512@openssh.com`.
    ```powershell
-   ssh-keyscan -t ed25519 {{LIGHTSAIL_STATIC_IP}}
+   & "C:\Program Files\Git\usr\bin\ssh-keyscan.exe" -t ed25519 {{LIGHTSAIL_STATIC_IP}}
    ```
    Keep the **one line** that starts with `{{LIGHTSAIL_STATIC_IP}} ssh-ed25519 AAAA`. Ignore lines starting with `#`.
+   Show its fingerprint with
+   `"<that line>" | & "C:\Program Files\Git\usr\bin\ssh-keygen.exe" -lf -`.
+   Then compare it with the server's own fingerprint: in Lightsail, click **Connect using SSH** and run
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The two `SHA256:…` values must be identical.
 3. Check that you can log in as `{{LIGHTSAIL_SSH_USER}}` with your Lightsail key:
    ```powershell
    ssh -i "{{LIGHTSAIL_SSH_KEY_PATH}}" {{LIGHTSAIL_SSH_USER}}@{{LIGHTSAIL_STATIC_IP}}
@@ -441,9 +447,12 @@ sudo cat /var/lib/bvr/deploy/current-tag
 1. On **your PC**, install age and make the backup key pair:
    ```powershell
    winget install FiloSottile.age
-   age-keygen -o "$env:USERPROFILE\bvr-backup-age.key"
+   age-keygen -pq=false -o "$env:USERPROFILE\bvr-backup-age.key"
    ```
-   - It prints `Public key: age1…`. Keep that line; the server gets only this public key.
+   - `-pq=false` is required. age 1.4+ makes post-quantum keys (`age1pq1…`, about 2,000 characters) by default,
+     and the server's age 1.1.1 (Ubuntu 24.04) cannot encrypt to them, so every backup would fail.
+   - It prints `Public key: age1…`: one line of about 62 characters, **not** starting with `age1pq`. Keep that line;
+     the server gets only this public key.
    - Copy the **private key file** to two offline places (a USB stick and your password manager), then delete it from the PC.
    - Without the private key, backups cannot be read by anyone, including you.
 2. On the server, `sudo nano /etc/bvr/host.env`:
