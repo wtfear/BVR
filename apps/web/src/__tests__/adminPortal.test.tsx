@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
@@ -110,6 +110,10 @@ function makeAdminMenu(): AdminMenuResponse {
     ],
   };
 }
+
+// The full gate runs every suite in parallel: a 1 s default wait for a React update was seen to run out on 2026-12-15
+// (pre-push, #58 patch spy). This file only (vitest isolates files): wait up to 5 s; a passing test is no slower.
+configure({ asyncUtilTimeout: 5_000 });
 
 describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', () => {
   beforeEach(() => {
