@@ -747,3 +747,16 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Input | PASS | Name 1-60 without control characters, Indian mobile (normalized E.164), 6-digit PIN that BD-62 `isWeakPin` accepts; each refusal writes nothing (5 cases). |
 | A-13 | PASS | A printed code passes the second factor once; reuse is 401 INVALID_CREDENTIALS. |
 | S2, S3, S4, S5, S8, S9, S10 | N/A | No HTTP surface, Kysely only (one fixed LOCK statement), no printer path, no new dependency. |
+
+### 2026-12-15 — Slice 4.4 production ingress: Caddyfile + compose (BD-107, N-31) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Client IP (N-31) | PASS | From a non-Cloudflare peer, spoofed `CF-Connecting-IP` and `X-Real-IP` are both ignored: the api sees the peer (`caddy:check` "N-31"); with the peer trusted, `CF-Connecting-IP` is used ("control"). The C2 raw-header form fails the check (mutant). |
+| CSP / headers | PASS | Exact policy asserted on pages and `/api`: no inline script, Turnstile (BD-R32) and Cloudinary only, `object-src 'none'`, `frame-ancestors 'none'`; HSTS, nosniff, DENY, Referrer-Policy; no `Server`. |
+| S2 PII / S7 Secrets in logs | PASS | Access log is JSON; the `?t=` status token never appears, `t=REDACTED` does ("access log"); `sid`/`aid` filtered the same way; Caddy redacts cookies and Authorization by default. |
+| Cache poisoning | PASS | A missing `/assets/*` file is 404 without the immutable header and never the SPA shell ("assets"); found and fixed by the check. |
+| SSE / WSS | PASS | First SSE event in ms while the upstream holds the stream, not compressed; websocket upgrade 101. Site-wide encode fails the check (mutant). |
+| Container hardening | PASS | Both services `no-new-privileges`, `cap_drop: ALL` (Caddy adds only `NET_BIND_SERVICE`); api port bound to 127.0.0.1; compose refuses without `IMAGE_TAG`. |
+| S9 Supply chain | PASS | Caddy 2.11.9 (latest release, 2026-11-05) pinned by digest. |
+| S1, S3, S4, S5, S6, S8, S10 | N/A | No application code changed. Origin firewall to Cloudflare ranges is a provisioning step (README errata #2), checked at go-live. |

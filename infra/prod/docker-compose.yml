@@ -1,0 +1,75 @@
+# Production stack on the Lightsail host (Slice 4.4, BD-107), from C2 §10.1 (L679-L739).
+# Layout of the deploy directory (copy this file and the Caddyfile next to each other, e.g. /opt/bvr):
+#   docker-compose.yml  Caddyfile  .env.production (api env, mode 600, never in Git)  web-releases/current -> releases/<sha>
+# Deploy: IMAGE_TAG=<git sha> docker compose up -d --no-deps api ; then poll http://127.0.0.1:3000/api/readyz (C2 §10.2).
+# Changes from C2: Caddy 2.11.9 pinned by digest (N-16) with the Caddyfile beside this file; the Cloudflare Origin CA
+# directory can be moved with BVR_CERT_DIR; IMAGE_TAG is required (no silent "latest"); no-new-privileges and dropped
+# capabilities on both services. Logging stays json-file with rotation (C2:L695; R13), read by the 03:20 archive.
+# Proof: pnpm caddy:check (tools/caddy-check.mjs) runs this file with a stand-in api.
+name: bvr-prod
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    networks:
+      - bvr_net
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${BVR_CERT_DIR:-/etc/caddy/certs}:/etc/caddy/certs:ro
+      - ./web-releases:/srv/web:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    image: ghcr.io/wtfear/bvr-api:${IMAGE_TAG:?set IMAGE_TAG to the git sha to deploy}
+    restart: always
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 1024m
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - bvr_net
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: "--max-old-space-size=768"
+      CASHFREE_API_VERSION: "2026-01-01"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+networks:
+  bvr_net:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

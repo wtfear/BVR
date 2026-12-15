@@ -97,6 +97,10 @@ jobs:
       # PG16 container; every privilege must equal infra/dev/init-db.sql, refusals must change nothing.
       - name: Production DB bootstrap check (prod-db:check)
         run: pnpm prod-db:check
+      # Slice 4.4 (BD-107): the production Caddyfile + compose run with a stand-in api: caddy validate/fmt, CSP,
+      # routing, N-31 spoofed client IP, SSE, WSS, log redaction.
+      - name: Production ingress check (caddy:check)
+        run: pnpm caddy:check
       # Trivy 0.77.0 (latest release, checked 2026-12-15), pinned by digest. HIGH or CRITICAL fails the job.
       - name: Trivy scan of the api image
         run: >-

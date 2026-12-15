@@ -1,0 +1,75 @@
+# Production ingress (Slice 4.4, BD-107): Cloudflare (Full strict) -> Caddy -> api:3000 on the private bridge.
+# Based on C2 §8.1 (L527-L575) with: BD-R32 Turnstile origins, Cloudinary images (BD-102), no R2 media host (BD-101),
+# X-Real-IP from Caddy's trusted client IP instead of the raw CF-Connecting-IP header (N-31), compression only on
+# static files (SSE and the print WSS pass through untouched), /assets/* never falls back to index.html, and the
+# status token (?t=) and checkout ids are redacted from the access log.
+# Proof: pnpm caddy:check (tools/caddy-check.mjs).
+{
+	servers {
+		# Cloudflare's published ranges (https://www.cloudflare.com/ips-v4, /ips-v6; checked 2026-12-15). Only a
+		# peer in these ranges may set the client IP through CF-Connecting-IP; anyone else is their own address.
+		# The Lightsail firewall must also admit 80/443 only from these ranges (README errata #2).
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+order.bangaruvakili.in {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+
+	# JSON access log to stdout (docker json-file, C2:L695), archived nightly (BD-R30). Cookies and Authorization are
+	# redacted by Caddy itself; these filters drop the query values that are bearer-like.
+	log {
+		output stdout
+		format filter {
+			request>uri query {
+				replace t REDACTED
+				replace sid REDACTED
+				replace aid REDACTED
+			}
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://sdk.cashfree.com https://challenges.cloudflare.com; connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com https://challenges.cloudflare.com; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src https://sdk.cashfree.com https://payments.cashfree.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# SSE (#83 /api/sse/stream): every event is flushed at once, never compressed.
+	handle /api/sse/* {
+		reverse_proxy api:3000 {
+			flush_interval -1
+			header_up X-Real-IP {client_ip}
+		}
+	}
+
+	# REST, health, webhooks and the print WSS (websocket upgrades are proxied as they are).
+	handle /api/* {
+		reverse_proxy api:3000 {
+			header_up X-Real-IP {client_ip}
+		}
+	}
+
+	# Hashed build assets: cached for a year; a missing one is a 404, never index.html (a cached HTML "script"),
+	# and its 404 must not carry the one-year cache header (found by caddy:check).
+	handle /assets/* {
+		root * /srv/web/current
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		file_server
+	}
+
+	# SPA + pre-rendered legal pages (/about/index.html ...), like `vite preview` (apps/web/vite.config.ts).
+	handle {
+		root * /srv/web/current
+		encode zstd gzip
+		header Cache-Control "no-cache, no-store, must-revalidate"
+		try_files {path} {path}/index.html /index.html
+		file_server
+	}
+}
