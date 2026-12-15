@@ -1,0 +1,38 @@
+# Build context for apps/api/Dockerfile (Slice 4.1, BD-99). Allow-list: only what the api image needs, so secrets
+# (.env files), the web app, tests, git history and local node_modules/dist never reach the Docker daemon.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+
+# Workspace manifests only (a frozen install must see every importer of the lockfile).
+!apps/web/package.json
+!tools/mock-printer/package.json
+
+!apps/api/package.json
+!apps/api/tsconfig.json
+!apps/api/src/
+
+!packages/contracts/package.json
+!packages/contracts/tsconfig.json
+!packages/contracts/src/
+
+!packages/db/package.json
+!packages/db/tsconfig.json
+!packages/db/src/
+!packages/db/migrations/
+
+!packages/fsm/package.json
+!packages/fsm/tsconfig.json
+!packages/fsm/src/
+
+# Never, even inside allowed folders.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.test.ts
+**/*.test.tsx
+**/__tests__
