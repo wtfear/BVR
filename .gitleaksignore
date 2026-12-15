@@ -2,3 +2,5 @@
 # packages/db/test/migrate.pg16.test.ts:14 lists migration file names; generic-api-key matched '0006_bvr_integrity_hardening'.
 8f1ba5425f7422cc4f5bf324a556e95335131541:packages/db/test/migrate.pg16.test.ts:generic-api-key:14
 b168fcb368d5d1b7c3b6492a2ff549a6992afe6b:packages/db/test/migrate.pg16.test.ts:generic-api-key:14
+# apps/api/test/sentry.test.ts:97 asserts the X-Sentry-Auth header with the made-up public key 'abc123def456' (test DSN); generic-api-key matched it.
+18bdff661e316efa6b53ee2c93fc77a7324c9d88:apps/api/test/sentry.test.ts:generic-api-key:97
