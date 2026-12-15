@@ -2,7 +2,7 @@
 // C2:L495, L512-L515, API:L228, DX:L237-L239; BD-24, BD-48, BD-58, BD-80).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import type { ExternalOutcome } from '@bvr/fsm';
+import { OUTBOX_SEAL_PURPOSE, seal, type ExternalOutcome } from '@bvr/fsm';
 import { SSE_PAYLOAD_SCHEMAS } from '@bvr/contracts';
 import { AuthHarness, COUNTER, RIDER, code, type Res } from './support/authHarness.js';
 import { LUNCH, dispatch, newPhone, nextIp, placedOrder, prepaidAttempt, runCmd, type Placed } from './support/checkoutFlow.js';
@@ -49,6 +49,14 @@ async function dispatched(): Promise<Placed & { asg: string; wa3: Row }> {
   const asg = await dispatch(h, p.order, RIDER, COUNTER);
   return { ...p, asg, wa3: await byKey(`assign:${asg}:wa3:r0`) };
 }
+/** A returning_cod_otp row, the one message that still carries a sealed secret since WA #3 lost its PIN (BD-111). */
+async function otpRow(otpCode = '619204', live = true): Promise<Row> {
+  const phone = newPhone(), otp = randomUUID(), id = randomUUID();
+  await h.q(`INSERT INTO cod_verification_otps (id, phone_e164, otp_hash, otp_salt, expires_at) VALUES ($1, $2, 'x', 'y', now() + make_interval(secs => $3))`, [otp, phone, live ? 300 : -1]);
+  await h.q(`INSERT INTO notification_outbox (id, dedup_key, recipient_phone, template_name, template_vars_json, status) VALUES ($1, $2, $3, 'returning_cod_otp', $4, 'PENDING')`,
+    [id, `cod_otp:${otp}`, phone, JSON.stringify({ body: [seal(h.t.app.commandDeps.exec.keys, otpCode, OUTBOX_SEAL_PURPOSE)] })]);
+  return byId(id);
+}
 /** Orders are finished off so the rider stays under the 5-bag cap. */
 const free = () => h.q(`UPDATE delivery_assignments SET status = 'REVOKED' WHERE status NOT IN ('REVOKED','COMPLETED')`);
 
@@ -78,29 +86,34 @@ beforeEach(async () => {
 });
 
 describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
-  it('decrypts the PIN and re-issues the status link only for the call; the accepted row keeps neither, and a repeat sends nothing', async () => {
+  it('decrypts a sealed code and re-issues the status link only for the call; the accepted rows keep neither, and a repeat sends nothing', async () => {
     const p = await dispatched();
-    expect(p.wa3.vars.body[3]).toEqual(sealed);
-    const pin = /^\d{4}$/;
+    // BD-111: WA #3 has no PIN (Meta INCORRECT_CATEGORY); order, rider, rider phone and the Track Order link only.
+    expect(p.wa3.vars).toEqual({ body: [expect.stringMatching(/^NLG-/), expect.any(String), expect.stringMatching(/^\d{10}$/)], button: 'STATUS_LINK' });
     expect(await go(p.wa3.id)).toBe('SENT_ACCEPTED');
     const m = wa.calls[0]!;
-    expect(m).toMatchObject({ to: p.phone, template: 'out_for_delivery_dispatch' });
-    expect(m.params[3]).toMatch(pin);
+    expect(m).toMatchObject({ to: p.phone, template: 'out_for_delivery_dispatch', params: p.wa3.vars.body, urlSuffix: `${p.order}?t=${p.token}` });
     const after = await byId(p.wa3.id);
     expect(after).toMatchObject({ status: 'SENT_ACCEPTED', attempts: 1, error_code: null, meta_message_id: wa.list()[0]!.messageId });
-    expect(after.vars.body).toEqual([...p.wa3.vars.body.slice(0, 3), '[REDACTED]']);
+    expect(after.vars).toEqual(p.wa3.vars);
+
+    const o = await otpRow();
+    expect(o.vars.body[0]).toEqual(sealed);
+    expect(await go(o.id)).toBe('SENT_ACCEPTED');
+    expect(wa.calls[1]).toMatchObject({ template: 'returning_cod_otp', params: ['619204'] });
+    expect((await byId(o.id)).vars.body).toEqual(['[REDACTED]']);
 
     const wa1 = await byKey(`WA1:${p.order}`);
     expect(wa1.vars.button).toBe('STATUS_LINK');
     expect(await go(wa1.id)).toBe('SENT_ACCEPTED');
-    const link = wa.calls[1]!.urlSuffix!;
+    const link = wa.calls[2]!.urlSuffix!;
     expect(link).toBe(`${p.order}?t=${p.token}`);
     expect((await h.q('SELECT status_token FROM orders WHERE id = $1', [p.order])).rows[0]).toEqual({ status_token: createHash('sha256').update(p.token).digest('hex') });
     expect(JSON.stringify((await byId(wa1.id)).vars)).not.toContain(p.token);
 
-    for (const id of [p.wa3.id, wa1.id, randomUUID(), 'not-a-uuid']) expect(await go(id)).toBe('NONE');
-    expect(wa.calls).toHaveLength(2);
-    expect(h.t.logs.join('\n')).not.toMatch(new RegExp(`${p.token}|${p.phone.slice(3)}|"${m.params[3]}"`));
+    for (const id of [p.wa3.id, o.id, wa1.id, randomUUID(), 'not-a-uuid']) expect(await go(id)).toBe('NONE');
+    expect(wa.calls).toHaveLength(3);
+    expect(h.t.logs.join('\n')).not.toMatch(new RegExp(`${p.token}|${p.phone.slice(3)}|619204`));
     // the queue worker runs the same code and drops a job it cannot read
     let handler: ((jobs: Array<{ data: unknown }>) => Promise<unknown>) | null = null;
     const ran: string[] = [];
@@ -109,7 +122,7 @@ describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
     expect(ran).toEqual([wa1.id]);
   });
 
-  it('timeouts retry after 5 s and 15 s with the ciphertext kept; the third failure is final, scrubs the PIN and alerts the Counter once', async () => {
+  it('timeouts retry after 5 s and 15 s; the third failure is final and alerts the Counter once (the rider message did not arrive)', async () => {
     const { wa3, order } = await dispatched();
     wa.script = [UNKNOWN, UNKNOWN, UNKNOWN];
     for (const [attempt, wait] of [[1, 5], [2, 15]] as const) {
@@ -118,7 +131,6 @@ describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
       const r = await byId(wa3.id);
       expect(r).toMatchObject({ status: 'FAILED_RETRYABLE', attempts: attempt });
       expect(Math.abs(r.wait_s - wait)).toBeLessThanOrEqual(1);
-      expect(r.vars.body[3]).toEqual(sealed);
       expect(h.jobs).toEqual([{ queue: 'wa-dispatch', data: { outboxId: wa3.id }, opts: { singletonKey: `outbox:${wa3.id}`, startAfter: wait } }]);
       expect(await go(wa3.id)).toBe('NONE'); // before its time
       await due(wa3.id);
@@ -126,24 +138,27 @@ describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
     expect(alerts()).toEqual([]);
     expect(await go(wa3.id)).toBe('FAILED_TERMINAL');
     expect(await byId(wa3.id)).toMatchObject({ status: 'FAILED_TERMINAL', attempts: 3 });
-    expect((await byId(wa3.id)).vars.body[3]).toBe('[REDACTED]');
     expect(alerts()).toEqual([{ kind: 'OTP_DELIVERY_FAILED', order_id: order, display_code: wa3.vars.body[0], refund_id: null, since: expect.any(String) as string }]);
     expect(wa.calls).toHaveLength(3);
   });
 
-  it('a refusal by Meta, or a message that cannot be built, is final at once; only a lost PIN message alerts', async () => {
+  it('a refusal by Meta, or a message that cannot be built, is final at once; only a lost rider message alerts', async () => {
     const p = await placedOrder(h);
     const wa1 = await byKey(`WA1:${p.order}`);
     wa.script = [refused(400, 131026)];
     expect(await go(wa1.id)).toBe('FAILED_TERMINAL');
     expect(await byId(wa1.id)).toMatchObject({ attempts: 1, error_code: '131026' });
     expect(alerts()).toEqual([]);
+    const o = await otpRow();
+    await h.q(`UPDATE notification_outbox SET template_vars_json = jsonb_set(template_vars_json, '{body,0,enc}', '"v9:AAAA"') WHERE id = $1`, [o.id]); // key rotated out
+    expect(await go(o.id)).toBe('FAILED_TERMINAL');
+    expect((await byId(o.id)).vars.body[0]).toBe('[REDACTED]');
+    expect(alerts()).toEqual([]); // an OTP nobody received alerts no one
     const d = await dispatched();
-    await h.q(`UPDATE notification_outbox SET template_vars_json = jsonb_set(template_vars_json, '{body,3,enc}', '"v9:AAAA"') WHERE id = $1`, [d.wa3.id]); // key rotated out
+    wa.script = [refused(400, 131026)];
     expect(await go(d.wa3.id)).toBe('FAILED_TERMINAL');
-    expect((await byId(d.wa3.id)).vars.body[3]).toBe('[REDACTED]');
     expect(alerts().map((a) => a.order_id)).toEqual([d.order]);
-    expect(wa.calls).toHaveLength(1);
+    expect(wa.calls).toHaveLength(2); // the two refusals; the unreadable OTP was never sent
     const odd = await byKey(`WA1:${(await placedOrder(h)).order}`);
     wa.script = [new RangeError('not a template')]; // the adapter throws only for a message Meta could never take
     expect(await go(odd.id)).toBe('FAILED_TERMINAL');
@@ -183,25 +198,21 @@ describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
     expect(await go(id)).toBe('SENT_ACCEPTED');
   });
 
-  it('never sends a PIN that was replaced, a PIN of a bag the rider no longer has, or an expired COD code', async () => {
+  it('never sends a replaced out-for-delivery message, one for a bag the rider no longer has, or an expired COD code', async () => {
     const p = await dispatched();
     const counter = (await h.staffRow(COUNTER)).id;
     await runCmd(h, { machine: 'assignment', id: p.asg, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: (await h.staffRow(RIDER)).id });
     await runCmd(h, { machine: 'assignment', id: p.asg, event: 'COUNTER_RESEND_OTP', actor: 'COUNTER', actorId: counter });
     const fresh = await byKey(`assign:${p.asg}:wa3:r1`);
-    expect(await go(p.wa3.id)).toBe('FAILED_TERMINAL'); // the old PIN arriving last would lock the customer out
+    expect(await go(p.wa3.id)).toBe('FAILED_TERMINAL'); // an old message arriving last would point at the wrong rider round
     expect(await byId(p.wa3.id)).toMatchObject({ error_code: 'SUPERSEDED' });
-    expect((await byId(p.wa3.id)).vars.body[3]).toBe('[REDACTED]');
     expect(await go(fresh.id)).toBe('SENT_ACCEPTED');
     await free();
     const q = await dispatched();
     await free();
     expect(await go(q.wa3.id)).toBe('FAILED_TERMINAL');
 
-    const phone = newPhone(), otp = randomUUID(), id = randomUUID();
-    await h.q(`INSERT INTO cod_verification_otps (id, phone_e164, otp_hash, otp_salt, expires_at) VALUES ($1, $2, 'x', 'y', now() - interval '1 second')`, [otp, phone]);
-    await h.q(`INSERT INTO notification_outbox (id, dedup_key, recipient_phone, template_name, template_vars_json, status) VALUES ($1, $2, $3, 'returning_cod_otp', $4, 'PENDING')`,
-      [id, `cod_otp:${otp}`, phone, JSON.stringify({ body: [p.wa3.vars.body[3]] })]);
+    const { id } = await otpRow('619204', false); // its OTP already expired
     expect(await go(id)).toBe('FAILED_TERMINAL');
     expect(wa.calls).toHaveLength(1);
     expect(alerts()).toEqual([]); // nobody has to act on these

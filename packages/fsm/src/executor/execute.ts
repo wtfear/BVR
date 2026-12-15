@@ -56,7 +56,6 @@ interface Run {
   stack: string[];
   events: EventInput[];
   result: ExecResult;
-  pins: Map<string, string>;
   lastCreated: Partial<Record<ExecMachine, string>>;
   lastOtp: { id: string; otp: string } | null;
 }
@@ -311,7 +310,6 @@ async function insertAssignment(run: Run): Promise<string> {
             VALUES (${id}::uuid, ${oid}::uuid, ${riderId}::uuid, 'ASSIGNED', ${hashCode(run.deps.keys, 'handover_pin', id, salt, pin)}, ${salt},
                     now() + interval '60 minutes', ${seal(run.deps.keys, pin, ASSIGNMENT_PIN_PURPOSE).enc})`.execute(run.tx.trx);
   run.tx.locks.adopt('delivery_assignments', [id]);
-  run.pins.set(id, pin);
   return id;
 }
 
@@ -517,9 +515,7 @@ async function waInput(run: Run, m: ExecMachine, id: string, message: WaInput['m
         if (!E164_IN.test(a.rider_phone)) throw new InvariantViolation('RIDER_PHONE', 'rider phone is not an Indian mobile');
         return { message, assignmentId: aid, areaTag: o.area_tag, paymentMode: o.payment_mode, totalPaise: o.total_paise, orderId: oid, displayCode: o.display_code, to: a.rider_phone };
       }
-      const pin = run.pins.get(aid);
-      if (pin === undefined) throw new InvariantViolation('WA3_WITHOUT_PIN', 'the PIN is only known when it is created or rotated');
-      return { message, assignmentId: aid, riderName: a.name, riderPhone: a.rider_phone, pin, resendCount: a.resend, ...ref };
+      return { message, assignmentId: aid, riderName: a.name, riderPhone: a.rider_phone, resendCount: a.resend, ...ref };
     }
   }
 }
@@ -653,7 +649,6 @@ async function setField(run: Run, m: ExecMachine, id: string, field: string, val
       // RT-19: hash, salt and ciphertext rotate together
       await sql`UPDATE delivery_assignments SET otp_hash = ${hashCode(run.deps.keys, 'handover_pin', id, salt, pin)}, otp_salt = ${salt},
                   otp_ciphertext = ${seal(run.deps.keys, pin, ASSIGNMENT_PIN_PURPOSE).enc} WHERE id = ${id}::uuid`.execute(t);
-      run.pins.set(id, pin);
       return;
     }
     case 'assignment.otp_expires_at':
@@ -734,7 +729,7 @@ export async function executeCommandInTx(db: Kysely<DB>, tx: TxCtx, deps: Execut
 }
 
 const newRun = (tx: TxCtx, deps: ExecutorDeps, cmd: Command, graph: Graph, now: Date): Run => ({
-  tx, cmd, deps, graph, stack: [], events: [], result: emptyResult(cmd.machine), pins: new Map(), lastCreated: {}, lastOtp: null,
+  tx, cmd, deps, graph, stack: [], events: [], result: emptyResult(cmd.machine), lastCreated: {}, lastOtp: null,
   env: { tx, keys: deps.keys, nowMs: now.getTime(), event: cmd.event, actor: cmd.actor, actorId: cmd.actorId ?? null, data: cmd.data ?? {}, facts: cmd.facts ?? {} },
 });
 

@@ -16,7 +16,7 @@ const CODE_SHAPE = {
   order_confirmed_prepaid: { body: 2, link: true }, // outbox.ts:89 WA1A
   order_placed_cod: { body: 2, link: true }, // outbox.ts:90 WA1B
   order_status_cancelled_refund: { body: 3, link: false }, // outbox.ts:92-93 WA2
-  out_for_delivery_dispatch: { body: 4, link: false }, // outbox.ts:95 WA3
+  out_for_delivery_dispatch: { body: 3, link: true }, // outbox.ts WA3 (BD-111: no PIN)
   order_delivered_feedback: { body: 1, link: true }, // outbox.ts:96 WA4
   delivery_boy_assigned: { body: 3, link: false }, // outbox.ts:98 BOY_WA
   counter_offline_alert: { body: 1, link: false }, // outbox.ts:128
@@ -57,7 +57,7 @@ describe('WhatsApp templates match the code', () => {
     const text = JSON.stringify(T);
     expect(text).not.toMatch(/Nagaraju/i);
     for (const n of ['order_confirmed_prepaid', 'order_placed_cod', 'order_delivered_feedback']) expect(byName[n].body, n).toContain('Bangaru Vakili');
-    expect(byName.order_status_cancelled_refund.body).toBe('Update on order {{1}}: {{2}}. {{3}} - Bangaru Vakili.');
+    expect(byName.order_status_cancelled_refund.body).toBe('Hello, here is an update on your Bangaru Vakili order {{1}}: {{2}}. {{3}} If you need any help, please call our counter. Thank you for choosing Bangaru Vakili.');
   });
 
   it('out_for_delivery_dispatch never says "OTP", so Meta keeps it UTILITY (OPS:L53)', () => {

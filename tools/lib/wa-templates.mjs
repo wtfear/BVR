@@ -24,13 +24,16 @@ export function buildTemplates(origin) {
     },
     {
       name: 'order_status_cancelled_refund', category: 'UTILITY',
-      body: 'Update on order {{1}}: {{2}}. {{3}} - Bangaru Vakili.',
+      // Meta 2026-12-15: the OPS wording was refused ("too many variables for its length", code 2388293); same 3 values, more fixed text (BD-111).
+      body: 'Hello, here is an update on your Bangaru Vakili order {{1}}: {{2}}. {{3}} If you need any help, please call our counter. Thank you for choosing Bangaru Vakili.',
       example: ['NLG-261210-042', 'Order could not be fulfilled', 'Full refund of ₹423 has been initiated to your original payment method.'],
     },
     {
       name: 'out_for_delivery_dispatch', category: 'UTILITY',
-      body: 'Order {{1}} is packed and out for delivery with {{2}} ({{3}}). Please share Delivery Handover Code {{4}} with the rider upon receiving your order.',
-      example: ['NLG-261210-042', 'Ravi', '9000000004', '4821'],
+      // Meta 2026-12-15 rejected the OPS wording with the PIN as INCORRECT_CATEGORY (no codes in UTILITY); the PIN stays on
+      // the order page (route #14) behind the Track Order link (BD-111).
+      body: 'Your Bangaru Vakili order {{1}} is packed and out for delivery with {{2}} ({{3}}). Tap Track Order below to follow it and to see the handover details for the rider.',
+      example: ['NLG-261210-042', 'Ravi', '9000000004'], button: link('Track Order'),
     },
     {
       name: 'order_delivered_feedback', category: 'UTILITY',

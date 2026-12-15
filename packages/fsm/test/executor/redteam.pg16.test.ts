@@ -6,8 +6,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { sql } from '@bvr/db';
 import { adminQuery } from '../../../db/test/support/pg16.js';
-import { executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
-import { secretKeys, open, isSealed, OUTBOX_SEAL_PURPOSE } from '../../src/effects/index.js';
+import { ASSIGNMENT_PIN_PURPOSE, executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
+import { secretKeys, open } from '../../src/effects/index.js';
 import { GatewayError } from '../../src/gateway/index.js';
 import { fakeSlips, gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
 
@@ -67,10 +67,9 @@ async function dispatched(): Promise<{ order: string; aid: string; rider: string
   return { order, aid, rider };
 }
 async function pinFor(aid: string): Promise<string> {
-  const row = await one<{ v: { body: unknown[] } }>(`SELECT template_vars_json AS v FROM notification_outbox WHERE assignment_id = $1 ORDER BY created_at DESC LIMIT 1`, [aid]);
-  const p = row.v.body[3];
-  if (!isSealed(p)) throw new Error('PIN not sealed');
-  return open(keys, p, OUTBOX_SEAL_PURPOSE);
+  // BD-111: WA #3 no longer carries the PIN; read it where route #14 does (delivery_assignments.otp_ciphertext).
+  const row = await one<{ c: string }>(`SELECT otp_ciphertext AS c FROM delivery_assignments WHERE id = $1`, [aid]);
+  return open(keys, { enc: row.c }, ASSIGNMENT_PIN_PURPOSE);
 }
 const wrongPin = (pin: string) => String((Number(pin) + 1) % 10000).padStart(4, '0');
 

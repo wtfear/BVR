@@ -42,7 +42,8 @@ export type WaInput =
   /** BD-58: a late capture that never became an order. `reference` is Cashfree's payment id. */
   | { message: 'WA2_REFUND'; reason: Wa2Reason; refundPaise: number; paymentAttemptId: string; reference: string; to: string }
   | ({ message: 'WA2_NEUTRAL'; reason: Wa2Reason } & OrderRef)
-  | ({ message: 'WA3'; assignmentId: string; riderName: string; riderPhone: string; pin: string; resendCount: number } & OrderRef)
+  /** BD-111: no handover PIN. Meta refuses codes in UTILITY templates; the customer reads it on the order page (route #14). */
+  | ({ message: 'WA3'; assignmentId: string; riderName: string; riderPhone: string; resendCount: number } & OrderRef)
   | ({ message: 'WA4' } & OrderRef)
   | ({ message: 'BOY_WA'; assignmentId: string; areaTag: string; paymentMode: PaymentMode; totalPaise: number } & OrderRef)
   | { message: 'COD_OTP'; checkoutSessionId: string; otpId: string; otp: string; to: string };
@@ -73,7 +74,6 @@ function check(i: WaInput): void {
   if (!DISPLAY_CODE.test(i.displayCode)) bad('display code');
   if (i.message === 'WA3') {
     if (!UUID_RE.test(i.assignmentId)) bad('assignment id');
-    if (!/^\d{4}$/.test(i.pin)) bad('PIN must be 4 digits');
     if (!E164_IN.test(i.riderPhone)) bad('rider phone');
     if (!Number.isSafeInteger(i.resendCount) || i.resendCount < 0 || i.resendCount > 3) bad('resendCount (C1 SM4: at most 3 resends)');
     if (clean(i.riderName, 30) === '') bad('rider name');
@@ -92,7 +92,7 @@ export function buildWa(keys: SecretKeys, i: WaInput): { dedupKey: string; vars:
       vars: { body: ['reference' in i ? i.reference : i.displayCode, WA2_REASON_TEXT[i.reason], `Full refund of ₹${rupees(i.refundPaise)} has been initiated to your original payment method.`] } };
     case 'WA2_NEUTRAL': return { dedupKey: `WA2:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode, WA2_REASON_TEXT[i.reason], WA2_NEUTRAL_TEXT] } };
     case 'WA3': return { dedupKey: `assign:${i.assignmentId}:wa3:r${i.resendCount}`, orderId: i.orderId, assignmentId: i.assignmentId,
-      vars: { body: [i.displayCode, clean(i.riderName, 30), nationalNumber(i.riderPhone), s(i.pin)] } };
+      vars: { body: [i.displayCode, clean(i.riderName, 30), nationalNumber(i.riderPhone)], button: 'STATUS_LINK' } };
     case 'WA4': return { dedupKey: `WA4:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode], button: 'STATUS_LINK' } };
     case 'BOY_WA': return { dedupKey: `BOY_WA:${i.assignmentId}`, orderId: i.orderId, assignmentId: i.assignmentId,
       vars: { body: [i.displayCode, clean(i.areaTag, 40), i.paymentMode === 'COD' ? `COD ₹${rupees(i.totalPaise)}` : 'Prepaid'] } };

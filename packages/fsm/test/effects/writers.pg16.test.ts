@@ -61,25 +61,21 @@ const outboxRow = async (id: string) => (await sql<{ dedup_key: string; template
 describe('outbox writer (BD-24, BD-48)', () => {
   let w: World;
   beforeAll(async () => { w = await world(env.db); });
-  const wa3 = (resendCount: number, pin = '4821') => ({ message: 'WA3' as const, orderId: w.order, assignmentId: w.assignment, displayCode: w.displayCode,
-    to: CUSTOMER_PHONE, riderName: 'Ravi Kumar', riderPhone: RIDER_PHONE, pin, resendCount });
+  const wa3 = (resendCount: number) => ({ message: 'WA3' as const, orderId: w.order, assignmentId: w.assignment, displayCode: w.displayCode,
+    to: CUSTOMER_PHONE, riderName: 'Ravi Kumar', riderPhone: RIDER_PHONE, resendCount });
 
-  it('WA #3: the handover PIN is sealed; no 4-digit PIN anywhere in the stored row; opens with the key (outbox-secrets)', async () => {
+  it('WA #3 carries no handover PIN (Meta refuses codes in utility templates, BD-111): order, rider, rider phone and the status link marker', async () => {
     const { id, inserted } = await withOrder(w.order, (t) => enqueueWa(t, keys, wa3(0)));
     expect(inserted).toBe(true);
     const row = await outboxRow(id);
     expect(row).toMatchObject({ template_name: 'out_for_delivery_dispatch', recipient_phone: CUSTOMER_PHONE, status: 'PENDING', order_id: w.order, assignment_id: w.assignment, dedup_key: `assign:${w.assignment}:wa3:r0` });
-    expect(row?.template_vars_json.body.slice(0, 3)).toEqual([w.displayCode, 'Ravi Kumar', '9000000004']);
-    const pinParam = row?.template_vars_json.body[3];
-    expect(isSealed(pinParam)).toBe(true);
-    expect(JSON.stringify(row)).not.toContain('4821');
-    if (isSealed(pinParam)) expect(open(keys, pinParam, OUTBOX_SEAL_PURPOSE)).toBe('4821');
+    expect(row?.template_vars_json).toEqual({ body: [w.displayCode, 'Ravi Kumar', '9000000004'], button: 'STATUS_LINK' });
   });
 
   it('dedup: the same WA #3 again is a no-op (same row); a resend (count+1) is a new message', async () => {
     const first = await withOrder(w.order, (t) => enqueueWa(t, keys, wa3(0)));
     expect(first.inserted).toBe(false);
-    const resend = await withOrder(w.order, (t) => enqueueWa(t, keys, wa3(1, '7730')));
+    const resend = await withOrder(w.order, (t) => enqueueWa(t, keys, wa3(1)));
     expect(resend.inserted).toBe(true);
     expect((await outboxRow(resend.id))?.dedup_key).toBe(`assign:${w.assignment}:wa3:r1`);
   });
@@ -91,6 +87,9 @@ describe('outbox writer (BD-24, BD-48)', () => {
     const row = await outboxRow(r.id);
     expect(row?.template_name).toBe('returning_cod_otp');
     expect(JSON.stringify(row)).not.toMatch(/619204/);
+    const otpParam = row?.template_vars_json.body[0];
+    expect(isSealed(otpParam)).toBe(true);
+    if (isSealed(otpParam)) expect(open(keys, otpParam, OUTBOX_SEAL_PURPOSE)).toBe('619204'); // opens with the key (outbox-secrets)
     expect(row?.order_id).toBeNull();
     expect(row?.dedup_key).toBe(`cod_otp:${otpId}`);
     const again = await tx(async (t) => { await lockRows(t, 'checkout_sessions', [w.session]); return enqueueWa(t, keys, i); });
@@ -115,9 +114,8 @@ describe('outbox writer (BD-24, BD-48)', () => {
     expect((await outboxRow(b.id))?.template_vars_json.body).toEqual([w.displayCode, 'Ramagiri', 'COD ₹423']);
   });
 
-  it('refuses bad input before writing: non-Indian recipient, 5-digit PIN, a 4th resend, a 5-digit OTP', async () => {
+  it('refuses bad input before writing: non-Indian recipient, a 4th resend, a 5-digit OTP', async () => {
     expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, { ...wa3(2), to: '+15551234567' })))).toBe('OUTBOX_INPUT');
-    expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, wa3(2, '48210'))))).toBe('OUTBOX_INPUT');
     expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, wa3(4))))).toBe('OUTBOX_INPUT');
     expect(await rule(tx(async (t) => { await lockRows(t, 'checkout_sessions', [w.session]); return enqueueWa(t, keys, { message: 'COD_OTP', checkoutSessionId: w.session, otpId: uuidv7(), otp: '61920', to: CUSTOMER_PHONE }); }))).toBe('OUTBOX_INPUT');
   });
