@@ -90,7 +90,7 @@ async function main() {
   writeFileSync(join(stubs, 'aws'), STUB_AWS.replace(/\r\n/g, '\n'), { mode: 0o755 });
   writeFileSync(join(stubs, 'docker'), STUB_DOCKER.replace(/\r\n/g, '\n'), { mode: 0o755 });
   writeFileSync(join(stubs, 'curl'), STUB_CURL.replace(/\r\n/g, '\n'), { mode: 0o755 });
-  writeFileSync(join(stubs, 'Dockerfile'), 'FROM postgres:16-alpine\nRUN apk add --no-cache bash age iptables ip6tables gzip coreutils util-linux tzdata curl\n');
+  writeFileSync(join(stubs, 'Dockerfile'), 'FROM postgres:16-alpine\nRUN apk add --no-cache bash age iptables ip6tables gzip coreutils util-linux tzdata curl tar findutils && adduser -D deployer\n');
   try {
     docker(['build', '-q', '-t', IMAGE, stubs]);
     docker(['run', '-d', '--name', NAME, '--cap-add', 'NET_ADMIN', '-e', 'POSTGRES_PASSWORD=postgres',
@@ -303,8 +303,9 @@ async function deployChecks() {
   sh(`mkdir -p /deploy/scripts && printf '#!/bin/sh\\necho collect >> /tmp/collect.log\\n' > /deploy/scripts/audit-logs.sh && chmod 755 /deploy/scripts/audit-logs.sh
       cp /opt/bvr/scripts/deploy.sh /deploy/scripts/deploy.sh && printf 'services: {}\\n' > /deploy/docker-compose.yml && printf 'old caddy\\n' > /deploy/Caddyfile
       : > /tmp/images`);
-  const bundle = (sha, { index = true, caddy } = {}) => sh(`rm -rf /tmp/w && mkdir -p /tmp/w /deploy/incoming/${sha}/config && ${index ? `echo ${sha} > /tmp/w/index.html` : 'echo x > /tmp/w/other.html'} && tar -czf /deploy/incoming/${sha}/web.tar.gz -C /tmp/w . ${caddy ? `&& printf '${caddy}\\n' > /deploy/incoming/${sha}/config/Caddyfile` : ''}`);
-  const env = (over = {}) => ({ PATH: '/stubbin:/usr/local/bin:/usr/bin:/bin', BVR_DIR: '/deploy', BVR_STATE_DIR: '/deploy-state', BVR_MIGRATE_ENV: '/dev/null',
+  // The CI uploads as the unprivileged `deploy` user into BVR_UPLOAD_DIR/<sha>; deploy.sh (root via one sudo line) adopts it.
+  const bundle = (sha, { index = true, caddy } = {}) => sh(`rm -rf /tmp/w /upload/${sha} && mkdir -p /tmp/w /upload/${sha}/config && ${index ? `echo ${sha} > /tmp/w/index.html` : 'echo x > /tmp/w/other.html'} && tar -czf /upload/${sha}/web.tar.gz -C /tmp/w . ${caddy ? `&& printf '${caddy}\\n' > /upload/${sha}/config/Caddyfile` : ''} && chown -R deployer /upload && chmod 700 /upload`);
+  const env = (over = {}) => ({ PATH: '/stubbin:/usr/local/bin:/usr/bin:/bin', BVR_DIR: '/deploy', BVR_STATE_DIR: '/deploy-state', BVR_UPLOAD_DIR: '/upload', BVR_MIGRATE_ENV: '/dev/null',
     BVR_READY_TIMEOUT: '2', STUB_API_TAG: '/tmp/api-tag', STUB_IMAGES: '/tmp/images', STUB_DOCKER_LOG: '/tmp/docker.log', STUB_GOOD_TAGS: [A, B, D].join(','), ...over });
   const deploy = (arg, over, allowFail = true) => { sh(': > /tmp/docker.log'); return sh(`/deploy/scripts/deploy.sh ${arg}`, env(over), allowFail); };
   const live = () => sh('readlink /deploy/web-releases/current; cat /deploy/web-releases/current/index.html 2>/dev/null; echo; cat /deploy-state/current-tag /deploy-state/previous-tag 2>/dev/null', {}, true).stdout.split(/\s+/).filter(Boolean);
@@ -320,6 +321,8 @@ async function deployChecks() {
     ok(l.indexOf('migrate.js') >= 0 && l.indexOf('migrate.js') < l.indexOf('up -d --no-deps api'), 'migrations must run before the api is replaced');
     ok(sh('cat /tmp/collect.log').stdout.includes('collect'), 'audit logs collected before the api was replaced (BD-110)');
     eq(sh('ls /deploy/incoming').stdout.trim(), '', 'bundle left in incoming');
+    eq(sh(`test -e /upload/${A} && echo left || echo gone`).stdout.trim(), 'gone', 'upload adopted');
+    eq(sh(`stat -c %U /deploy/web-releases/releases/${A}/index.html /deploy/Caddyfile`).stdout.trim().split('\n'), ['root', 'root'], 'installed files owned by root');
   });
   await check('deploy: second deploy records the previous release and keeps both', () => {
     bundle(B);
@@ -376,6 +379,28 @@ async function deployChecks() {
     bundle(C);
     const first = deploy(C, { BVR_STATE_DIR: '/deploy-state-fresh' });
     ok(first.status === 1 && /no previous release/.test(first.stderr), `first failure: ${first.stderr.trim()}`);
+  });
+  const unchanged = () => eq(live(), [`releases/${D}`, D, D, A], 'state changed');
+  await check('deploy: an upload holding a link or a special file is refused (the deploy user cannot make root read other files)', () => {
+    bundle(F);
+    sh(`mkdir -p /upload/${F}/config/scripts && ln -s /etc/shadow /upload/${F}/config/scripts/leak.sh`);
+    const r = deploy(F);
+    ok(r.status === 2 && /links or special files/.test(r.stderr), `${r.status} ${r.stderr.trim()}`);
+    eq(sh('test -e /deploy/scripts/leak.sh && echo y || echo n').stdout.trim(), 'n', 'link installed');
+    unchanged();
+  });
+  await check('deploy: a web.tar.gz with a link, an absolute path or ../ is refused before extracting', () => {
+    for (const [what, make] of [
+      ['symlink', 'echo x > /tmp/w/index.html && ln -s /etc/shadow /tmp/w/s && tar -czf W -C /tmp/w .'],
+      ['absolute', 'echo x > /tmp/w/index.html && tar -czPf W /tmp/w/index.html'],
+      ['dot-dot', 'echo x > /tmp/w/index.html && cd /tmp/w && tar -czPf W ../w/index.html'],
+    ]) {
+      sh(`rm -rf /tmp/w /upload/${F} && mkdir -p /tmp/w /upload/${F} && ${make.split('W').join(`/upload/${F}/web.tar.gz`)} && chown -R deployer /upload`);
+      const r = deploy(F);
+      ok(r.status === 2 && /unsafe entries/.test(r.stderr), `${what}: ${r.status} ${r.stderr.trim()}`);
+      eq(sh(`test -e /deploy/web-releases/releases/${F} && echo y || echo n`).stdout.trim(), 'n', `${what}: release created`);
+    }
+    unchanged();
   });
 }
 

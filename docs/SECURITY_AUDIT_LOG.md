@@ -814,3 +814,12 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S7 Secrets | PASS | Only the DSN public key is sent (it is public by design); no secret field; DSN validated at boot. |
 | Availability | PASS | Never throws or logs, 5 s timeout, drop on failure, 429 honoured, 30/min cap: Sentry being down or an error loop cannot slow or break the API. |
 | S1–S6, S8–S10 | N/A | No route, auth, SQL, upload or realtime change. |
+
+### 2026-12-15 — Deploy user least privilege (BD-115) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Privilege | PASS | The SSH deploy user has one sudo rule (the deploy script) instead of `rm`/`mkdir`/`mv`/`chown`; sudo env_reset drops `BVR_*` overrides. |
+| Uploads as root input | PASS | Upload renamed under root before any read (no TOCTOU), owned by root, links/special files refused, tar entries limited to plain files and folders with safe relative names, extracted without owners/modes. Tests + 2 mutants (`host-scripts:check`). |
+| Public repo | PASS | The setup guide names no IPs, keys or current firewall state; values stay in `.env.deploy` and GitHub/AWS. |
+| Residual | ACCEPTED | `deploy` can deploy any commit (its purpose); key only in the `production` Environment secret, Environment limited to `main`. |

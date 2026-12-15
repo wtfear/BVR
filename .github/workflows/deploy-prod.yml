@@ -162,13 +162,13 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh_() { ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 "$DEPLOY_USER@$HOST" "$@"; }
-          stage="/tmp/bvr-$SHA"
+          # Upload into the deploy user's own folder; deploy.sh (its only sudo rule) adopts and checks it as root.
+          stage="/var/lib/bvr/upload/$SHA"
           ssh_ "rm -rf '$stage' && mkdir -p '$stage/config/scripts'"
           scp -i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -q "$RUNNER_TEMP/web.tar.gz" "$DEPLOY_USER@$HOST:$stage/"
           scp -i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -q infra/prod/docker-compose.yml infra/prod/Caddyfile "$DEPLOY_USER@$HOST:$stage/config/"
           scp -i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -q infra/prod/scripts/*.sh "$DEPLOY_USER@$HOST:$stage/config/scripts/"
-          ssh_ "sudo rm -rf '/opt/bvr/incoming/$SHA' && sudo mkdir -p /opt/bvr/incoming && sudo mv '$stage' '/opt/bvr/incoming/$SHA' \
-            && sudo chown -R root:root '/opt/bvr/incoming/$SHA' && sudo /opt/bvr/scripts/deploy.sh '$SHA'"
+          ssh_ "sudo -n /opt/bvr/scripts/deploy.sh '$SHA'"
 
       - name: Restore the firewall snapshot (always) and verify it
         if: always() && steps.snapshot.outcome == 'success'

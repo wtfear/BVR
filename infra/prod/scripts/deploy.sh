@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Atomic production deploy on the Lightsail host (Slice 4.7; C2 §10.2 L742-L747, RT-15, owner D3, BD-100, BD-112).
 # Called by .github/workflows/deploy-prod.yml over SSH as root (sudo), or by the owner for a manual rollback:
-#   deploy.sh <40-hex sha>   bundle in $BVR_DIR/incoming/<sha>/ : web.tar.gz + config/ (infra/prod files)
+#   deploy.sh <40-hex sha>   bundle uploaded by the `deploy` user to $BVR_UPLOAD_DIR/<sha>/ (web.tar.gz + config/), or
+#                            already in $BVR_DIR/incoming/<sha>/ for a manual run
+# sudo: the deploy user's ONLY rule is `deploy ALL=(root) NOPASSWD: /opt/bvr/scripts/deploy.sh` (sudo's env_reset drops
+# any BVR_* override it sends). This script adopts the upload itself: it moves it into a root-owned folder first, then
+# refuses links, special files and unsafe archive entries, so the upload cannot make root read or write elsewhere.
 #   deploy.sh --rollback     back to the previous image and web release (one command, D3 consequence c)
 # Order (C2 §10.2): install the bundle (web release unpacked, NOT live yet) -> pull the image -> copy the api logs off
 # the old container (BD-110) -> migrations with the new image as app_migrator (additive only, BD-06; a failure stops
@@ -16,6 +20,7 @@ umask 022
 
 DIR=${BVR_DIR:-/opt/bvr}
 STATE=${BVR_STATE_DIR:-/var/lib/bvr/deploy}
+UPLOAD=${BVR_UPLOAD_DIR:-/var/lib/bvr/upload}
 IMAGE=${BVR_IMAGE:-ghcr.io/wtfear/bvr-api}
 MIGRATE_ENV=${BVR_MIGRATE_ENV:-/etc/bvr/migrate.env}
 READY_URL=${BVR_READY_URL:-http://127.0.0.1:3000/api/readyz}
@@ -55,13 +60,33 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# Move the deploy user's upload under root first (rename: the user can no longer swap files in it), then check it.
+adopt_upload() {
+  local sha=$1 in="$DIR/incoming/$1"
+  if [ -d "$UPLOAD/$sha" ] && [ ! -L "$UPLOAD/$sha" ]; then
+    mkdir -p "$DIR/incoming" && rm -rf "$in"
+    mv -T "$UPLOAD/$sha" "$in"
+    chown -R -P 0:0 "$in" && chmod -R go-w "$in"
+  fi
+  [ -d "$in" ] || refuse "bundle $in is missing"
+  if [ -n "$(find "$in" ! -type f ! -type d -print -quit)" ]; then rm -rf "$in"; refuse "bundle contains links or special files"; fi
+}
+
+# A web.tar.gz may hold only plain files and folders, with relative names that never climb out.
+check_tarball() {
+  local t=$1
+  if tar -tvzf "$t" | grep -qv '^[-d]' || tar -tzf "$t" | grep -qE '^/|(^|/)\.\.(/|$)'; then
+    refuse "web.tar.gz has unsafe entries (links, devices, absolute or ../ paths)"
+  fi
+}
+
 install_bundle() {
   local sha=$1 in="$DIR/incoming/$1" rel="$DIR/web-releases/releases/$1" f
-  [ -d "$in" ] || refuse "bundle $in is missing"
   [ -s "$in/web.tar.gz" ] || refuse "bundle has no web.tar.gz"
   if [ ! -f "$rel/index.html" ]; then
+    check_tarball "$in/web.tar.gz"
     rm -rf "$rel.tmp" && mkdir -p "$rel.tmp"
-    tar -xzf "$in/web.tar.gz" -C "$rel.tmp"
+    tar -xzf "$in/web.tar.gz" -C "$rel.tmp" --no-same-owner --no-same-permissions
     [ -f "$rel.tmp/index.html" ] || { rm -rf "$rel.tmp"; refuse "web.tar.gz has no index.html at its top"; }
     rm -rf "$rel" && mv "$rel.tmp" "$rel"
   fi
@@ -97,6 +122,7 @@ deploy() {
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse "usage: deploy.sh <40-hex sha> | --rollback"
   prev=$(tag_of current-tag)
   CADDY_CHANGED=0
+  adopt_upload "$sha"
   install_bundle "$sha"
   docker pull -q "$IMAGE:$sha" >/dev/null
   "$DIR/scripts/audit-logs.sh" collect || echo "deploy: WARN audit log collect failed; continuing" >&2
