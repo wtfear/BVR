@@ -736,3 +736,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Crash safety | PASS | A failed second rename rolls back, so `agent.exe` always exists (`TestSwapRollsBack`); `agent.old.exe` is removed only after the link has stayed up for 15 s. |
 | S9 Supply chain | PASS | `golang.org/x/mod` v0.44.0 (owner-approved for 3.7) is now a direct dependency; govulncheck: "No vulnerabilities found." |
 | Mutants | PASS | 17 caught, including 1 pair: signature not verified, version/URL unsigned, downgrade allowed, equal reinstalled, lax version, hash not checked, self-check version ignored, no rollback, http allowed, credentials allowed, extra manifest keys, same-minute rerun, no key accepted, key mismatch trusted, no wait for parent, plus the size-limit pair (limit and cap removed together). Each half of that pair alone is masked by the other or by the hash check. The first run exposed 2 weak tests (the self-check masked the hash and size checks) and a duplicate https check (removed); 6 mutants needed rewriting to compile. |
+
+### 2026-12-15 — Slice 4.3 first-Admin CLI `pnpm admin:bootstrap` (BD-106) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 Authorization | PASS | Server-shell only (needs DATABASE_URL + OTP_ENC_KEY); no route. Refuses once any Admin exists, active or not, changing nothing (`bootstrapAdmin.pg16.test.ts` "refuses once any Admin exists"). |
+| S6 Race / partial failure | PASS | `LOCK TABLE staff_users IN SHARE ROW EXCLUSIVE MODE` (rank 7) then check-and-insert in one transaction: two parallel runs give exactly one Admin and 10 codes; without the lock the test fails 3/3. A failure while making the codes rolls the Admin back ("a failure halfway"). |
+| S7 Secrets | PASS | The PIN is typed with echo off (raw TTY), twice; never an argument. Refuses without a TTY (image-smoke "first-Admin command ships"). Stored only as Argon2id PHC; codes stored only as keyed hashes (BD-64(3)) and printed once; the function itself writes nothing ("writes nothing to stdout or stderr"). |
+| Input | PASS | Name 1-60 without control characters, Indian mobile (normalized E.164), 6-digit PIN that BD-62 `isWeakPin` accepts; each refusal writes nothing (5 cases). |
+| A-13 | PASS | A printed code passes the second factor once; reuse is 401 INVALID_CREDENTIALS. |
+| S2, S3, S4, S5, S8, S9, S10 | N/A | No HTTP surface, Kysely only (one fixed LOCK statement), no printer path, no new dependency. |

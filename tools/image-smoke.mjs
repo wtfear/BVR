@@ -112,6 +112,12 @@ try {
     return out.match(/OK \(\d+ applied\)/)[0];
   });
 
+  await check('first-Admin command ships in the image and refuses without a terminal (Slice 4.3)', () => {
+    const r = docker(['run', '--rm', '-e', 'DATABASE_URL=postgres://unused', '-e', 'OTP_ENC_KEY=unused', IMAGE, 'node', 'apps/api/dist/cli/bootstrapAdmin.js'], { allowFail: true });
+    if (r.status !== 1 || !/interactive terminal/.test(r.stderr)) throw new Error(`exit ${r.status}: ${(r.stderr || r.stdout).slice(-300)}`);
+    return 'exit 1, asks for -it';
+  });
+
   await check('production config refuses a mock adapter at boot, without echoing secrets', async () => {
     const name = `bvr-smoke-badcfg-${hex(4)}`;
     containers.push(name);
