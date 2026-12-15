@@ -93,6 +93,10 @@ jobs:
       # refuses mocks, healthz/readyz 200, dev routes hidden, SIGTERM drain exit 0.
       - name: Production api image smoke test (image:smoke)
         run: pnpm image:smoke
+      # Slice 4.2 (BD-105): infra/prod/bootstrap-roles.sql run by a non-superuser master (the RDS case) in a throwaway
+      # PG16 container; every privilege must equal infra/dev/init-db.sql, refusals must change nothing.
+      - name: Production DB bootstrap check (prod-db:check)
+        run: pnpm prod-db:check
       # Trivy 0.77.0 (latest release, checked 2026-12-15), pinned by digest. HIGH or CRITICAL fails the job.
       - name: Trivy scan of the api image
         run: >-
