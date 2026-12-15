@@ -15,6 +15,7 @@ import { startCfRecon } from './workers/cfRecon.js';
 import { startCfRefund } from './workers/cfRefund.js';
 import { startSlaTimers } from './workers/slaTimers.js';
 import { startMaintenance } from './workers/maintenance.js';
+import { createSentry, sentryTee } from './observability/sentry.js';
 
 export const DRAIN_DEADLINE_MS = 12_000;
 const LISTENER_CLOSE_AT_MS = 100;
@@ -52,6 +53,9 @@ const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
 export async function startServer(o: StartOptions = {}): Promise<Server> {
   const config = o.config ?? loadConfig(o.env ?? process.env);
   let shuttingDown = false;
+  // BD-114: with SENTRY_DSN set, error and fatal log lines are also reported (scrubbed); every line still goes to the log.
+  const sentry = config.SENTRY_DSN !== undefined ? createSentry({ dsn: config.SENTRY_DSN, environment: config.NODE_ENV }) : undefined;
+  const logStream = sentry !== undefined ? sentryTee(o.logStream ?? process.stdout, sentry) : o.logStream;
   const db: Kysely<DB> = createKysely<DB>('api', config.DATABASE_URL);
   let boss: PgBoss | undefined;
   let app: App | undefined;
@@ -66,7 +70,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
     boss = b;
     await b.start();
     await ensureQueues(b);
-    const a = await buildApp({ config, db, jobs: b, isShuttingDown: () => shuttingDown, ...(o.logStream ? { logStream: o.logStream } : {}) });
+    const a = await buildApp({ config, db, jobs: b, isShuttingDown: () => shuttingDown, ...(logStream ? { logStream } : {}) });
     app = a;
     if (schema.unknown.length > 0) a.log.warn({ unknown: schema.unknown }, 'database has migrations this build does not know (additive, BD-06)');
     await startWaDispatch(b, (id) => a.dispatchWa(id));
@@ -107,6 +111,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
       const code = await Promise.race([work, deadline]);
       clearTimeout(timer);
       a.log.info({ reason, code }, 'drain finished');
+      await sentry?.flush(2000); // the reports of a crash go out before the process exits
       return code;
     })();
     return draining;

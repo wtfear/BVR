@@ -795,3 +795,22 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Integrity / rollback | PASS | Migrations before the api, web flipped only after `/api/readyz` 200 (RT-15), EXIT-trap rollback, one deploy at a time; 8 host checks + mutant. |
 | Supply chain | NOTE | Actions pinned by major tag like `ci.yml` (SHA pinning is N-16, open); no third-party AWS action used. |
 | S1–S6, S8–S10 | N/A | No application code, routes, SQL, uploads or auth changed. |
+
+### 2026-12-15 — Slice 4.6 Cloudinary menu photos (BD-113) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S5 Uploads | PASS | Route #63 checks unchanged (BD-53 key, RT-18b WebP, 2 MB, one file); the adapter re-checks WebP and the key schema before any network call (test: zero fetch calls on a PNG). Public id is derived from the validated key only: no path or folder injection. |
+| S7 Secrets | PASS | `CLOUDINARY_API_SECRET` only signs (SHA-1 per Cloudinary docs) and is never sent, never in a URL, never in an error or log (tests assert the request has no secret); half-set credentials are refused at boot; `.env.deploy` stays git-ignored. |
+| Upstream errors | PASS | Every Cloudinary failure maps to `503 SERVICE_UNAVAILABLE` with no upstream text; the normalize tool scrubs its own errors. |
+| Data changes | PASS | `cloudinary:normalize` is dry-run by default; `--apply` renames with `overwrite=false` and only for owner-reviewed map rows. |
+| S1–S4, S6, S8–S10 | N/A | No auth, cookie, RBAC, SQL schema, webhook or realtime change. |
+
+### 2026-12-15 — Slice 4.6 Sentry error reporting (BD-114) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Personal data to a third party (DPDP) | PASS | Allowlist of fields only; bodies, headers, IPs, hostnames never sent; free text scrubbed of phones, emails, ≥4-digit codes and tokens; URL query never sent (G2 `?t=`). Test with a leak list (IP, name, address, phone, hostname, `customer_phone`) + 2 mutants. |
+| S7 Secrets | PASS | Only the DSN public key is sent (it is public by design); no secret field; DSN validated at boot. |
+| Availability | PASS | Never throws or logs, 5 s timeout, drop on failure, 429 honoured, 30/min cap: Sentry being down or an error loop cannot slow or break the API. |
+| S1–S6, S8–S10 | N/A | No route, auth, SQL, upload or realtime change. |

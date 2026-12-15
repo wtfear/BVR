@@ -2,6 +2,7 @@
 // Production refuses development values: mock adapters, Cloudflare Turnstile test secrets, `dev_*` placeholders,
 // a plain-http origin and debug logging. A ConfigError names variables and rules, never a value (secrets, URLs).
 import { z } from 'zod';
+import { parseDsn } from './observability/sentry.js';
 
 const HEX64 = /^[0-9a-f]{64}$/i;
 const OTP_KEY = /^(v[1-9]\d{0,2}):[0-9a-f]{64}$/i; // same shape as fsm secretKeys (BD-48 b)
@@ -49,7 +50,13 @@ const ApiEnvSchema = z.object({
   R2_ACCESS_KEY_ID: optional(z.string()),
   R2_SECRET_ACCESS_KEY: optional(z.string()),
 
-  SENTRY_DSN: optional(z.string()),
+  /** Menu photos (Slice 4.6, BD-99 g, BD-113): all three or none; none keeps local disk in dev, 503 uploads in production. */
+  CLOUDINARY_CLOUD_NAME: optional(z.string().regex(/^[a-z0-9_-]{1,64}$/i, 'must be letters, digits, - or _')),
+  CLOUDINARY_API_KEY: optional(z.string().regex(/^[A-Za-z0-9]{1,64}$/, 'must be letters or digits')),
+  CLOUDINARY_API_SECRET: optional(z.string().min(1)),
+
+  /** Error reports (Slice 4.6, BD-114): https://<public key>@<host>/<project id>; blank = no reporting. */
+  SENTRY_DSN: optional(z.string().refine((v) => { try { parseDsn(v); return true; } catch { return false; } }, 'must look like https://<public key>@<host>/<project id>')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -71,6 +78,8 @@ function crossChecks(c: ApiConfig): string[] {
   if (c.OTP_ENC_KEY_PREV !== undefined && c.OTP_ENC_KEY_PREV.split(':')[0]!.toLowerCase() === c.OTP_ENC_KEY.split(':')[0]!.toLowerCase()) {
     p.push('OTP_ENC_KEY_PREV: must carry a different key id than OTP_ENC_KEY');
   }
+  const cld = [c.CLOUDINARY_CLOUD_NAME, c.CLOUDINARY_API_KEY, c.CLOUDINARY_API_SECRET].filter((v) => v !== undefined).length;
+  if (cld !== 0 && cld !== 3) p.push('CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET: set all three or none');
   if (c.NODE_ENV === 'production') {
     if (c.CASHFREE_ADAPTER === 'mock') p.push('CASHFREE_ADAPTER: mock is not allowed in production');
     if (c.WA_ADAPTER === 'mock') p.push('WA_ADAPTER: mock is not allowed in production');
