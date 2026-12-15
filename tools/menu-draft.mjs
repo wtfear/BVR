@@ -4,12 +4,13 @@
 //   pnpm menu:draft draft            docs/ops/cloudinary-menu-inventory.csv -> docs/menu/menu-sheet.csv (refuses to
 //                                    overwrite a sheet the owner may have filled; --force to replace it)
 //   pnpm menu:draft build            filled sheet -> packages/db/seed/menu_bangaruvakili.json + docs/menu/photo-map.json
-//   pnpm menu:draft build --draft    blank prices allowed: ₹1 placeholders, every such item unavailable
-//                                    -> packages/db/seed/menu_bangaruvakili.draft.json
+//   pnpm menu:draft build --draft    blank prices allowed: ₹1 placeholders, every such item unavailable. This is the
+//                                    launch import (owner 2026-12-15): prices, prep times, diet and Telugu names are
+//                                    then set in the Admin Portal, and the dish is switched on there.
 // The output is checked with the compiled MenuImportTemplateSchema (packages/contracts/dist), the same check
 // `seed:menu --file` and the Admin bulk import (#64) apply.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { buildImport, draftRows, parseCsv, SHEET_COLUMNS, toCsv } from './lib/menu-draft.mjs';
+import { buildImport, draftRows, parseCsv, SHEET_COLUMNS, toCsv, unusedPhotos } from './lib/menu-draft.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const rel = (p) => new URL(p, ROOT);
@@ -24,11 +25,14 @@ if (cmd === 'draft') {
     console.error(`${SHEET} already exists (it may hold the owner's prices); not overwritten. Use --force to replace it.`);
     process.exit(1);
   }
-  const rows = draftRows(parseCsv(readFileSync(rel(INVENTORY), 'utf8')));
+  const inventory = parseCsv(readFileSync(rel(INVENTORY), 'utf8'));
+  const rows = draftRows(inventory);
   mkdirSync(rel('docs/menu/'), { recursive: true });
   writeFileSync(rel(SHEET), `\uFEFF${toCsv(rows, SHEET_COLUMNS)}`); // the BOM makes Excel read Telugu as UTF-8
-  const cats = new Set(rows.map((r) => r.category_slug)).size;
-  console.log(`wrote ${SHEET}: ${rows.length} dishes in ${cats} categories; ${rows.filter((r) => r.review_notes).length} rows have review notes`);
+  const cats = new Set(rows.filter((r) => r.item_name).map((r) => r.category_slug)).size;
+  console.log(`wrote ${SHEET}: ${rows.filter((r) => r.item_name).length} dishes, ${rows.length} portions, ${cats} categories; ${rows.filter((r) => r.review_notes).length} diets guessed`);
+  const unused = unusedPhotos(inventory);
+  console.log(`${unused.length} photos not used (left in Cloudinary):\n  ${unused.join('\n  ')}`);
 } else if (cmd === 'build') {
   const draft = flag('--draft');
   const { template, photoMap, problems } = buildImport(parseCsv(readFileSync(rel(SHEET), 'utf8')), { draft });
@@ -44,7 +48,7 @@ if (cmd === 'draft') {
     console.error(`FAIL import schema:\n  ${parsed.error.issues.slice(0, 20).map((i) => `${i.path.join('.')}: ${i.message}`).join('\n  ')}`);
     process.exit(1);
   }
-  const out = draft ? 'packages/db/seed/menu_bangaruvakili.draft.json' : 'packages/db/seed/menu_bangaruvakili.json';
+  const out = 'packages/db/seed/menu_bangaruvakili.json';
   writeFileSync(rel(out), `${JSON.stringify(template, null, 2)}\n`);
   writeFileSync(rel(PHOTO_MAP), `${JSON.stringify(photoMap, null, 2)}\n`);
   const items = template.categories.flatMap((c) => c.items);

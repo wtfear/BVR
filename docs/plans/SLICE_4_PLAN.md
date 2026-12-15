@@ -67,7 +67,7 @@ with `tools/mock-printer` and `docs/ops/PRINTER_SETUP_AND_VERIFICATION.md` Part 
 | D3 | Deploy trigger | **Automatic** after CI is green on `main`, with auto-rollback on a failed `/api/readyz`. No manual approval step. |
 | D4 | Deploy SSH | **AWS OIDC**, port 22 opened to the runner's IP for the run and always closed (`if: always()`). No long-lived AWS keys in GitHub. |
 | D5 | Domain | `order.bangaruvakili.in` (root `bangaruvakili.in`) on Cloudflare Free: proxied, SSL Full (strict), Turnstile. Replaces `nagarajurestaurant.in` everywhere Slice 4 writes. |
-| D6 | Names | AWS resources `<prefix>-*` (§6): the owner rejected `bvr-prod` and gives the prefix in `.env.deploy` `RESOURCE_PREFIX` (BD-101); database `bangaruvakili_bvr`. |
+| D6 | Names | AWS resources `bvr-prod-*` (§6; owner 2026-12-15, BD-104, reverting BD-101 (b)); database `bangaruvakili_bvr`. |
 | D7 | Menu images | **Cloudinary** (Free plan) instead of R2 (step 4.6), reusing the photos already in the account (BD-101). |
 | D11 | R2 (owner 2026-12-15, BD-101) | **Not used at all.** Backups and audit logs go to AWS S3 in `ap-south-1`; print-agent releases go to GitHub Releases. |
 | D12 | WhatsApp templates (owner 2026-12-15, BD-101) | Brand **Bangaru Vakili** in all 8 (Udyam legal name), links on `order.bangaruvakili.in`, #3 ends `- Bangaru Vakili.` (Meta rejects a body ending in a parameter). `pnpm wa:templates`; `--create` only after the owner reviews `--status`. |
@@ -84,16 +84,16 @@ Consequences: because D3 has no human gate, `deploy-prod.yml` must (a) trigger o
 | Thing | Name |
 |---|---|
 | Public site | `https://order.bangaruvakili.in` (`APP_ORIGIN`) |
-| Lightsail instance / static IP / key pair | `<prefix>-app` / `<prefix>-ip` / `<prefix>-key` |
-| RDS instance / parameter group / security group | `<prefix>-pg16` / `<prefix>-pg16-params` / `<prefix>-rds-sg` |
-| SNS topic / CloudWatch alarms | `<prefix>-alerts` / `<prefix>-rds-cpu-credits-low`, `<prefix>-rds-free-storage-low` |
-| IAM deploy role / backup user / AWS CLI profile | `<prefix>-deploy-role` / `<prefix>-backup-writer` / `<prefix>` |
+| Lightsail instance / static IP / key pair | `bvr-prod-app` / `bvr-prod-ip` / `bvr-prod-key` |
+| RDS instance / parameter group / security group | `bvr-prod-pg16` / `bvr-prod-pg16-params` / `bvr-prod-rds-sg` |
+| SNS topic / CloudWatch alarms | `bvr-prod-alerts` / `bvr-prod-rds-cpu-credits-low`, `bvr-prod-rds-free-storage-low` |
+| IAM deploy role / backup user / AWS CLI profile | `bvr-prod-deploy-role` / `bvr-prod-backup-writer` / `bvr-prod` |
 | Database | `bangaruvakili_bvr` (roles `app_migrator`, `app_runtime`, `app_backup` as in dev) |
-| S3 buckets (`ap-south-1`) | `<prefix>-backups` (private, 30 d), `<prefix>-audit-logs` (private, 365 d); bucket names are global, so 4.5 checks they are free |
+| S3 buckets (`ap-south-1`) | `bvr-prod-backups` (private, 30 d), `bvr-prod-audit-logs` (private, 365 d); bucket names are global, so 4.5 checks they are free |
 | Print-agent releases | GitHub Releases of `wtfear/BVR`, tags `agent-v*` |
 | Cloudinary | existing folder `bangaruvakili/menu/` (267 photos, reused); uploads as `bangaruvakili/menu/<sku>` |
 
-`<prefix>`: `RESOURCE_PREFIX` in `.env.deploy`, still to come from the owner.
+Prefix `bvr-prod` (`RESOURCE_PREFIX`, BD-104).
 | Container image | `ghcr.io/wtfear/bvr-api:<sha>` |
 
 Account status (owner, 2026-12-15): AWS yes (Mumbai), Cloudflare yes (setting up the domain and Turnstile), Cloudinary

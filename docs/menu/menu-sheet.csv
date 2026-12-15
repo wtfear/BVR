@@ -1,264 +1,264 @@
-﻿category_sort,category_slug,category_name,sku,item_name,diet_type,variant_code,variant_label,price_rupees,is_default,prep_time_min,packaging_fee_rupees,allergens,name_te,description,photo_public_id,alternate_photos,review_notes
-1,veg-soups,Veg Soups,VSP-CREAM-OF-MUSHROOM-SOUP,Cream Of Mushroom Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-cream-of-mushroom-soup,,
-1,veg-soups,Veg Soups,VSP-LEMON-CORIANDER-VEG-SOUP,Lemon Coriander Veg Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-lemon-coriander-veg-soup,,
-1,veg-soups,Veg Soups,VSP-TOMATO-SOUP,Tomato Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-tomato-soup,,
-1,veg-soups,Veg Soups,VSP-VEG-CORN-SOUP,Veg Corn Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-veg-corn-soup,,
-1,veg-soups,Veg Soups,VSP-VEG-HOT-SOUR-SOUP,Veg Hot and Sour Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-veg-hot-and-sour-soup,,
-1,veg-soups,Veg Soups,VSP-VEG-MANCHOW-SOUP,Veg Manchow Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-veg-manchow-soup,,
-2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-CORN-SOUP,Chicken Corn Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-corn-soup,,
-2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-HOT-SOUR-SOUP,Chicken Hot and Sour Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-hot-and-sour-soup,,
-2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-LEMON-CORIANDER-SOUP,Chicken Lemon Coriander Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-lemon-coriander-soup,,
-2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-LUNG-FUNG-SOUP,Chicken Lung Fung Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-lung-fung-soup,,
-2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-MANCHOW-SOUP,Chicken Manchow Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-manchow-soup,,
-3,veg-snacks,Veg Snacks,VSN-BABYCORN-65,Babycorn 65,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-65,,
-3,veg-snacks,Veg Snacks,VSN-BABYCORN-MAJESTIC,Babycorn Majestic,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-majestic,,
-3,veg-snacks,Veg Snacks,VSN-BABYCORN-MANCHURIAN-DRY,Babycorn Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-manchurian-dry,,
-3,veg-snacks,Veg Snacks,VSN-BABYCORN-SALT-PEPPER,Babycorn Salt and Pepper,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-salt-and-pepper,,
-3,veg-snacks,Veg Snacks,VSN-BUTTER-GARLIC-BROCCOLI,Butter Garlic Broccoli,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-butter-garlic-broccoli,,
-3,veg-snacks,Veg Snacks,VSN-BVR-SPL-VEG-STARTER,BVR Spl Veg Starter,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-bvr-spl-veg-starter,,
-3,veg-snacks,Veg Snacks,VSN-CHILLI-MUSHROOM,Chilli Mushroom,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-chilli-mushroom,,
-3,veg-snacks,Veg Snacks,VSN-CHILLI-PANEER,Chilli Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-chilli-paneer,,
-3,veg-snacks,Veg Snacks,VSN-CORN-NUGGET,Corn Nugget,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-corn-nugget,,
-3,veg-snacks,Veg Snacks,VSN-CRISPY-CORN,Crispy Corn,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-crispy-corn,,
-3,veg-snacks,Veg Snacks,VSN-GOBI-65,Gobi 65,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-gobi-65,,
-3,veg-snacks,Veg Snacks,VSN-GOBI-MANCHURIAN-DRY,Gobi Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-gobi-manchurian-dry,,
-3,veg-snacks,Veg Snacks,VSN-GOLDEN-VEG,Golden Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-golden-veg,,
-3,veg-snacks,Veg Snacks,VSN-KAJU-FRY,Kaju Fry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-kaju-fry,,
-3,veg-snacks,Veg Snacks,VSN-MUSHROOM-SALT-PEPPER,Mushroom Salt and Pepper,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-mushroom-salt-and-pepper,,
-3,veg-snacks,Veg Snacks,VSN-PANEER-65,Paneer 65,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-paneer-65,,
-3,veg-snacks,Veg Snacks,VSN-PANEER-MAJESTIC,Paneer Majestic,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-paneer-majestic,,
-3,veg-snacks,Veg Snacks,VSN-PANEER-MANCHURIAN-DRY,Paneer Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-paneer-manchurian-dry,,
-3,veg-snacks,Veg Snacks,VSN-VEG-MANCHURIAN-DRY,Veg Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-veg-manchurian-dry,,
-3,veg-snacks,Veg Snacks,VSN-VEG-SPRING-ROLLS,Veg Spring Rolls,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-veg-spring-rolls,,
-4,egg-starters,Egg Starters,EST-CHILLI-EGG,Chilli Egg,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-chilli-egg,,
-4,egg-starters,Egg Starters,EST-EGG-65,Egg 65,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-egg-65,,
-4,egg-starters,Egg Starters,EST-EGG-MANCHURIAN-DRY,Egg Manchurian Dry,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-egg-manchurian-dry,,
-5,non-veg-starters,Non Veg Starters,NST-APOLLO-FISH,Apollo Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-apollo-fish,,
-5,non-veg-starters,Non Veg Starters,NST-ASIAN-CHICKEN,Asian Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-asian-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-BUTTER-GARLIC-PRAWNS,Butter Garlic Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-butter-garlic-prawns,,
-5,non-veg-starters,Non Veg Starters,NST-BVR-SPL-NON-VEG-STARTER,BVR Spl Non Veg Starter,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-bvr-spl-non-veg-starter,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-555,Chicken 555,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-555,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-65,Chicken 65,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-65,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-DRUMSTICKS,Chicken Drumsticks,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-drumsticks,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-LOLLIPOP,Chicken Lollipop,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-lollipop,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-MAJESTIC,Chicken Majestic,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-majestic,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-MANCHURIAN-DRY,Chicken Manchurian Dry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-manchurian-dry,,
-5,non-veg-starters,Non Veg Starters,NST-CHICKEN-SPRING-ROLLS,Chicken Spring Rolls,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-spring-rolls,,
-5,non-veg-starters,Non Veg Starters,NST-CHILLI-CHICKEN,Chilli Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chilli-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-CHILLI-FISH,Chilli Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chilli-fish,,
-5,non-veg-starters,Non Veg Starters,NST-CHILLI-PRAWNS,Chilli Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chilli-prawns,,
-5,non-veg-starters,Non Veg Starters,NST-CRISPY-CHICKEN,Crispy Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-crispy-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-CRISPY-FISH,Crispy Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-crispy-fish,,
-5,non-veg-starters,Non Veg Starters,NST-DRAGON-CHICKEN,Dragon Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-dragon-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-FINGER-FISH,Finger Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-finger-fish,,
-5,non-veg-starters,Non Veg Starters,NST-GINGER-CHICKEN-DRY,Ginger Chicken Dry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-ginger-chicken-dry,,
-5,non-veg-starters,Non Veg Starters,NST-GOLDEN-FRIED-PRAWNS,Golden Fried Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-golden-fried-prawns,,
-5,non-veg-starters,Non Veg Starters,NST-HONG-KONG-CHICKEN,Hong Kong Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-hong-kong-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-KUNG-PAO-CHICKEN,Kung Pao Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-kung-pao-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-LOOSE-PRAWNS,Loose Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-loose-prawns,,
-5,non-veg-starters,Non Veg Starters,NST-MUTTON-KHEEMA-BALLS,Mutton Kheema Balls,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-mutton-kheema-balls,,
-5,non-veg-starters,Non Veg Starters,NST-PEPPER-CHICKEN,Pepper Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-pepper-chicken,,
-5,non-veg-starters,Non Veg Starters,NST-PHUKET-FISH,Phuket Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-phuket-fish,,
-5,non-veg-starters,Non Veg Starters,NST-PRAWNS-SALT-PEPPER,Prawns Salt and Pepper,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-prawns-salt-and-pepper,,
-5,non-veg-starters,Non Veg Starters,NST-SCHEZWAN-CHICKEN-DRY,Schezwan Chicken Dry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-schezwan-chicken-dry,,
-5,non-veg-starters,Non Veg Starters,NST-SCHEZWAN-FISH,Schezwan Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-schezwan-fish,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-ACHARI-PANEER-TIKKA,Achari Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-paneer-tikka,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-BBQ-PANEER,BBQ Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-bbq-paneer,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-HARIYALI-PANEER-TIKKA,Hariyali Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-hariyali-paneer-tikka,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-MALAI-BROCCOLI,Malai Broccoli,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-malai-broccoli,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-MALAI-PANEER-TIKKA,Malai Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-malai-paneer-tikka,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-PANEER-TIKKA,Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-paneer-tikka,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-TANDOORI-GOBI,Tandoori Gobi,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-gobi,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-TANDOORI-STUFFED-MUSHROOM,Tandoori Stuffed Mushroom,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-stuffed-mushroom,,
-6,tandoori-veg-starter,Tandoori Veg Starter,TVS-VEG-HARA-BHARA-KEBAB,Veg Hara Bhara Kebab,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-veg-hara-bhara-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ACHARI-CHICKEN-TIKKA,Achari Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ACHARI-FISH-TIKKA,Achari Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-fish-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ACHARI-PRAWNS,Achari Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-prawns,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-AJWANI-FISH-TIKKA,Ajwani Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-ajwani-fish-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ALISHAN-CHICKEN-TIKKA,Alishan Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-alishan-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-BBQ-CHICKEN-TIKKA,BBQ Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-bbq-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHEESE-STUFFED-CHICKEN-TIKKA,Cheese Stuffed Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-cheese-stuffed-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-BANJARA-KEBAB,Chicken Banjara Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-banjara-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-KALI-MIRCHI-KEBAB,Chicken Kali Mirchi Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-kali-mirchi-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-KALMI-KEBAB,Chicken Kalmi Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-kalmi-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-SHIKPURI-KEBAB,Chicken Shikpuri Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-shikpuri-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-TIKKA,Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-HARIYALI-CHICKEN-TIKKA,Hariyali Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-hariyali-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-HARIYALI-FISH-TIKKA,Hariyali Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-hariyali-fish-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-KARIYAPAKU-CHICKEN-TIKKA,Kariyapaku Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-kariyapaku-chicken-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-LEMON-CHILLI-GARLIC-CHICKEN,Lemon Chilli Garlic Chicken Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-lemon-chilli-garlic-chicken-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-LEMON-FISH-TIKKA,Lemon Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-lemon-fish-tikka,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-MURGH-MALAI-KEBAB,Murgh Malai Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-murgh-malai-kebab,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-TANDOORI-CHICKEN,Tandoori Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-chicken,bangaruvakili/menu/07_tandoori_non_veg_starter-tandoori-chicken-half-plate,more than one photo: keep the best one in photo_public_id
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-TANDOORI-PRAWNS,Tandoori Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-prawns,,
-7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-TANGDI-KEBAB,Tangdi Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tangdi-kebab,bangaruvakili/menu/07_tandoori_non_veg_starter-tangdi-kebab-half-plate,more than one photo: keep the best one in photo_public_id
-8,veg-curry,Veg Curry,VCU-BABYCORN-MASALA,Babycorn Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-babycorn-masala,,
-8,veg-curry,Veg Curry,VCU-BABYCORN-MUSHROOM-MASALA,Babycorn Mushroom Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-babycorn-mushroom-masala,,
-8,veg-curry,Veg Curry,VCU-BVR-SPL-VEG-CURRY,BVR Spl Veg Curry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-bvr-spl-veg-curry,,
-8,veg-curry,Veg Curry,VCU-DAL-FRY,Dal Fry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-dal-fry,,
-8,veg-curry,Veg Curry,VCU-DAL-MAKHANI,Dal Makhani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-dal-makhani,,
-8,veg-curry,Veg Curry,VCU-DAL-TADKA,Dal Tadka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-dal-tadka,,
-8,veg-curry,Veg Curry,VCU-KADAI-KAJU-MUSHROOM,Kadai Kaju Mushroom,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kadai-kaju-mushroom,,
-8,veg-curry,Veg Curry,VCU-KADAI-PANEER,Kadai Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kadai-paneer,,
-8,veg-curry,Veg Curry,VCU-KADAI-VEG,Kadai Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kadai-veg,,
-8,veg-curry,Veg Curry,VCU-KAJU-MASALA,Kaju Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kaju-masala,,
-8,veg-curry,Veg Curry,VCU-KAJU-PANEER-MASALA,Kaju Paneer Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kaju-paneer-masala,,
-8,veg-curry,Veg Curry,VCU-KASTURI-VEG,Kasturi Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kasturi-veg,,
-8,veg-curry,Veg Curry,VCU-METHI-CHAMAN,Methi Chaman,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-methi-chaman,,
-8,veg-curry,Veg Curry,VCU-MIXED-VEG-CURRY,Mixed Veg Curry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-mixed-veg-curry,,
-8,veg-curry,Veg Curry,VCU-MUSHROOM-MASALA,Mushroom Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-mushroom-masala,,
-8,veg-curry,Veg Curry,VCU-MUTTER-PANEER,Mutter Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-mutter-paneer,,
-8,veg-curry,Veg Curry,VCU-PALAK-PANEER,Palak Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-palak-paneer,,
-8,veg-curry,Veg Curry,VCU-PANEER-BUTTER-MASALA,Paneer Butter Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-butter-masala,,
-8,veg-curry,Veg Curry,VCU-PANEER-CHATPAT,Paneer Chatpat,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-chatpat,,
-8,veg-curry,Veg Curry,VCU-PANEER-TIKKA-LABABDAR,Paneer Tikka Lababdar,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-tikka-lababdar,,
-8,veg-curry,Veg Curry,VCU-PANEER-TIKKA-MASALA,Paneer Tikka Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-tikka-masala,,
-8,veg-curry,Veg Curry,VCU-VEG-CHATPAT,Veg Chatpat,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-veg-chatpat,,
-8,veg-curry,Veg Curry,VCU-VEG-JAIPURI,Veg Jaipuri,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-veg-jaipuri,,
-9,egg-curry,Egg Curry,ECU-EGG-BHURJI,Egg Bhurji,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-egg-bhurji,,
-9,egg-curry,Egg Curry,ECU-EGG-CURRY,Egg Curry,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-egg-curry,,
-9,egg-curry,Egg Curry,ECU-EGG-MASALA,Egg Masala,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-egg-masala,,
-9,egg-curry,Egg Curry,ECU-OMELETTE,Omelette,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-omelette,,
-10,non-veg-curry,Non Veg Curry,NCU-ACHARI-CHICKEN-MASALA,Achari Chicken Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-achari-chicken-masala,,
-10,non-veg-curry,Non Veg Curry,NCU-ACHARI-FISH-CURRY,Achari Fish Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-achari-fish-curry,,
-10,non-veg-curry,Non Veg Curry,NCU-ACHARI-PRAWNS-MASALA,Achari Prawns Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-achari-prawns-masala,,
-10,non-veg-curry,Non Veg Curry,NCU-ANDHRA-MUTTON-CURRY,Andhra Mutton Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-andhra-mutton-curry,,
-10,non-veg-curry,Non Veg Curry,NCU-BUTTER-CHICKEN,Butter Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-butter-chicken,,
-10,non-veg-curry,Non Veg Curry,NCU-BVR-SPL-NON-VEG-CURRY,BVR Spl Non Veg Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-bvr-spl-non-veg-curry,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-AFGHANI,Chicken Afghani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-afghani,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-ANGARA,Chicken Angara,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-angara,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-CURRY-BONE,Chicken Curry Bone,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-curry-bone,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-CURRY-BONELESS,Chicken Curry Boneless,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-curry-boneless,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-GHEE-ROAST,Chicken Ghee Roast,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-ghee-roast,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-KOLHAPURI,Chicken Kolhapuri,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-kolhapuri,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-MAHARAJA,Chicken Maharaja,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-maharaja,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-MUGHLAI,Chicken Mughlai,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-mughlai,,
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-NOOR-JAHANI,Chicken Noor Jahani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-noor-jahani,bangaruvakili/menu/10_non_veg_curry-chicken-noor-jahani-half-bowl,more than one photo: keep the best one in photo_public_id
-10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-TIKKA-MASALA,Chicken Tikka Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-tikka-masala,,
-10,non-veg-curry,Non Veg Curry,NCU-KADAI-CHICKEN,Kadai Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-kadai-chicken,,
-10,non-veg-curry,Non Veg Curry,NCU-KADAI-MUTTON,Kadai Mutton,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-kadai-mutton,,
-10,non-veg-curry,Non Veg Curry,NCU-KAJU-CHICKEN-MASALA,Kaju Chicken Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-kaju-chicken-masala,,
-10,non-veg-curry,Non Veg Curry,NCU-METHI-CHICKEN,Methi Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-methi-chicken,,
-10,non-veg-curry,Non Veg Curry,NCU-METHI-MUTTON,Methi Mutton,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-methi-mutton,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-CURRY-BONE,Mutton Curry Bone,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-curry-bone,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-CURRY-BONELESS,Mutton Curry Boneless,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-curry-boneless,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-GHEE-ROAST,Mutton Ghee Roast,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-ghee-roast,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-KHEEMA-CURRY,Mutton Kheema Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-kheema-curry,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-KHEEMA-FRY,Mutton Kheema Fry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-kheema-fry,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-KHEEMA-MASALA,Mutton Kheema Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-kheema-masala,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-MUGHLAI,Mutton Mughlai,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-mughlai,,
-10,non-veg-curry,Non Veg Curry,NCU-MUTTON-ROGAN-JOSH,Mutton Rogan Josh,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-rogan-josh,,
-10,non-veg-curry,Non Veg Curry,NCU-PRAWNS-MASALA,Prawns Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-prawns-masala,,
-10,non-veg-curry,Non Veg Curry,NCU-PUNJABI-CHICKEN,Punjabi Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-punjabi-chicken,,
-10,non-veg-curry,Non Veg Curry,NCU-PUNJABI-FISH-CURRY,Punjabi Fish Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-punjabi-fish-curry,,
-10,non-veg-curry,Non Veg Curry,NCU-PUNJABI-MUTTON,Punjabi Mutton,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-punjabi-mutton,,
-10,non-veg-curry,Non Veg Curry,NCU-TELANGANA-CHICKEN-CURRY-BONE,Telangana Chicken Curry Bone,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-telangana-chicken-curry-bone,,
-10,non-veg-curry,Non Veg Curry,NCU-TELANGANA-CHICKEN-CURRY,Telangana Chicken Curry Boneless,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-telangana-chicken-curry-boneless,,
-11,breads,Breads,BRD-ALOO-PARATHA,Aloo Paratha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-aloo-paratha,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-BUTTER-NAAN,Butter Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-butter-naan,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-BUTTER-PHULKA,Butter Phulka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-butter-phulka,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-BUTTER-ROTI,Butter Roti,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-butter-roti,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-GARLIC-NAAN,Garlic Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-garlic-naan,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-KANDHARI-NAAN,Kandhari Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-kandhari-naan,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-KASHMIRI-NAAN,Kashmiri Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-kashmiri-naan,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-KOLHAPURI-ANDA-PARATHA,Kolhapuri Anda Paratha,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-kolhapuri-anda-paratha,,diet EGG guessed from the name: confirm
-11,breads,Breads,BRD-LACCHA-PARATHA,Laccha Paratha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-laccha-paratha,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-MASALA-KULCHA,Masala Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-masala-kulcha,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-MUTTON-KHEEMA-PARATHA,Mutton Kheema Paratha,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-mutton-kheema-paratha,,diet NON_VEG guessed from the name: confirm
-11,breads,Breads,BRD-ONION-KULCHA,Onion Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-onion-kulcha,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-PANEER-KULCHA,Paneer Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-paneer-kulcha,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-PHULKA,Phulka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-phulka,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-PLAIN-KULCHA,Plain Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-plain-kulcha,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-PLAIN-NAAN,Plain Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-plain-naan,,diet VEG guessed from the name: confirm
-11,breads,Breads,BRD-ROTI,Roti,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-roti,,diet VEG guessed from the name: confirm
-12,rice,Rice,RIC-CURD-RICE,Curd Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-curd-rice,,diet VEG guessed from the name: confirm
-12,rice,Rice,RIC-GHEE-RICE,Ghee Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-ghee-rice,,diet VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-AMERICAN-CHOPSUEY-NON-VEG,American Chopsuey Non Veg,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-american-chopsuey-non-veg,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-AMERICAN-CHOPSUEY-VEG,American Chopsuey Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-american-chopsuey-veg,,diet VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-CHICKEN-CHILLI-GARLIC,Chicken Chilli Garlic Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-chilli-garlic-noodles,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-CHICKEN-HAKKA-NOODLES,Chicken Hakka Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-hakka-noodles,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-CHICKEN-SINGAPURI-NOODLES,Chicken Singapuri Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-singapuri-noodles,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-CHICKEN-SOFT-NOODLES,Chicken Soft Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-soft-noodles,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-EGG-SOFT-NOODLES,Egg Soft Noodles,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-egg-soft-noodles,,diet EGG guessed from the name: confirm
-13,noodles,Noodles,NDL-MIXED-NON-VEG-NOODLES,Mixed Non Veg Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-mixed-non-veg-noodles,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-SCHEZWAN-CHICKEN-NOODLES,Schezwan Chicken Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-schezwan-chicken-noodles,,diet NON_VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-SCHEZWAN-EGG-NOODLES,Schezwan Egg Noodles,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-schezwan-egg-noodles,,diet EGG guessed from the name: confirm
-13,noodles,Noodles,NDL-SCHEZWAN-VEG-NOODLES,Schezwan Veg Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-schezwan-veg-noodles,,diet VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-VEG-CHILLI-GARLIC-NOODLES,Veg Chilli Garlic Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-chilli-garlic-noodles,,diet VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-VEG-HAKKA-NOODLES,Veg Hakka Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-hakka-noodles,,diet VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-VEG-SINGAPURI-NOODLES,Veg Singapuri Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-singapuri-noodles,,diet VEG guessed from the name: confirm
-13,noodles,Noodles,NDL-VEG-SOFT-NOODLES,Veg Soft Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-soft-noodles,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-CHICKEN-CHILLI-GARLIC-FRIED,Chicken Chilli Garlic Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-chicken-chilli-garlic-fried-rice,,diet NON_VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-CHICKEN-FRIED-RICE,Chicken Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-chicken-fried-rice,,diet NON_VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-DOUBLE-EGG-FRIED-RICE,Double Egg Fried Rice,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-double-egg-fried-rice,,diet EGG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-EGG-FRIED-RICE,Egg Fried Rice,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-egg-fried-rice,,diet EGG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-JEERA-FRIED-RICE,Jeera Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-jeera-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-KAJU-FRIED-RICE,Kaju Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-KAJU-PANEER-FRIED-RICE,Kaju Paneer Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-paneer-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-MIXED-NON-VEG-FRIED-RICE,Mixed Non Veg Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-mixed-non-veg-fried-rice,,diet NON_VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-MIXED-VEG-FRIED-RICE,Mixed Veg Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-mixed-veg-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-MUSHROOM-FRIED-RICE,Mushroom Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-mushroom-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-PANEER-FRIED-RICE,Paneer Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-paneer-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-SCHEZWAN-CHICKEN-FRIED-RICE,Schezwan Chicken Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-schezwan-chicken-fried-rice,,diet NON_VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-SCHEZWAN-EGG-FRIED-RICE,Schezwan Egg Fried Rice,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-schezwan-egg-fried-rice,,diet EGG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-SCHEZWAN-VEG-FRIED-RICE,Schezwan Veg Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-schezwan-veg-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-VEG-CHILLI-GARLIC-FRIED-RICE,Veg Chilli Garlic Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-chilli-garlic-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-VEG-FRIED-RICE,Veg Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-fried-rice,,diet VEG guessed from the name: confirm
-14,fried-rice,Fried Rice,FRR-VEG-MANCHURIAN-FRIED-RICE,Veg Manchurian Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-manchurian-fried-rice,,diet VEG guessed from the name: confirm
-15,pulao,Pulao,PUL-KAJU-PANEER-PULAO,Kaju Paneer Pulao,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-paneer-pulao,,diet VEG guessed from the name: confirm
-15,pulao,Pulao,PUL-KAJU-PULAO,Kaju Pulao,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-pulao,,diet VEG guessed from the name: confirm
-15,pulao,Pulao,PUL-VEG-PULAO,Veg Pulao,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-pulao,,diet VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-BIRYANI-RICE,Biryani Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-biryani-rice,,diet VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-CHICKEN-BIRYANI,Chicken Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-chicken-biryani,bangaruvakili/menu/16_biryani-chicken-biryani-half-bowl,diet NON_VEG guessed from the name: confirm; more than one photo: keep the best one in photo_public_id
-16,biryani,Biryani,BRY-CHICKEN-FRY-PIECE-BIRYANI,Chicken Fry Piece Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-chicken-fry-piece-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-EGG-BIRYANI,Egg Biryani,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-egg-biryani,,diet EGG guessed from the name: confirm
-16,biryani,Biryani,BRY-FISH-BIRYANI,Fish Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-fish-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-KAJU-BIRYANI,Kaju Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-kaju-biryani,,diet VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-KAJU-PANEER-BIRYANI,Kaju Paneer Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-kaju-paneer-biryani,,diet VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-LOLLIPOP-BIRYANI,Lollipop Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-lollipop-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-MUSHROOM-BIRYANI,Mushroom Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-mushroom-biryani,,diet VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-MUTTON-BIRYANI,Mutton Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-mutton-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-MUTTON-KHEEMA-BIRYANI,Mutton Kheema Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-mutton-kheema-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-PANEER-BIRYANI,Paneer Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-paneer-biryani,,diet VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-PRAWNS-BIRYANI,Prawns Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-prawns-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-SPECIAL-CHICKEN-BIRYANI,Special Chicken Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-special-chicken-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-SPECIAL-MUTTON-BIRYANI,Special Mutton Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-special-mutton-biryani,,diet NON_VEG guessed from the name: confirm
-16,biryani,Biryani,BRY-VEG-BIRYANI,Veg Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-veg-biryani,,diet VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-CHICKEN-BIRYANI,Chicken Biryani Family Pack Handi,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-chicken-biryani-family-pack-handi,,diet NON_VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-FISH-BIRYANI,Fish Biryani Family Pack Handi,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-fish-biryani-family-pack-handi,,diet NON_VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-MUTTON-BIRYANI,Mutton Biryani Family Pack Handi,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-mutton-biryani-family-pack-handi,,diet NON_VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-PRAWNS-BIRYANI,Prawns Biryani Family Pack Handi,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-prawns-biryani-family-pack-handi,,diet NON_VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-SPECIAL-CHICKEN-BIRYANI,Special Chicken Biryani Family Pack Handi,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-special-chicken-biryani-family-pack-handi,,diet NON_VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-SPECIAL-MUTTON-BIRYANI,Special Mutton Biryani Family Pack Handi,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-special-mutton-biryani-family-pack-handi,,diet NON_VEG guessed from the name: confirm
-17,family-packs,Family Packs,FAM-VEG-BIRYANI,Veg Biryani Family Pack Handi,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/17_family_packs-veg-biryani-family-pack-handi,,diet VEG guessed from the name: confirm
-18,salad,Salad,SAL-GREEN-SALAD,Green Salad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-green-salad,,diet VEG guessed from the name: confirm
-18,salad,Salad,SAL-KHEERA-SALAD,Kheera Salad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-kheera-salad,,diet VEG guessed from the name: confirm
-18,salad,Salad,SAL-MASALA-PAPAD,Masala Papad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-masala-papad,,diet VEG guessed from the name: confirm
-18,salad,Salad,SAL-ONION-SALAD,Onion Salad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-onion-salad,,diet VEG guessed from the name: confirm
-18,salad,Salad,SAL-ROASTED-PAPAD,Roasted Papad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-roasted-papad,,diet VEG guessed from the name: confirm
-19,dessert,Dessert,DES-APRICOT-DELIGHT,Apricot Delight,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-apricot-delight,,diet VEG guessed from the name: confirm
-19,dessert,Dessert,DES-DOUBLE-KA-MEETHA,Double Ka Meetha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-double-ka-meetha,,diet VEG guessed from the name: confirm
-19,dessert,Dessert,DES-GAJAR-KA-HALWA,Gajar Ka Halwa,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-gajar-ka-halwa,,diet VEG guessed from the name: confirm
-19,dessert,Dessert,DES-KADDU-KA-KHEER,Kaddu Ka Kheer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-kaddu-ka-kheer,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-BUTTER-MILK,Butter Milk,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-butter-milk,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-COKE,Coke,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-coke,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-FRESH-LEMON-SODA,Fresh Lemon Soda,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-fresh-lemon-soda,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-LASSI-SWEET-SALT,Lassi Sweet Salt,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-lassi-sweet-salt,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-MAAZA-250ML,Maaza 250 ml,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-maaza-250ml,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-PULPY-ORANGE-250ML,Pulpy Orange 250 ml,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-pulpy-orange-250ml,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-SODA,Soda,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-soda,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-SPRITE,Sprite,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-sprite,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-THUMS-UP,Thums Up,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-thums-up,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-THUMS-UP-250ML,Thums Up 250 ml,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-thums-up-250ml,,diet VEG guessed from the name: confirm
-20,drinks,Drinks,DRK-WATER-1-LITRE,Water 1 Litre,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-water-1-litre,,diet VEG guessed from the name: confirm
-21,ice-creams,Ice Creams,ICE-BUTTER-SCOTCH,Butter Scotch,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-butter-scotch,,diet VEG guessed from the name: confirm
-21,ice-creams,Ice Creams,ICE-CHOCOLATE,Chocolate,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-chocolate,,diet VEG guessed from the name: confirm
-21,ice-creams,Ice Creams,ICE-FRUIT-PUNCH,Fruit Punch,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-fruit-punch,,diet VEG guessed from the name: confirm
-21,ice-creams,Ice Creams,ICE-PISTA,Pista,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-pista,,diet VEG guessed from the name: confirm
-21,ice-creams,Ice Creams,ICE-STRAWBERRY,Strawberry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-strawberry,,diet VEG guessed from the name: confirm
-21,ice-creams,Ice Creams,ICE-VANILLA,Vanilla,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-vanilla,,diet VEG guessed from the name: confirm
-22,milk-shakes,Milk Shakes,SHK-BUTTER-SCOTCH-MILKSHAKE,Butter Scotch Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-butter-scotch-milkshake,,diet VEG guessed from the name: confirm
-22,milk-shakes,Milk Shakes,SHK-CHOCOLATE-MILKSHAKE,Chocolate Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-chocolate-milkshake,,diet VEG guessed from the name: confirm
-22,milk-shakes,Milk Shakes,SHK-PISTA-MILKSHAKE,Pista Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-pista-milkshake,,diet VEG guessed from the name: confirm
-22,milk-shakes,Milk Shakes,SHK-STRAWBERRY-MILKSHAKE,Strawberry Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-strawberry-milkshake,,diet VEG guessed from the name: confirm
-22,milk-shakes,Milk Shakes,SHK-VANILLA-MILKSHAKE,Vanilla Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-vanilla-milkshake,,diet VEG guessed from the name: confirm
+﻿category_sort,category_slug,category_name,sku,item_name,diet_type,variant_code,variant_label,price_rupees,is_default,prep_time_min,packaging_fee_rupees,allergens,name_te,description,photo_public_id,review_notes
+1,veg-soups,Veg Soups,VSP-CREAM-OF-MUSHROOM-SOUP,Cream Of Mushroom Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-cream-of-mushroom-soup,
+1,veg-soups,Veg Soups,VSP-LEMON-CORIANDER-VEG-SOUP,Lemon Coriander Veg Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-lemon-coriander-veg-soup,
+1,veg-soups,Veg Soups,VSP-TOMATO-SOUP,Tomato Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-tomato-soup,
+1,veg-soups,Veg Soups,VSP-VEG-CORN-SOUP,Veg Corn Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-veg-corn-soup,
+1,veg-soups,Veg Soups,VSP-VEG-HOT-SOUR-SOUP,Veg Hot and Sour Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-veg-hot-and-sour-soup,
+1,veg-soups,Veg Soups,VSP-VEG-MANCHOW-SOUP,Veg Manchow Soup,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-veg-manchow-soup,
+2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-CORN-SOUP,Chicken Corn Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-corn-soup,
+2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-HOT-SOUR-SOUP,Chicken Hot and Sour Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-hot-and-sour-soup,
+2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-LEMON-CORIANDER-SOUP,Chicken Lemon Coriander Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-lemon-coriander-soup,
+2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-LUNG-FUNG-SOUP,Chicken Lung Fung Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-lung-fung-soup,
+2,non-veg-soups,Non Veg Soups,NSP-CHICKEN-MANCHOW-SOUP,Chicken Manchow Soup,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/soups-chicken-manchow-soup,
+3,veg-snacks,Veg Snacks,VSN-BABYCORN-65,Babycorn 65,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-65,
+3,veg-snacks,Veg Snacks,VSN-BABYCORN-MAJESTIC,Babycorn Majestic,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-majestic,
+3,veg-snacks,Veg Snacks,VSN-BABYCORN-MANCHURIAN-DRY,Babycorn Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-manchurian-dry,
+3,veg-snacks,Veg Snacks,VSN-BABYCORN-SALT-PEPPER,Babycorn Salt and Pepper,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-babycorn-salt-and-pepper,
+3,veg-snacks,Veg Snacks,VSN-BUTTER-GARLIC-BROCCOLI,Butter Garlic Broccoli,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-butter-garlic-broccoli,
+3,veg-snacks,Veg Snacks,VSN-BVR-SPL-VEG-STARTER,BVR Spl Veg Starter,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-bvr-spl-veg-starter,
+3,veg-snacks,Veg Snacks,VSN-CHILLI-MUSHROOM,Chilli Mushroom,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-chilli-mushroom,
+3,veg-snacks,Veg Snacks,VSN-CHILLI-PANEER,Chilli Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-chilli-paneer,
+3,veg-snacks,Veg Snacks,VSN-CORN-NUGGET,Corn Nugget,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-corn-nugget,
+3,veg-snacks,Veg Snacks,VSN-CRISPY-CORN,Crispy Corn,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-crispy-corn,
+3,veg-snacks,Veg Snacks,VSN-GOBI-65,Gobi 65,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-gobi-65,
+3,veg-snacks,Veg Snacks,VSN-GOBI-MANCHURIAN-DRY,Gobi Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-gobi-manchurian-dry,
+3,veg-snacks,Veg Snacks,VSN-GOLDEN-VEG,Golden Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-golden-veg,
+3,veg-snacks,Veg Snacks,VSN-KAJU-FRY,Kaju Fry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-kaju-fry,
+3,veg-snacks,Veg Snacks,VSN-MUSHROOM-SALT-PEPPER,Mushroom Salt and Pepper,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-mushroom-salt-and-pepper,
+3,veg-snacks,Veg Snacks,VSN-PANEER-65,Paneer 65,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-paneer-65,
+3,veg-snacks,Veg Snacks,VSN-PANEER-MAJESTIC,Paneer Majestic,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-paneer-majestic,
+3,veg-snacks,Veg Snacks,VSN-PANEER-MANCHURIAN-DRY,Paneer Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-paneer-manchurian-dry,
+3,veg-snacks,Veg Snacks,VSN-VEG-MANCHURIAN-DRY,Veg Manchurian Dry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-veg-manchurian-dry,
+3,veg-snacks,Veg Snacks,VSN-VEG-SPRING-ROLLS,Veg Spring Rolls,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-veg-spring-rolls,
+4,egg-starters,Egg Starters,EST-CHILLI-EGG,Chilli Egg,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-chilli-egg,
+4,egg-starters,Egg Starters,EST-EGG-65,Egg 65,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-egg-65,
+4,egg-starters,Egg Starters,EST-EGG-MANCHURIAN-DRY,Egg Manchurian Dry,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-starters-egg-manchurian-dry,
+5,non-veg-starters,Non Veg Starters,NST-APOLLO-FISH,Apollo Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-apollo-fish,
+5,non-veg-starters,Non Veg Starters,NST-ASIAN-CHICKEN,Asian Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-asian-chicken,
+5,non-veg-starters,Non Veg Starters,NST-BUTTER-GARLIC-PRAWNS,Butter Garlic Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-butter-garlic-prawns,
+5,non-veg-starters,Non Veg Starters,NST-BVR-SPL-NON-VEG-STARTER,BVR Spl Non Veg Starter,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-bvr-spl-non-veg-starter,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-555,Chicken 555,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-555,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-65,Chicken 65,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-65,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-DRUMSTICKS,Chicken Drumsticks,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-drumsticks,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-LOLLIPOP,Chicken Lollipop,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-lollipop,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-MAJESTIC,Chicken Majestic,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-majestic,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-MANCHURIAN-DRY,Chicken Manchurian Dry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-manchurian-dry,
+5,non-veg-starters,Non Veg Starters,NST-CHICKEN-SPRING-ROLLS,Chicken Spring Rolls,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chicken-spring-rolls,
+5,non-veg-starters,Non Veg Starters,NST-CHILLI-CHICKEN,Chilli Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chilli-chicken,
+5,non-veg-starters,Non Veg Starters,NST-CHILLI-FISH,Chilli Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chilli-fish,
+5,non-veg-starters,Non Veg Starters,NST-CHILLI-PRAWNS,Chilli Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-chilli-prawns,
+5,non-veg-starters,Non Veg Starters,NST-CRISPY-CHICKEN,Crispy Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-crispy-chicken,
+5,non-veg-starters,Non Veg Starters,NST-CRISPY-FISH,Crispy Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-crispy-fish,
+5,non-veg-starters,Non Veg Starters,NST-DRAGON-CHICKEN,Dragon Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-dragon-chicken,
+5,non-veg-starters,Non Veg Starters,NST-FINGER-FISH,Finger Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-finger-fish,
+5,non-veg-starters,Non Veg Starters,NST-GINGER-CHICKEN-DRY,Ginger Chicken Dry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-ginger-chicken-dry,
+5,non-veg-starters,Non Veg Starters,NST-GOLDEN-FRIED-PRAWNS,Golden Fried Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-golden-fried-prawns,
+5,non-veg-starters,Non Veg Starters,NST-HONG-KONG-CHICKEN,Hong Kong Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-hong-kong-chicken,
+5,non-veg-starters,Non Veg Starters,NST-KUNG-PAO-CHICKEN,Kung Pao Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-kung-pao-chicken,
+5,non-veg-starters,Non Veg Starters,NST-LOOSE-PRAWNS,Loose Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-loose-prawns,
+5,non-veg-starters,Non Veg Starters,NST-MUTTON-KHEEMA-BALLS,Mutton Kheema Balls,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-mutton-kheema-balls,
+5,non-veg-starters,Non Veg Starters,NST-PEPPER-CHICKEN,Pepper Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-pepper-chicken,
+5,non-veg-starters,Non Veg Starters,NST-PHUKET-FISH,Phuket Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-phuket-fish,
+5,non-veg-starters,Non Veg Starters,NST-PRAWNS-SALT-PEPPER,Prawns Salt and Pepper,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-prawns-salt-and-pepper,
+5,non-veg-starters,Non Veg Starters,NST-SCHEZWAN-CHICKEN-DRY,Schezwan Chicken Dry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-schezwan-chicken-dry,
+5,non-veg-starters,Non Veg Starters,NST-SCHEZWAN-FISH,Schezwan Fish,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-starters-schezwan-fish,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-ACHARI-PANEER-TIKKA,Achari Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-paneer-tikka,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-BBQ-PANEER,BBQ Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-bbq-paneer,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-HARIYALI-PANEER-TIKKA,Hariyali Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-hariyali-paneer-tikka,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-MALAI-BROCCOLI,Malai Broccoli,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-malai-broccoli,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-MALAI-PANEER-TIKKA,Malai Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-malai-paneer-tikka,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-PANEER-TIKKA,Paneer Tikka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-paneer-tikka,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-TANDOORI-GOBI,Tandoori Gobi,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-gobi,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-TANDOORI-STUFFED-MUSHROOM,Tandoori Stuffed Mushroom,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-stuffed-mushroom,
+6,tandoori-veg-starter,Tandoori Veg Starter,TVS-VEG-HARA-BHARA-KEBAB,Veg Hara Bhara Kebab,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-veg-hara-bhara-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ACHARI-CHICKEN-TIKKA,Achari Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ACHARI-FISH-TIKKA,Achari Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-fish-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ACHARI-PRAWNS,Achari Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-achari-prawns,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-AJWANI-FISH-TIKKA,Ajwani Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-ajwani-fish-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-ALISHAN-CHICKEN-TIKKA,Alishan Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-alishan-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-BBQ-CHICKEN-TIKKA,BBQ Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-bbq-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHEESE-STUFFED-CHICKEN-TIKKA,Cheese Stuffed Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-cheese-stuffed-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-BANJARA-KEBAB,Chicken Banjara Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-banjara-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-KALI-MIRCHI-KEBAB,Chicken Kali Mirchi Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-kali-mirchi-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-KALMI-KEBAB,Chicken Kalmi Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-kalmi-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-SHIKPURI-KEBAB,Chicken Shikpuri Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-shikpuri-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-CHICKEN-TIKKA,Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-HARIYALI-CHICKEN-TIKKA,Hariyali Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-hariyali-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-HARIYALI-FISH-TIKKA,Hariyali Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-hariyali-fish-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-KARIYAPAKU-CHICKEN-TIKKA,Kariyapaku Chicken Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-kariyapaku-chicken-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-LEMON-CHILLI-GARLIC-CHICKEN,Lemon Chilli Garlic Chicken Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-lemon-chilli-garlic-chicken-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-LEMON-FISH-TIKKA,Lemon Fish Tikka,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-lemon-fish-tikka,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-MURGH-MALAI-KEBAB,Murgh Malai Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-murgh-malai-kebab,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-TANDOORI-CHICKEN,Tandoori Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-chicken,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-TANDOORI-PRAWNS,Tandoori Prawns,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tandoori-prawns,
+7,tandoori-non-veg-starter,Tandoori Non Veg Starter,TNS-TANGDI-KEBAB,Tangdi Kebab,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/tandoori-starters-tangdi-kebab,
+8,veg-curry,Veg Curry,VCU-BABYCORN-MASALA,Babycorn Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-babycorn-masala,
+8,veg-curry,Veg Curry,VCU-BABYCORN-MUSHROOM-MASALA,Babycorn Mushroom Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-babycorn-mushroom-masala,
+8,veg-curry,Veg Curry,VCU-BVR-SPL-VEG-CURRY,BVR Spl Veg Curry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-bvr-spl-veg-curry,
+8,veg-curry,Veg Curry,VCU-DAL-FRY,Dal Fry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-dal-fry,
+8,veg-curry,Veg Curry,VCU-DAL-MAKHANI,Dal Makhani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-dal-makhani,
+8,veg-curry,Veg Curry,VCU-DAL-TADKA,Dal Tadka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-dal-tadka,
+8,veg-curry,Veg Curry,VCU-KADAI-KAJU-MUSHROOM,Kadai Kaju Mushroom,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kadai-kaju-mushroom,
+8,veg-curry,Veg Curry,VCU-KADAI-PANEER,Kadai Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kadai-paneer,
+8,veg-curry,Veg Curry,VCU-KADAI-VEG,Kadai Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kadai-veg,
+8,veg-curry,Veg Curry,VCU-KAJU-MASALA,Kaju Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kaju-masala,
+8,veg-curry,Veg Curry,VCU-KAJU-PANEER-MASALA,Kaju Paneer Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kaju-paneer-masala,
+8,veg-curry,Veg Curry,VCU-KASTURI-VEG,Kasturi Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-kasturi-veg,
+8,veg-curry,Veg Curry,VCU-METHI-CHAMAN,Methi Chaman,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-methi-chaman,
+8,veg-curry,Veg Curry,VCU-MIXED-VEG-CURRY,Mixed Veg Curry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-mixed-veg-curry,
+8,veg-curry,Veg Curry,VCU-MUSHROOM-MASALA,Mushroom Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-mushroom-masala,
+8,veg-curry,Veg Curry,VCU-MUTTER-PANEER,Mutter Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-mutter-paneer,
+8,veg-curry,Veg Curry,VCU-PALAK-PANEER,Palak Paneer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-palak-paneer,
+8,veg-curry,Veg Curry,VCU-PANEER-BUTTER-MASALA,Paneer Butter Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-butter-masala,
+8,veg-curry,Veg Curry,VCU-PANEER-CHATPAT,Paneer Chatpat,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-chatpat,
+8,veg-curry,Veg Curry,VCU-PANEER-TIKKA-LABABDAR,Paneer Tikka Lababdar,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-tikka-lababdar,
+8,veg-curry,Veg Curry,VCU-PANEER-TIKKA-MASALA,Paneer Tikka Masala,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-paneer-tikka-masala,
+8,veg-curry,Veg Curry,VCU-VEG-CHATPAT,Veg Chatpat,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-veg-chatpat,
+8,veg-curry,Veg Curry,VCU-VEG-JAIPURI,Veg Jaipuri,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-veg-jaipuri,
+9,egg-curry,Egg Curry,ECU-EGG-BHURJI,Egg Bhurji,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-egg-bhurji,
+9,egg-curry,Egg Curry,ECU-EGG-CURRY,Egg Curry,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-egg-curry,
+9,egg-curry,Egg Curry,ECU-EGG-MASALA,Egg Masala,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-egg-masala,
+9,egg-curry,Egg Curry,ECU-OMELETTE,Omelette,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/veg-egg-curries-omelette,
+10,non-veg-curry,Non Veg Curry,NCU-ACHARI-CHICKEN-MASALA,Achari Chicken Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-achari-chicken-masala,
+10,non-veg-curry,Non Veg Curry,NCU-ACHARI-FISH-CURRY,Achari Fish Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-achari-fish-curry,
+10,non-veg-curry,Non Veg Curry,NCU-ACHARI-PRAWNS-MASALA,Achari Prawns Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-achari-prawns-masala,
+10,non-veg-curry,Non Veg Curry,NCU-ANDHRA-MUTTON-CURRY,Andhra Mutton Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-andhra-mutton-curry,
+10,non-veg-curry,Non Veg Curry,NCU-BUTTER-CHICKEN,Butter Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-butter-chicken,
+10,non-veg-curry,Non Veg Curry,NCU-BVR-SPL-NON-VEG-CURRY,BVR Spl Non Veg Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-bvr-spl-non-veg-curry,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-AFGHANI,Chicken Afghani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-afghani,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-ANGARA,Chicken Angara,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-angara,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-CURRY-BONE,Chicken Curry Bone,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-curry-bone,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-CURRY-BONELESS,Chicken Curry Boneless,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-curry-boneless,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-GHEE-ROAST,Chicken Ghee Roast,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-ghee-roast,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-KOLHAPURI,Chicken Kolhapuri,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-kolhapuri,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-MAHARAJA,Chicken Maharaja,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-maharaja,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-MUGHLAI,Chicken Mughlai,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-mughlai,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-NOOR-JAHANI,Chicken Noor Jahani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-noor-jahani,
+10,non-veg-curry,Non Veg Curry,NCU-CHICKEN-TIKKA-MASALA,Chicken Tikka Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-chicken-tikka-masala,
+10,non-veg-curry,Non Veg Curry,NCU-KADAI-CHICKEN,Kadai Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-kadai-chicken,
+10,non-veg-curry,Non Veg Curry,NCU-KADAI-MUTTON,Kadai Mutton,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-kadai-mutton,
+10,non-veg-curry,Non Veg Curry,NCU-KAJU-CHICKEN-MASALA,Kaju Chicken Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-kaju-chicken-masala,
+10,non-veg-curry,Non Veg Curry,NCU-METHI-CHICKEN,Methi Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-methi-chicken,
+10,non-veg-curry,Non Veg Curry,NCU-METHI-MUTTON,Methi Mutton,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-methi-mutton,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-CURRY-BONE,Mutton Curry Bone,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-curry-bone,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-CURRY-BONELESS,Mutton Curry Boneless,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-curry-boneless,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-GHEE-ROAST,Mutton Ghee Roast,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-ghee-roast,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-KHEEMA-CURRY,Mutton Kheema Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-kheema-curry,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-KHEEMA-FRY,Mutton Kheema Fry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-kheema-fry,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-KHEEMA-MASALA,Mutton Kheema Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-kheema-masala,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-MUGHLAI,Mutton Mughlai,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-mughlai,
+10,non-veg-curry,Non Veg Curry,NCU-MUTTON-ROGAN-JOSH,Mutton Rogan Josh,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-mutton-rogan-josh,
+10,non-veg-curry,Non Veg Curry,NCU-PRAWNS-MASALA,Prawns Masala,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-prawns-masala,
+10,non-veg-curry,Non Veg Curry,NCU-PUNJABI-CHICKEN,Punjabi Chicken,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-punjabi-chicken,
+10,non-veg-curry,Non Veg Curry,NCU-PUNJABI-FISH-CURRY,Punjabi Fish Curry,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-punjabi-fish-curry,
+10,non-veg-curry,Non Veg Curry,NCU-PUNJABI-MUTTON,Punjabi Mutton,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-punjabi-mutton,
+10,non-veg-curry,Non Veg Curry,NCU-TELANGANA-CHICKEN-CURRY-BONE,Telangana Chicken Curry Bone,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-telangana-chicken-curry-bone,
+10,non-veg-curry,Non Veg Curry,NCU-TELANGANA-CHICKEN-CURRY,Telangana Chicken Curry Boneless,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/non-veg-curries-telangana-chicken-curry-boneless,
+11,breads,Breads,BRD-ALOO-PARATHA,Aloo Paratha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-aloo-paratha,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-BUTTER-NAAN,Butter Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-butter-naan,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-BUTTER-PHULKA,Butter Phulka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-butter-phulka,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-BUTTER-ROTI,Butter Roti,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-butter-roti,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-GARLIC-NAAN,Garlic Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-garlic-naan,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-KANDHARI-NAAN,Kandhari Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-kandhari-naan,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-KASHMIRI-NAAN,Kashmiri Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-kashmiri-naan,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-KOLHAPURI-ANDA-PARATHA,Kolhapuri Anda Paratha,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-kolhapuri-anda-paratha,diet EGG guessed from the name: confirm
+11,breads,Breads,BRD-LACCHA-PARATHA,Laccha Paratha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-laccha-paratha,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-MASALA-KULCHA,Masala Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-masala-kulcha,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-MUTTON-KHEEMA-PARATHA,Mutton Kheema Paratha,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-mutton-kheema-paratha,diet NON_VEG guessed from the name: confirm
+11,breads,Breads,BRD-ONION-KULCHA,Onion Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-onion-kulcha,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-PANEER-KULCHA,Paneer Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-paneer-kulcha,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-PHULKA,Phulka,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-phulka,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-PLAIN-KULCHA,Plain Kulcha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-plain-kulcha,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-PLAIN-NAAN,Plain Naan,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-plain-naan,diet VEG guessed from the name: confirm
+11,breads,Breads,BRD-ROTI,Roti,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-roti,diet VEG guessed from the name: confirm
+12,rice,Rice,RIC-CURD-RICE,Curd Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-curd-rice,diet VEG guessed from the name: confirm
+12,rice,Rice,RIC-GHEE-RICE,Ghee Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/breads-rice-ghee-rice,diet VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-AMERICAN-CHOPSUEY-NON-VEG,American Chopsuey Non Veg,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-american-chopsuey-non-veg,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-AMERICAN-CHOPSUEY-VEG,American Chopsuey Veg,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-american-chopsuey-veg,diet VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-CHICKEN-CHILLI-GARLIC,Chicken Chilli Garlic Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-chilli-garlic-noodles,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-CHICKEN-HAKKA-NOODLES,Chicken Hakka Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-hakka-noodles,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-CHICKEN-SINGAPURI-NOODLES,Chicken Singapuri Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-singapuri-noodles,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-CHICKEN-SOFT-NOODLES,Chicken Soft Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-chicken-soft-noodles,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-EGG-SOFT-NOODLES,Egg Soft Noodles,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-egg-soft-noodles,diet EGG guessed from the name: confirm
+13,noodles,Noodles,NDL-MIXED-NON-VEG-NOODLES,Mixed Non Veg Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-mixed-non-veg-noodles,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-SCHEZWAN-CHICKEN-NOODLES,Schezwan Chicken Noodles,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-schezwan-chicken-noodles,diet NON_VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-SCHEZWAN-EGG-NOODLES,Schezwan Egg Noodles,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-schezwan-egg-noodles,diet EGG guessed from the name: confirm
+13,noodles,Noodles,NDL-SCHEZWAN-VEG-NOODLES,Schezwan Veg Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-schezwan-veg-noodles,diet VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-VEG-CHILLI-GARLIC-NOODLES,Veg Chilli Garlic Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-chilli-garlic-noodles,diet VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-VEG-HAKKA-NOODLES,Veg Hakka Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-hakka-noodles,diet VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-VEG-SINGAPURI-NOODLES,Veg Singapuri Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-singapuri-noodles,diet VEG guessed from the name: confirm
+13,noodles,Noodles,NDL-VEG-SOFT-NOODLES,Veg Soft Noodles,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/noodles-veg-soft-noodles,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-CHICKEN-CHILLI-GARLIC-FRIED,Chicken Chilli Garlic Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-chicken-chilli-garlic-fried-rice,diet NON_VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-CHICKEN-FRIED-RICE,Chicken Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-chicken-fried-rice,diet NON_VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-DOUBLE-EGG-FRIED-RICE,Double Egg Fried Rice,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-double-egg-fried-rice,diet EGG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-EGG-FRIED-RICE,Egg Fried Rice,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-egg-fried-rice,diet EGG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-JEERA-FRIED-RICE,Jeera Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-jeera-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-KAJU-FRIED-RICE,Kaju Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-KAJU-PANEER-FRIED-RICE,Kaju Paneer Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-paneer-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-MIXED-NON-VEG-FRIED-RICE,Mixed Non Veg Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-mixed-non-veg-fried-rice,diet NON_VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-MIXED-VEG-FRIED-RICE,Mixed Veg Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-mixed-veg-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-MUSHROOM-FRIED-RICE,Mushroom Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-mushroom-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-PANEER-FRIED-RICE,Paneer Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-paneer-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-SCHEZWAN-CHICKEN-FRIED-RICE,Schezwan Chicken Fried Rice,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-schezwan-chicken-fried-rice,diet NON_VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-SCHEZWAN-EGG-FRIED-RICE,Schezwan Egg Fried Rice,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-schezwan-egg-fried-rice,diet EGG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-SCHEZWAN-VEG-FRIED-RICE,Schezwan Veg Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-schezwan-veg-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-VEG-CHILLI-GARLIC-FRIED-RICE,Veg Chilli Garlic Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-chilli-garlic-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-VEG-FRIED-RICE,Veg Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-fried-rice,diet VEG guessed from the name: confirm
+14,fried-rice,Fried Rice,FRR-VEG-MANCHURIAN-FRIED-RICE,Veg Manchurian Fried Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-manchurian-fried-rice,diet VEG guessed from the name: confirm
+15,pulao,Pulao,PUL-KAJU-PANEER-PULAO,Kaju Paneer Pulao,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-paneer-pulao,diet VEG guessed from the name: confirm
+15,pulao,Pulao,PUL-KAJU-PULAO,Kaju Pulao,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-kaju-pulao,diet VEG guessed from the name: confirm
+15,pulao,Pulao,PUL-VEG-PULAO,Veg Pulao,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/fried-rice-pulao-veg-pulao,diet VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-BIRYANI-RICE,Biryani Rice,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-biryani-rice,diet VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-CHICKEN-BIRYANI,Chicken Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-chicken-biryani,diet NON_VEG guessed from the name: confirm
+,,,BRY-CHICKEN-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+16,biryani,Biryani,BRY-CHICKEN-FRY-PIECE-BIRYANI,Chicken Fry Piece Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-chicken-fry-piece-biryani,diet NON_VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-EGG-BIRYANI,Egg Biryani,EGG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-egg-biryani,diet EGG guessed from the name: confirm
+16,biryani,Biryani,BRY-FISH-BIRYANI,Fish Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-fish-biryani,diet NON_VEG guessed from the name: confirm
+,,,BRY-FISH-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+16,biryani,Biryani,BRY-KAJU-BIRYANI,Kaju Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-kaju-biryani,diet VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-KAJU-PANEER-BIRYANI,Kaju Paneer Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-kaju-paneer-biryani,diet VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-LOLLIPOP-BIRYANI,Lollipop Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-lollipop-biryani,diet NON_VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-MUSHROOM-BIRYANI,Mushroom Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-mushroom-biryani,diet VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-MUTTON-BIRYANI,Mutton Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-mutton-biryani,diet NON_VEG guessed from the name: confirm
+,,,BRY-MUTTON-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+16,biryani,Biryani,BRY-MUTTON-KHEEMA-BIRYANI,Mutton Kheema Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-mutton-kheema-biryani,diet NON_VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-PANEER-BIRYANI,Paneer Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-paneer-biryani,diet VEG guessed from the name: confirm
+16,biryani,Biryani,BRY-PRAWNS-BIRYANI,Prawns Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-prawns-biryani,diet NON_VEG guessed from the name: confirm
+,,,BRY-PRAWNS-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+16,biryani,Biryani,BRY-SPECIAL-CHICKEN-BIRYANI,Special Chicken Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-special-chicken-biryani,diet NON_VEG guessed from the name: confirm
+,,,BRY-SPECIAL-CHICKEN-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+16,biryani,Biryani,BRY-SPECIAL-MUTTON-BIRYANI,Special Mutton Biryani,NON_VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-special-mutton-biryani,diet NON_VEG guessed from the name: confirm
+,,,BRY-SPECIAL-MUTTON-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+16,biryani,Biryani,BRY-VEG-BIRYANI,Veg Biryani,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/biryanis-veg-biryani,diet VEG guessed from the name: confirm
+,,,BRY-VEG-BIRYANI,,,FAM,Family Pack,,,,,,,,,
+18,salad,Salad,SAL-GREEN-SALAD,Green Salad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-green-salad,diet VEG guessed from the name: confirm
+18,salad,Salad,SAL-KHEERA-SALAD,Kheera Salad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-kheera-salad,diet VEG guessed from the name: confirm
+18,salad,Salad,SAL-MASALA-PAPAD,Masala Papad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-masala-papad,diet VEG guessed from the name: confirm
+18,salad,Salad,SAL-ONION-SALAD,Onion Salad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-onion-salad,diet VEG guessed from the name: confirm
+18,salad,Salad,SAL-ROASTED-PAPAD,Roasted Papad,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-roasted-papad,diet VEG guessed from the name: confirm
+19,dessert,Dessert,DES-APRICOT-DELIGHT,Apricot Delight,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-apricot-delight,diet VEG guessed from the name: confirm
+19,dessert,Dessert,DES-DOUBLE-KA-MEETHA,Double Ka Meetha,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-double-ka-meetha,diet VEG guessed from the name: confirm
+19,dessert,Dessert,DES-GAJAR-KA-HALWA,Gajar Ka Halwa,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-gajar-ka-halwa,diet VEG guessed from the name: confirm
+19,dessert,Dessert,DES-KADDU-KA-KHEER,Kaddu Ka Kheer,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-kaddu-ka-kheer,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-BUTTER-MILK,Butter Milk,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-butter-milk,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-COKE,Coke,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-coke,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-FRESH-LEMON-SODA,Fresh Lemon Soda,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-fresh-lemon-soda,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-LASSI-SWEET-SALT,Lassi Sweet Salt,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-lassi-sweet-salt,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-MAAZA-250ML,Maaza 250 ml,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-maaza-250ml,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-PULPY-ORANGE-250ML,Pulpy Orange 250 ml,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-pulpy-orange-250ml,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-SODA,Soda,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-soda,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-SPRITE,Sprite,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-sprite,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-THUMS-UP,Thums Up,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-thums-up,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-THUMS-UP-250ML,Thums Up 250 ml,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-thums-up-250ml,diet VEG guessed from the name: confirm
+20,drinks,Drinks,DRK-WATER-1-LITRE,Water 1 Litre,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-water-1-litre,diet VEG guessed from the name: confirm
+21,ice-creams,Ice Creams,ICE-BUTTER-SCOTCH,Butter Scotch,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-butter-scotch,diet VEG guessed from the name: confirm
+21,ice-creams,Ice Creams,ICE-CHOCOLATE,Chocolate,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-chocolate,diet VEG guessed from the name: confirm
+21,ice-creams,Ice Creams,ICE-FRUIT-PUNCH,Fruit Punch,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-fruit-punch,diet VEG guessed from the name: confirm
+21,ice-creams,Ice Creams,ICE-PISTA,Pista,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-pista,diet VEG guessed from the name: confirm
+21,ice-creams,Ice Creams,ICE-STRAWBERRY,Strawberry,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-strawberry,diet VEG guessed from the name: confirm
+21,ice-creams,Ice Creams,ICE-VANILLA,Vanilla,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-vanilla,diet VEG guessed from the name: confirm
+22,milk-shakes,Milk Shakes,SHK-BUTTER-SCOTCH-MILKSHAKE,Butter Scotch Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-butter-scotch-milkshake,diet VEG guessed from the name: confirm
+22,milk-shakes,Milk Shakes,SHK-CHOCOLATE-MILKSHAKE,Chocolate Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-chocolate-milkshake,diet VEG guessed from the name: confirm
+22,milk-shakes,Milk Shakes,SHK-PISTA-MILKSHAKE,Pista Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-pista-milkshake,diet VEG guessed from the name: confirm
+22,milk-shakes,Milk Shakes,SHK-STRAWBERRY-MILKSHAKE,Strawberry Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-strawberry-milkshake,diet VEG guessed from the name: confirm
+22,milk-shakes,Milk Shakes,SHK-VANILLA-MILKSHAKE,Vanilla Milkshake,VEG,STD,Standard,,yes,,0,,,,bangaruvakili/menu/desserts-drinks-vanilla-milkshake,diet VEG guessed from the name: confirm

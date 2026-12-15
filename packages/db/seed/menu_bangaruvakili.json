@@ -4555,6 +4555,14 @@
               "is_default": true,
               "sort_order": 1,
               "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
+              "is_available": false
             }
           ],
           "image_key": "menu/bry-chicken-biryani.jpg"
@@ -4617,6 +4625,14 @@
               "price_paise": 100,
               "is_default": true,
               "sort_order": 1,
+              "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
               "is_available": false
             }
           ],
@@ -4723,6 +4739,14 @@
               "is_default": true,
               "sort_order": 1,
               "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
+              "is_available": false
             }
           ],
           "image_key": "menu/bry-mutton-biryani.jpg"
@@ -4786,6 +4810,14 @@
               "is_default": true,
               "sort_order": 1,
               "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
+              "is_available": false
             }
           ],
           "image_key": "menu/bry-prawns-biryani.jpg"
@@ -4806,6 +4838,14 @@
               "price_paise": 100,
               "is_default": true,
               "sort_order": 1,
+              "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
               "is_available": false
             }
           ],
@@ -4828,6 +4868,14 @@
               "is_default": true,
               "sort_order": 1,
               "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
+              "is_available": false
             }
           ],
           "image_key": "menu/bry-special-mutton-biryani.jpg"
@@ -4849,164 +4897,17 @@
               "is_default": true,
               "sort_order": 1,
               "is_available": false
+            },
+            {
+              "sku_suffix": "FAM",
+              "label": "Family Pack",
+              "price_paise": 100,
+              "is_default": false,
+              "sort_order": 2,
+              "is_available": false
             }
           ],
           "image_key": "menu/bry-veg-biryani.jpg"
-        }
-      ]
-    },
-    {
-      "slug": "family-packs",
-      "name": "Family Packs",
-      "sort_order": 17,
-      "is_available": true,
-      "items": [
-        {
-          "sku": "FAM-CHICKEN-BIRYANI",
-          "name": "Chicken Biryani Family Pack Handi",
-          "diet_type": "NON_VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 1,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-chicken-biryani.jpg"
-        },
-        {
-          "sku": "FAM-FISH-BIRYANI",
-          "name": "Fish Biryani Family Pack Handi",
-          "diet_type": "NON_VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 2,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-fish-biryani.jpg"
-        },
-        {
-          "sku": "FAM-MUTTON-BIRYANI",
-          "name": "Mutton Biryani Family Pack Handi",
-          "diet_type": "NON_VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 3,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-mutton-biryani.jpg"
-        },
-        {
-          "sku": "FAM-PRAWNS-BIRYANI",
-          "name": "Prawns Biryani Family Pack Handi",
-          "diet_type": "NON_VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 4,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-prawns-biryani.jpg"
-        },
-        {
-          "sku": "FAM-SPECIAL-CHICKEN-BIRYANI",
-          "name": "Special Chicken Biryani Family Pack Handi",
-          "diet_type": "NON_VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 5,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-special-chicken-biryani.jpg"
-        },
-        {
-          "sku": "FAM-SPECIAL-MUTTON-BIRYANI",
-          "name": "Special Mutton Biryani Family Pack Handi",
-          "diet_type": "NON_VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 6,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-special-mutton-biryani.jpg"
-        },
-        {
-          "sku": "FAM-VEG-BIRYANI",
-          "name": "Veg Biryani Family Pack Handi",
-          "diet_type": "VEG",
-          "prep_time_min": 15,
-          "packaging_fee_paise": 0,
-          "allergens": [],
-          "sort_order": 7,
-          "is_available": false,
-          "variants": [
-            {
-              "sku_suffix": "STD",
-              "label": "Standard",
-              "price_paise": 100,
-              "is_default": true,
-              "sort_order": 1,
-              "is_available": false
-            }
-          ],
-          "image_key": "menu/fam-veg-biryani.jpg"
         }
       ]
     },

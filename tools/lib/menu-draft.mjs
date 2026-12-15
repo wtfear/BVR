@@ -7,7 +7,7 @@
 export const RESTAURANT_CODE = 'NLG-BANGARU-VAKILI';
 export const SHEET_COLUMNS = ['category_sort', 'category_slug', 'category_name', 'sku', 'item_name', 'diet_type', 'variant_code',
   'variant_label', 'price_rupees', 'is_default', 'prep_time_min', 'packaging_fee_rupees', 'allergens', 'name_te', 'description',
-  'photo_public_id', 'alternate_photos', 'review_notes'];
+  'photo_public_id', 'review_notes'];
 const DIETS = ['VEG', 'NON_VEG', 'EGG']; // packages/contracts/src/enums.ts DIET_TYPES
 const DRAFT_PRICE_PAISE = 100;
 const DRAFT_PREP_MIN = 15;
@@ -60,32 +60,56 @@ function makeSku(code, dishSlug, used) {
   return sku;
 }
 
-/** One sheet row per dish (default variant "Standard"); portion shots attach to their dish as alternates. */
-export function draftRows(inventory) {
+const FAMILY_FOLDER = 'FAMILY_PACKS';
+const FAMILY_SUFFIX = '-family-pack-handi';
+
+/**
+ * How each photo is used (owner 2026-12-15): one photo per dish, the plain shot when a dish also has a half-plate or
+ * half-bowl shot; a family-pack photo becomes a "Family Pack" portion of the biryani of the same name and is itself
+ * unused. Throws if a family pack has no biryani, so a renamed photo cannot silently create a dish.
+ */
+function plan(inventory) {
   const photos = inventory.map((r) => ({ id: r.public_id, ...parsePhoto(r.public_id, r.asset_folder) }))
-    .sort((a, b) => a.catSort - b.catSort || a.dishSlug.localeCompare(b.dishSlug) || (a.portion ?? '').localeCompare(b.portion ?? '') || a.id.localeCompare(b.id));
+    .sort((x, y) => x.catSort - y.catSort || x.dishSlug.localeCompare(y.dishSlug) || (x.portion ?? '').localeCompare(y.portion ?? '') || x.id.localeCompare(y.id));
   const dishes = new Map();
+  const unused = [];
+  const family = [];
   for (const p of photos) {
+    if (p.catKey === FAMILY_FOLDER) { family.push(p); unused.push(p.id); continue; }
     const k = `${p.catSort}:${p.dishSlug}`;
-    if (!dishes.has(k)) dishes.set(k, { main: null, alternates: [] });
+    if (!dishes.has(k)) dishes.set(k, { main: null, extra: [], family: false });
     const d = dishes.get(k);
-    if (p.portion === null && d.main === null) d.main = p; else d.alternates.push(p);
+    if (p.portion === null && d.main === null) d.main = p; else d.extra.push(p);
   }
+  for (const d of dishes.values()) {
+    if (d.main === null) d.main = d.extra.shift();
+    unused.push(...d.extra.map((x) => x.id));
+  }
+  for (const f of family) {
+    const base = [...dishes.values()].find((d) => d.main.catKey === 'BIRYANI' && d.main.dishSlug === f.dishSlug.replace(FAMILY_SUFFIX, ''));
+    if (!base) throw new Error(`family pack ${f.id} has no biryani of the same name`);
+    base.family = true;
+  }
+  return { dishes: [...dishes.values()], unused };
+}
+
+/** Photos that no dish uses (left in Cloudinary untouched; BD-102). */
+export function unusedPhotos(inventory) { return plan(inventory).unused; }
+
+/** Sheet rows: one per dish (portion "Standard", default), plus a "Family Pack" portion row under each biryani that has one. */
+export function draftRows(inventory) {
   const used = new Set();
   const rows = [];
-  for (const d of dishes.values()) {
-    const main = d.main ?? d.alternates.shift();
+  for (const { main, family } of plan(inventory).dishes) {
     const { diet, sure } = inferDiet(`${String(main.catSort).padStart(2, '0')}_${main.catKey}`, main.dishSlug);
-    const notes = [];
-    if (!sure) notes.push(`diet ${diet} guessed from the name: confirm`);
-    if (d.alternates.length) notes.push('more than one photo: keep the best one in photo_public_id');
+    const sku = makeSku(CODES[main.catKey] ?? main.catKey.slice(0, 3), main.dishSlug, used);
     rows.push({
-      category_sort: String(main.catSort), category_slug: main.catSlug, category_name: main.catName,
-      sku: makeSku(CODES[main.catKey] ?? main.catKey.slice(0, 3), main.dishSlug, used), item_name: title(main.dishSlug),
+      category_sort: String(main.catSort), category_slug: main.catSlug, category_name: main.catName, sku, item_name: title(main.dishSlug),
       diet_type: diet, variant_code: 'STD', variant_label: 'Standard', price_rupees: '', is_default: 'yes', prep_time_min: '',
       packaging_fee_rupees: '0', allergens: '', name_te: '', description: '', photo_public_id: main.id,
-      alternate_photos: d.alternates.map((a) => a.id).join(' '), review_notes: notes.join('; '),
+      review_notes: sure ? '' : `diet ${diet} guessed from the name: confirm`,
     });
+    if (family) rows.push({ ...Object.fromEntries(SHEET_COLUMNS.map((c) => [c, ''])), sku, variant_code: 'FAM', variant_label: 'Family Pack' });
   }
   return rows;
 }

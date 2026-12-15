@@ -1,53 +1,39 @@
-# Bangaru Vakili menu: how to fill it in
+# Bangaru Vakili menu: launch import
 
-`menu-sheet.csv` is the real menu, drafted from the 267 dish photos in Cloudinary (BD-102, BD-103): 22 categories,
-263 dishes, one row per dish. Open it in Excel or Google Sheets, fill it in, save it **as CSV (UTF-8)** with the same
-name, and tell Claude. Nothing on the website changes until the menu is imported.
+The real menu comes from the 267 dish photos in Cloudinary (BD-102, BD-103, BD-104): **256 dishes in 21 categories,
+263 portions**. Prices, prep times, diet and Telugu names are set **in the Admin Portal**, not in a spreadsheet
+(owner 2026-12-15).
 
-## What to fill in
+| File | What it is |
+|---|---|
+| `packages/db/seed/menu_bangaruvakili.json` | The import file. Every dish is **unavailable** at a ₹1 placeholder price, so nothing can be ordered until it is set up in the Admin Portal. |
+| `docs/menu/photo-map.json` | Which Cloudinary photo belongs to which SKU; Slice 4.6 renames each photo to its SKU and links it. |
+| `docs/menu/menu-sheet.csv` | The generated sheet the two files above are built from. Nobody needs to edit it. |
 
-| Column | What to write | Example |
-|---|---|---|
-| `price_rupees` | **Required.** Price in rupees; paise after a dot if any | `220` or `220.50` |
-| `prep_time_min` | **Required.** Minutes to prepare, 1–180 | `15` |
-| `diet_type` | Check it: `VEG`, `NON_VEG` or `EGG`. Rows whose `review_notes` say "guessed" need a look | `NON_VEG` |
-| `item_name` | Fix the English name if it should read differently | `Chicken 65` |
-| `name_te` | Telugu name (optional) | `చికెన్ 65` |
-| `description` | One short line (optional) | |
-| `allergens` | Optional, separated by `;` | `DAIRY;TREE_NUTS` |
-| `packaging_fee_rupees` | Usually `0` | `0` |
+## How the photos were used
 
-Leave `sku` and `photo_public_id` as they are: the SKU becomes the photo's name in Cloudinary.
+- One photo per dish. Chicken Biryani, Chicken Noor Jahani, Tandoori Chicken and Tangdi Kebab also had a half-plate or
+  half-bowl shot; the plain shot is used and the extra one is ignored.
+- **Family Pack is a portion**, not a category: the 7 biryanis that have a family-pack photo (Chicken, Fish, Mutton,
+  Prawns, Special Chicken, Special Mutton, Veg) get a second portion "Family Pack" next to "Standard", sharing the
+  biryani's photo. The 7 family-pack photos are not used.
+- The 11 unused photos stay in Cloudinary untouched (`pnpm menu:draft draft --force` lists them).
 
-## Half / Full and other portions
+## Setting up a dish in the Admin Portal (after the import)
 
-Each dish starts with one portion, `Standard`. For more portions, **copy the row directly below it with the same
-`sku`**, then change `variant_code`, `variant_label`, `price_rupees`, and mark exactly one row `is_default` = `yes`.
-On the added rows only `sku`, `variant_code`, `variant_label`, `price_rupees` and `is_default` matter.
+1. Open the dish: check the name, **diet type** (101 were guessed from the name, e.g. noodles, breads, drinks), set
+   the **prep time**, and add the Telugu name if wanted.
+2. Open its portions: set the **price** of each. Rename "Standard" or add portions (Half, Full, …) as needed; exactly
+   one portion is the default.
+3. Only then switch the dish (and its portions) **on**.
 
-| sku | variant_code | variant_label | price_rupees | is_default |
-|---|---|---|---|---|
-| BRY-CHICKEN-BIRYANI | HALF | Half | 180 | yes |
-| BRY-CHICKEN-BIRYANI | FULL | Full | 320 | |
+A dish switched on with the ₹1 placeholder still sells at ₹1, so set the price before switching it on.
 
-`variant_code`: 1–8 capital letters or digits, different for each portion of the dish.
+## Rebuilding the files
 
-## Things to decide
+```
+pnpm menu:draft draft --force     # sheet from docs/ops/cloudinary-menu-inventory.csv
+pnpm menu:draft build --draft     # import file + photo map (placeholder prices)
+```
 
-- **4 dishes have two photos** (Chicken Biryani, Chicken Noor Jahani, Tandoori Chicken, Tangdi Kebab): the second is in
-  `alternate_photos`. To use it instead, move it into `photo_public_id`.
-- **Family Packs** are their own category (7 dishes). If you would rather show them as a portion of the normal
-  biryani, delete those rows and add a `FAM` portion row under the biryani instead.
-- **Dishes you no longer sell:** delete the row. Its photo stays in Cloudinary.
-- **New dishes without a photo:** add a row with a new `sku` (capital letters, digits and `-`, up to 32), the category
-  columns copied from a neighbour, and `photo_public_id` empty.
-
-## After you send it back
-
-1. `pnpm menu:draft build` checks every row and lists anything to fix (a blank or wrong price, two defaults, …).
-2. It writes `packages/db/seed/menu_bangaruvakili.json` (the import file) and `photo-map.json` (which photo goes with
-   which SKU).
-3. In Slice 4.6 the photos are renamed to their SKU and linked (BD-102), after you review a dry run.
-
-`pnpm menu:draft build --draft` builds a test file from an unfinished sheet: every dish without a price gets ₹1 and
-stays **unavailable**, so nothing can be ordered at a placeholder price.
+`pnpm menu:draft build` (without `--draft`) refuses any blank price; it is only for a fully priced sheet.

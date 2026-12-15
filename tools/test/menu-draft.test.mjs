@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MenuImageKeySchema, MenuImportTemplateSchema } from '../../packages/contracts/src/index.ts';
-import { buildImport, draftRows, inferDiet, parseCsv, parsePhoto, rupeesToPaise, toCsv } from '../lib/menu-draft.mjs';
+import { buildImport, draftRows, inferDiet, parseCsv, parsePhoto, rupeesToPaise, toCsv, unusedPhotos } from '../lib/menu-draft.mjs';
 
 const inventory = parseCsv(readFileSync(new URL('../../docs/ops/cloudinary-menu-inventory.csv', import.meta.url), 'utf8'));
 const rows = draftRows(inventory);
@@ -29,15 +29,37 @@ describe('parsePhoto', () => {
   });
 });
 
-describe('draftRows from the real inventory', () => {
-  it('one item per dish: 267 photos, 4 portion shots become alternates of their dish, so 263 items', () => {
+describe('draftRows from the real inventory (owner 2026-12-15: Family Pack is a biryani portion; one photo per dish)', () => {
+  const items = rows.filter((r) => r.item_name);
+  it('256 dishes in 21 categories, with no Family Packs category', () => {
     expect(inventory).toHaveLength(267);
-    expect(rows).toHaveLength(263);
-    const alt = rows.filter((r) => r.alternate_photos);
-    expect(alt.map((r) => r.item_name).sort()).toEqual(['Chicken Biryani', 'Chicken Noor Jahani', 'Tandoori Chicken', 'Tangdi Kebab']);
+    expect(items).toHaveLength(256);
+    expect(new Set(items.map((r) => r.category_slug)).size).toBe(21);
+    expect(items.some((r) => r.category_slug === 'family-packs')).toBe(false);
+  });
+  it('each of the 7 family-pack photos becomes a FAM portion row of its biryani, not a dish, and its photo is unused', () => {
+    const fam = rows.filter((r) => r.variant_code === 'FAM');
+    expect(fam.map((r) => r.sku).sort()).toEqual(['BRY-CHICKEN-BIRYANI', 'BRY-FISH-BIRYANI', 'BRY-MUTTON-BIRYANI', 'BRY-PRAWNS-BIRYANI',
+      'BRY-SPECIAL-CHICKEN-BIRYANI', 'BRY-SPECIAL-MUTTON-BIRYANI', 'BRY-VEG-BIRYANI']);
+    for (const f of fam) {
+      expect(f).toMatchObject({ variant_label: 'Family Pack', is_default: '', item_name: '', photo_public_id: '' });
+      const i = rows.indexOf(f);
+      expect(rows[i - 1].sku).toBe(f.sku); // directly under its dish
+    }
+  });
+  it('the 4 dishes with a second photo keep the plain one; the half-plate/half-bowl shots are unused', () => {
+    for (const n of ['Chicken Biryani', 'Chicken Noor Jahani', 'Tandoori Chicken', 'Tangdi Kebab']) {
+      const r = items.find((x) => x.item_name === n);
+      expect(r.photo_public_id, n).not.toMatch(/half-(plate|bowl)$/);
+    }
+    const unused = unusedPhotos(inventory);
+    expect(unused).toHaveLength(11);
+    expect(unused.filter((u) => /family-pack-handi$/.test(u))).toHaveLength(7);
+    expect(unused.filter((u) => /half-(plate|bowl)$/.test(u))).toHaveLength(4);
+    expect(new Set([...unused, ...items.map((r) => r.photo_public_id)]).size).toBe(267); // every photo accounted for once
   });
   it('every sku is valid, at most 32 characters, unique, and its lower-case form is a BD-53 image key', () => {
-    const skus = rows.map((r) => r.sku);
+    const skus = rows.filter((r) => r.item_name).map((r) => r.sku);
     expect(new Set(skus).size).toBe(skus.length);
     for (const s of skus) {
       expect(s).toMatch(/^[A-Z0-9]+(-[A-Z0-9]+)*$/);
@@ -49,7 +71,8 @@ describe('draftRows from the real inventory', () => {
     expect(draftRows(inventory)).toEqual(rows);
   });
   it('leaves price and prep time blank: Claude never invents a price', () => {
-    for (const r of rows) { expect(r.price_rupees).toBe(''); expect(r.prep_time_min).toBe(''); }
+    for (const r of rows) expect(r.price_rupees).toBe('');
+    for (const r of rows.filter((x) => x.item_name)) expect(r.prep_time_min).toBe('');
   });
 });
 
@@ -92,13 +115,16 @@ describe('buildImport', () => {
     const parsed = MenuImportTemplateSchema.safeParse(d.template);
     expect(parsed.success, JSON.stringify(parsed.error?.issues?.slice(0, 3))).toBe(true);
     const items = d.template.categories.flatMap((c) => c.items);
-    expect(items).toHaveLength(263);
-    expect(d.template.categories).toHaveLength(22);
+    expect(items).toHaveLength(256);
+    expect(d.template.categories).toHaveLength(21);
+    expect(items.reduce((n, i) => n + i.variants.length, 0)).toBe(263);
+    const bry = items.find((i) => i.sku === 'BRY-MUTTON-BIRYANI');
+    expect(bry.variants.map((v) => [v.sku_suffix, v.label, v.is_default])).toEqual([['STD', 'Standard', true], ['FAM', 'Family Pack', false]]);
     expect(items.every((i) => i.is_available === false && i.variants.every((v) => v.price_paise === 100 && v.is_available === false))).toBe(true);
   });
 
   it('builds variants from extra rows of the same sku, and the photo map for the BD-102 rename', () => {
-    const base = rows.find((r) => r.sku.endsWith('CHICKEN-BIRYANI') && r.sku.startsWith('BRY'));
+    const base = rows.find((r) => r.sku === 'BRY-VEG-SOUP' || r.sku === 'VSP-TOMATO-SOUP');
     const sheet = rows.map((r) => ({ ...r, price_rupees: '100', prep_time_min: '15' }));
     const i = sheet.findIndex((r) => r.sku === base.sku);
     sheet[i] = { ...sheet[i], variant_code: 'HALF', variant_label: 'Half', price_rupees: '180', is_default: 'yes' };
@@ -111,7 +137,7 @@ describe('buildImport', () => {
     expect(item.is_available).toBe(true);
     expect(item.image_key).toBe(`menu/${base.sku.toLowerCase()}.jpg`);
     expect(b.photoMap[base.sku]).toBe(base.photo_public_id);
-    expect(Object.keys(b.photoMap)).toHaveLength(263);
+    expect(Object.keys(b.photoMap)).toHaveLength(256);
   });
 
   it.each([
