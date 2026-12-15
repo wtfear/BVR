@@ -61,7 +61,8 @@ apply() {
   local ipt=$1 file=$2 ifc=$3 chain parent cidr line
   chain="BVR-CF-$(date +%s%N | cut -c1-19)"
   "$ipt" -w -N "$chain"
-  while read -r cidr; do
+  # "|| [ -n ]" keeps a last line without a newline: Cloudflare serves ips-v4 that way (found live 2026-12-16).
+  while read -r cidr || [ -n "$cidr" ]; do
     [ -n "$cidr" ] && "$ipt" -w -A "$chain" -s "$cidr" -j RETURN
   done <"$file"
   "$ipt" -w -A "$chain" -j DROP
@@ -94,6 +95,8 @@ fi
 
 if [ -f "$CADDYFILE" ]; then
   caddy_list=$(grep -m1 'trusted_proxies static' "$CADDYFILE" | sed 's/.*trusted_proxies static//' | tr '[:blank:]' '\n' | grep . | sort)
-  live_list=$(cat "$v4" "$v6" | grep . | sort)
+  # grep per file, not cat: Cloudflare serves ips-v4 without a final newline, and cat would glue its last range
+  # onto the first IPv6 range (a false warning on the live host, 2026-12-16).
+  live_list=$(grep -h . "$v4" "$v6" | sort)
   [ "$caddy_list" = "$live_list" ] || warn "Caddyfile trusted_proxies differ from Cloudflare's list: update infra/prod/Caddyfile and redeploy"
 fi

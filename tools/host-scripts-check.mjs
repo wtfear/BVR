@@ -295,6 +295,12 @@ async function firewallChecks() {
     ok(!/WARN/.test(out(fw({ BVR_CADDYFILE: '/tmp/Caddyfile.same' }))), 'warned on a matching Caddyfile');
     ok(/WARN.*Caddyfile/.test(out(fw({ BVR_CADDYFILE: '/tmp/Caddyfile.old' }))), 'no warning on a stale Caddyfile');
   });
+  await check('firewall: lists without a final newline (as www.cloudflare.com/ips-v4 serves them) still match the Caddyfile', () => {
+    sh(`printf '${v4.join('\\n')}' > /cf/v4; printf '${v6.join('\\n')}' > /cf/v6; [ -n "$(tail -c1 /cf/v4)" ]`);
+    const r = fw({ BVR_CADDYFILE: '/tmp/Caddyfile.same' });
+    ok(!/WARN/.test(r.stdout + r.stderr), `false warning on a matching Caddyfile: ${(r.stdout + r.stderr).trim()}`);
+    eq(rules('iptables').returns, v4.length, 'IPv4 ranges (last line kept)'); eq(rules('ip6tables').returns, v6.length, 'IPv6 ranges (last line kept)');
+  });
 }
 
 // ---------- atomic deploy (C2 §10.2, RT-15) ----------
