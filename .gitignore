@@ -15,3 +15,12 @@ Thumbs.db
 apps/web/qa-screenshots/
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Cloud credentials and private keys must never be committed (2026-12-15: AWS key CSVs and a Lightsail .pem
+# were found untracked in a checkout of this public repo). Keep them in .env.deploy or %USERPROFILE%\.ssh.
+*.pem
+*.key
+*.p12
+*.pfx
+*accessKeys*.csv
+*credentials*.csv
