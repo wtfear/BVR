@@ -292,6 +292,8 @@ export type MenuItem = Infer<typeof C.MenuItemSchema>;
 export type MenuCategory = Infer<typeof C.MenuCategorySchema>;
 
 export type MenuResponse = Infer<typeof C.MenuResponseSchema>;
+/** A-27 (BD-08.13): popular dish ids for the order page. */
+export type PopularMenuResponse = Infer<typeof C.PopularMenuResponseSchema>;
 
 export type PublicZone = Infer<typeof C.PublicZoneSchema>;
 

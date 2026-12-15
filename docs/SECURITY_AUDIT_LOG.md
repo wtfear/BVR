@@ -760,3 +760,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Container hardening | PASS | Both services `no-new-privileges`, `cap_drop: ALL` (Caddy adds only `NET_BIND_SERVICE`); api port bound to 127.0.0.1; compose refuses without `IMAGE_TAG`. |
 | S9 Supply chain | PASS | Caddy 2.11.9 (latest release, 2026-11-05) pinned by digest. |
 | S1, S3, S4, S5, S6, S8, S10 | N/A | No application code changed. Origin firewall to Cloudflare ranges is a provisioning step (README errata #2), checked at go-live. |
+
+### 2026-12-15 — A-27 `GET /api/menu/popular` + customer GST display (BD-08.13) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S2 PII / G2 | PASS | Public route answers `{ item_ids }` only (strict schema, ≤ 6 uuids): no names, prices, phones or order data ("answers ids only", `popular-menu.pg16`). The order page no longer loads #16 `/receipt` (customer test asserts no `/receipt` call). |
+| S3 SQL / inputs | PASS | No request input reaches the query (no params, no body). Snapshot JSON is read defensively: non-object lines, non-number `qty`, non-uuid `item_id` are skipped and the uuid cast sits behind a CASE + regex, so a malformed historical snapshot cannot 500 the page ("a broken snapshot line…"). |
+| S5 Abuse / rate | PASS | Registry tier `120/m/IP` (same as #2 `/api/menu`); one indexed 30-day aggregate, LIMIT 6. Routes conformance 5/5 with the new addendum row. |
+| Business rule | PASS | Rejected / counter-cancelled orders are not demand; sold-out dishes never offered; mutant (status filter removed) fails 1 test. |
+| Statutory | PASS | Dish cards carry the FSSAI veg/non-veg mark (`FssaiIcon`); the GST split stays on the printed bill (owner 2026-12-15) and on-screen only when GST is added on top (EXCLUSIVE). |
+| S1, S4, S6–S10 | N/A | No auth, cookie, upload, SSE/WSS, secret or dependency change. |

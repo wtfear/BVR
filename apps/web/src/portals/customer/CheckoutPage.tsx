@@ -28,6 +28,7 @@ import {
 } from '../../components/ui/StatePrimitives';
 import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { formatNextOpenIst } from '../../i18n/nextOpenTime';
+import { customerSeesGstLine } from './gstDisplay';
 import { CUSTOMER_COPY } from './copy';
 import {
   clearCheckoutDraft,
@@ -1031,7 +1032,7 @@ export function CheckoutPage() {
                 </p>
               </div>
 
-              {activePricing ? (
+              {activePricing && customerSeesGstLine(activePricing.gst_mode) ? (
                 <div className="flex items-center justify-between border-b border-antique-gold/35 pb-2 text-xs text-muted-ink">
                   <span>
                     {copy.gstLabel}{' '}

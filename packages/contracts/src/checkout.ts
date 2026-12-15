@@ -31,6 +31,11 @@ export const MenuResponseSchema = z.strictObject({
 });
 export type MenuResponse = z.infer<typeof MenuResponseSchema>;
 
+/** A-27 (BD-08.13): up to six orderable item ids, most ordered in the last 30 days first, topped up in menu order. Ids only (G2). */
+export const POPULAR_DISHES_MAX = 6;
+export const PopularMenuResponseSchema = z.strictObject({ item_ids: z.array(z.uuid()).max(POPULAR_DISHES_MAX) });
+export type PopularMenuResponse = z.infer<typeof PopularMenuResponseSchema>;
+
 // ---- #3
 export const PublicZoneSchema = z.strictObject({
   id: z.uuid(), name: z.string(), zone_type: z.string(), delivery_fee_paise: z.number().int(), min_order_value_paise: z.number().int(),

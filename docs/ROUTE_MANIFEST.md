@@ -147,5 +147,6 @@ its DTO **before** any code; it is listed here only once defined.
 | A-24 | GET | `/api/dev/mock-wa` | Public (development only; not registered in production) | **DEFINED: BD-08.10** (BD-80) |
 | A-25 | POST | `/api/dev/mock-wa/simulate-131042` | Public (development only; not registered in production) | **DEFINED: BD-08.10** (BD-80) |
 | A-26 | PATCH | `/api/admin/customers/:id` | ADMIN (block or unblock, with a reason) | **DEFINED: BD-08.11** |
+| A-27 | GET | `/api/menu/popular` | Public (item ids only, zero PII; 120/m/IP) | **DEFINED: BD-08.13** |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.

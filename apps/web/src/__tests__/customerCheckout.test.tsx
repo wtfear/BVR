@@ -330,6 +330,8 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     await screen.findByText(/Continue to Payment/i);
     // Server PricingBreakdown overrides ₹280 client subtotal -> ₹1,620 rendered
     expect(screen.getByText(/Total ₹1,620/i)).toBeInTheDocument();
+    // Owner 2026-12-15 (BD-08.13): prices include GST, so the customer's bill shows no GST line (the rider's printed bill does)
+    expect(screen.queryByText(/^GST\b/)).toBeNull();
 
     // DPDP unchecked by default & blocks submit
     const dpdpBox = screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }) as HTMLInputElement;

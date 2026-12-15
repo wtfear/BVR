@@ -2,7 +2,7 @@
 // zone check. Everything is read from the database on each call (no LRU yet: invalidation arrives with the Admin
 // write routes in 2.14). Prices, fees and radii always come from rows, never from a request body.
 import { sql, type DB, type Kysely } from '@bvr/db';
-import { RadiusZoneGeojsonSchema, type CartLine, type MenuResponse, type OverrideMode, type StoreAvailabilityResponse } from '@bvr/contracts';
+import { POPULAR_DISHES_MAX, RadiusZoneGeojsonSchema, type CartLine, type MenuResponse, type OverrideMode, type StoreAvailabilityResponse } from '@bvr/contracts';
 import {
   computeEta, computePricing, evaluateStoreAvailability, istClock,
   type Availability, type DateOverride, type PricingResult, type Shift, type ShiftTimes, type StoreScheduleConfig,
@@ -169,6 +169,33 @@ export async function publicMenu(db: Exec): Promise<MenuResponse> {
   const [zones, kots] = await Promise.all([activeZones(db), activeKotCount(db)]);
   const etaBase = computeEta({ prepTimesMin: [], activeKotCount: kots, zoneTravelMin: zones[0]?.est_delivery_min ?? null }).etaMin;
   return { menu_version: await currentMenuVersion(db), eta_base_min: etaBase, categories };
+}
+
+const UUID_TEXT = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+
+/**
+ * A-27 (BD-08.13): orderable dishes ranked by quantity ordered in the last 30 days, then by menu position (#2's
+ * order), so a short history is topped up and the list is never empty while anything can be ordered. A rejected or
+ * counter-cancelled order is not demand. Snapshot lines are read defensively: a line that is not an object, has no
+ * uuid item_id or a non-number qty is skipped (the CASE keeps the uuid cast off any row the regex refused).
+ */
+export async function popularItemIds(db: Exec): Promise<string[]> {
+  return (await sql<{ id: string }>`
+    WITH demand AS (
+      SELECT CASE WHEN e->>'item_id' ~ ${UUID_TEXT} THEN (e->>'item_id')::uuid END AS item_id, sum((e->>'qty')::numeric) AS qty
+        FROM orders o
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.items_snapshot_json) = 'array' THEN o.items_snapshot_json ELSE '[]'::jsonb END) e
+       WHERE o.created_at >= now() - interval '30 days' AND o.status NOT IN ('COUNTER_REJECTED', 'CANCELLED_BY_COUNTER')
+         AND jsonb_typeof(e) = 'object' AND jsonb_typeof(e->'qty') = 'number' AND e->>'item_id' ~ ${UUID_TEXT}
+       GROUP BY 1),
+    orderable AS (
+      SELECT i.id, row_number() OVER (ORDER BY c.sort_order, c.name, c.id, i.sort_order, i.name, i.id) AS menu_pos
+        FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
+       WHERE c.is_available AND c.archived_at IS NULL AND i.is_available AND i.archived_at IS NULL
+         AND EXISTS (SELECT 1 FROM menu_item_variants v WHERE v.menu_item_id = i.id AND v.is_available AND v.archived_at IS NULL))
+    SELECT o.id FROM orderable o LEFT JOIN demand d ON d.item_id = o.id
+     ORDER BY COALESCE(d.qty, 0) DESC, o.menu_pos
+     LIMIT ${POPULAR_DISHES_MAX}`.execute(db)).rows.map((r) => r.id);
 }
 
 // ------------------------------------------------------------------------------------------------ cart

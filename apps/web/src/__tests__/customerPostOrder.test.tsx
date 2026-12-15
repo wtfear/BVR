@@ -350,8 +350,9 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
     expect(await screen.findByText('7 3 9 1')).toBeInTheDocument();
     unmount();
 
-    // Delivered order renders GST Invoice (#16) with UTR and Rating (#17) enforcing <= 4 tags
-    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+    // Owner 2026-12-15 (BD-08.13): a delivered order shows popular dishes (A-27 ids joined with #2 /menu), never the
+    // on-screen GST invoice: the printed bill from the rider is the customer's invoice. Rating (#17) keeps <= 4 tags.
+    const deliveredGet = vi.spyOn(apiClient, 'get').mockImplementation((path) => {
       if (path.includes('/public-status')) {
         return Promise.resolve({
           order_id: TEST_OID,
@@ -368,32 +369,16 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
           rated_score: null,
         });
       }
-      return Promise.resolve({
-        order_id: TEST_OID,
-        display_code: 'NLG-261212-055',
-        invoice_type: 'TAX_INVOICE',
-        ordered_at: '2026-12-12T12:00:00Z',
-        merchant: {
-          legal_name: 'Nagaraju Enterprises',
-          trade_name: 'Bangaru Vakili',
-          address_line: 'Nalgonda',
-          gstin: '36AAAAA0000A1Z5',
-          fssai_number: '13626000000001',
-          sac_code: '996331',
-        },
-        items: [{ name: 'Chicken Dum Biryani', variant_label: 'Full', qty: 1, unit_price_paise: 29000, line_total_paise: 29000 }],
-        subtotal_paise: 29000,
-        packaging_fee_paise: 0,
-        delivery_fee_paise: 0,
-        taxable_value_paise: 27619,
-        cgst_paise: 690,
-        sgst_paise: 691,
-        round_off_paise: 0,
-        total_paise: 29000,
-        gst_mode: 'INCLUSIVE',
-        payment_mode: 'PREPAID',
-        utr: 'UTR99887766',
-      });
+      if (path === '/menu/popular') return Promise.resolve({ item_ids: ['550e8400-e29b-41d4-a716-446655440000', 'b0000000-0000-4000-8000-000000000000', '7c9e6679-7425-40de-944b-e07fc1f90ae7'] });
+      if (path === '/menu') {
+        const item = (id: string, name: string, diet: string, prices: number[]) => ({
+          id, name, name_te: null, description: null, description_te: null, diet_type: diet, image_url: null, prep_time_min: 15, packaging_fee_paise: 0,
+          variants: prices.map((price_paise, i) => ({ id: `${id.slice(0, -1)}${i}`, label: i ? 'Full' : 'Single', label_te: null, price_paise, is_default: i === 0 })),
+        });
+        return Promise.resolve({ menu_version: 3, eta_base_min: 35, categories: [{ id: 'c0000000-0000-4000-8000-000000000001', name: 'Biryanis', name_te: null,
+          items: [item('7c9e6679-7425-40de-944b-e07fc1f90ae7', 'Chicken Dum Biryani', 'NON_VEG', [22000, 34000]), item('550e8400-e29b-41d4-a716-446655440000', 'Paneer Tikka', 'VEG', [18000])] }] });
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`));
     });
 
     render(
@@ -402,8 +387,12 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
       </I18nProvider>,
     );
 
-    await screen.findByText(/TAX INVOICE — DIRECT DELIVERY/i);
-    expect(screen.getByText(/UTR: UTR99887766/i)).toBeInTheDocument();
+    const popular = await screen.findByRole('region', { name: 'Popular dishes' });
+    // Most ordered first; an id the menu no longer has (sold out since) is skipped, not shown blank
+    expect([...popular.querySelectorAll('li')].map((li) => li.textContent)).toEqual([expect.stringMatching(/Paneer Tikka.*₹180/), expect.stringMatching(/Chicken Dum Biryani.*from ₹220/)]);
+    expect(screen.getByRole('link', { name: /Order again from the menu/i })).toHaveAttribute('href', '/');
+    expect(document.body.textContent).not.toMatch(/TAX INVOICE|GST|CGST|SGST|Bill of Supply/i);
+    expect(deliveredGet.mock.calls.some(([path]) => String(path).includes('/receipt'))).toBe(false);
 
     // Select 5 stars and click 5 tags -> max 4 kept
     await user.click(screen.getByRole('radio', { name: '5 stars' }));

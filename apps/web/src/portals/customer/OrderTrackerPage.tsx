@@ -9,12 +9,10 @@ import {
   type RatingResponse,
   type RatingTag,
   type ReauthWaResponse,
-  type Receipt,
 } from '../../api/types';
 import {
   ChevronLeftIcon,
   ClockIcon,
-  ReceiptIcon,
   RefreshIcon,
   ShieldCheckIcon,
 } from '../../components/ui/Icons';
@@ -31,6 +29,10 @@ import {
   isValidIndianMobile,
   isValidUuid,
 } from './format';
+import { merchantSupportPhone } from './merchantEnv';
+import { PopularDishes } from './PopularDishes';
+
+const supportPhone = merchantSupportPhone();
 import { TurnstileWidget } from './TurnstileWidget';
 
 const TERMINAL_STAGES = new Set<string>(['DELIVERED', 'CANCELLED', 'FAILED', 'REFUNDED']);
@@ -129,11 +131,6 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
   const [reauthBusy, setReauthBusy] = useState(false);
   const [reauthError, setReauthError] = useState<{ code?: string; message: string } | null>(null);
 
-  // Receipt (#16)
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [receiptVisible, setReceiptVisible] = useState(false);
-  const [receiptLoading, setReceiptLoading] = useState(false);
-  const [receiptError, setReceiptError] = useState<string | null>(null);
 
   // Rating (#17)
   const [selectedScore, setSelectedScore] = useState<number>(0);
@@ -184,23 +181,6 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     }
   }, [orderId, validOrderId]);
 
-  const fetchReceipt = useCallback(async () => {
-    if (!validOrderId) return;
-    setReceiptLoading(true);
-    setReceiptError(null);
-    try {
-      const res = await apiClient.get<Receipt>(
-        `/orders/${encodeURIComponent(orderId)}/receipt${tokenQuery}`,
-        { staffAuth: false },
-      );
-      setReceipt(res);
-    } catch (err) {
-      setReceiptError(formatApiError(err, locale).message);
-    } finally {
-      setReceiptLoading(false);
-    }
-  }, [orderId, validOrderId, tokenQuery, locale]);
-
   const fetchPublicStatus = useCallback(
     async (isInitial = false) => {
       if (!validOrderId) {
@@ -232,10 +212,6 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
         } else {
           setPinData(null);
           setPinAuthRequired(false);
-          if (res.public_stage === 'DELIVERED') {
-            setReceiptVisible(true);
-            void fetchReceipt();
-          }
         }
       } catch (err) {
         setStatusError(formatApiError(err, locale));
@@ -243,7 +219,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
         if (isInitial) setLoading(false);
       }
     },
-    [orderId, validOrderId, tokenQuery, locale, fetchPin, fetchReceipt],
+    [orderId, validOrderId, tokenQuery, locale, fetchPin],
   );
 
   // Initial load + 10s polling paused when tab hidden, terminal, or errored
@@ -326,7 +302,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
       } else if ('verified' in res && res.verified) {
         setTurnstileToken(null);
         setPinAuthRequired(false);
-        await Promise.all([fetchPin(), fetchReceipt()]);
+        await fetchPin();
       }
     } catch (err) {
       if (err instanceof ApiClientError && err.code === 'TURNSTILE_FAILED') {
@@ -371,7 +347,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
       setReauthOtp('');
       setTurnstileToken(null);
       setPinAuthRequired(false);
-      await Promise.all([fetchPin(), fetchReceipt()]);
+      await fetchPin();
     } catch (err) {
       setTurnstileToken(null);
       setTurnstileResetKey((k) => k + 1);
@@ -714,29 +690,6 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                   {publicStatus.items_count} {publicStatus.items_count === 1 ? 'item' : 'items'}
                 </span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !receiptVisible;
-                  setReceiptVisible(next);
-                  if (next && !receipt) {
-                    void fetchReceipt();
-                  }
-                }}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-burnt-brown px-4 py-2 text-sm font-bold text-burnt-brown hover:bg-soft-cream"
-              >
-                <ReceiptIcon size={18} />
-                <span>
-                  {receiptVisible
-                    ? locale === 'te'
-                      ? 'బిల్లు దాచండి'
-                      : 'Hide GST Tax Invoice'
-                    : locale === 'te'
-                      ? 'GST బిల్లు చూడండి / ప్రింట్ చేయండి'
-                      : 'View / Print GST Tax Invoice'}
-                </span>
-              </button>
             </section>
 
             {/* 4. Inline 1-Time 5-Star Rating (#17, C-06) */}
@@ -852,122 +805,8 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
               </section>
             ) : null}
 
-            {/* 5. Statutory GST Tax Invoice / Bill of Supply (#16, C-06) */}
-            {receiptVisible ? (
-              <section
-                aria-label="Statutory GST Tax Invoice"
-                className="rounded-[10px] border border-antique-gold/40 bg-crisp-white p-4 shadow-[var(--shadow-warm)] space-y-3 print:border-0 print:shadow-none"
-              >
-                {receiptLoading ? (
-                  <SkeletonCard lines={4} />
-                ) : receiptError ? (
-                  <ErrorBanner message={receiptError} onRetry={() => void fetchReceipt()} />
-                ) : receipt ? (
-                  <>
-                    <div className="border-b border-antique-gold/35 pb-3 space-y-1">
-                      <span className="block text-xs font-extrabold tracking-wide text-burnt-brown">
-                        {receipt.invoice_type === 'BILL_OF_SUPPLY'
-                          ? 'BILL OF SUPPLY — DIRECT DELIVERY'
-                          : 'TAX INVOICE — DIRECT DELIVERY'}
-                      </span>
-                      <p className="m-0 text-sm font-bold text-dark-espresso">
-                        {receipt.merchant.trade_name} ({receipt.merchant.legal_name})
-                      </p>
-                      <p className="m-0 text-xs text-muted-ink">{receipt.merchant.address_line}</p>
-                      <p className="m-0 text-[11px] font-semibold text-muted-ink tabular-nums">
-                        {receipt.merchant.gstin ? `GSTIN: ${receipt.merchant.gstin} · ` : ''}
-                        FSSAI Lic: {receipt.merchant.fssai_number} · SAC: {receipt.merchant.sac_code}
-                      </p>
-                      <p className="m-0 text-[11px] text-muted-ink tabular-nums">
-                        Order: {receipt.display_code} · {formatIstDateTime(receipt.ordered_at)}
-                      </p>
-                    </div>
-
-                    {receipt.customer ? (
-                      <div className="border-b border-antique-gold/35 pb-2.5 text-xs text-dark-espresso space-y-0.5">
-                        <p className="m-0 font-bold">
-                          {receipt.customer.name} ({receipt.customer.phone_e164})
-                        </p>
-                        {typeof receipt.customer.address.house_no === 'string' ? (
-                          <p className="m-0 text-muted-ink">
-                            {[
-                              receipt.customer.address.house_no,
-                              receipt.customer.address.colony_or_street,
-                              receipt.customer.address.landmark,
-                              receipt.customer.address.area_tag,
-                            ]
-                              .filter((v): v is string => typeof v === 'string' && v.length > 0)
-                              .join(', ')}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    <div className="border-b border-antique-gold/35 pb-3 space-y-2">
-                      {receipt.items.map((line, idx) => (
-                        <div key={idx} className="flex items-start justify-between gap-2 text-sm">
-                          <span>
-                            {line.qty}× {line.name}
-                            {line.variant_label !== 'Standard' ? ` [${line.variant_label}]` : ''}
-                          </span>
-                          <span className="shrink-0 font-semibold tabular-nums">
-                            {formatInr(line.line_total_paise, true)}
-                          </span>
-                        </div>
-                      ))}
-
-                      <div className="pt-1 text-xs text-muted-ink space-y-1">
-                        <div className="flex justify-between">
-                          <span>Item Subtotal</span>
-                          <span className="tabular-nums">{formatInr(receipt.subtotal_paise, true)}</span>
-                        </div>
-                        {receipt.packaging_fee_paise > 0 ? (
-                          <div className="flex justify-between">
-                            <span>Packaging Fee</span>
-                            <span className="tabular-nums">
-                              {formatInr(receipt.packaging_fee_paise, true)}
-                            </span>
-                          </div>
-                        ) : null}
-                        <div className="flex justify-between">
-                          <span>Delivery Fee</span>
-                          <span className="tabular-nums">
-                            {formatInr(receipt.delivery_fee_paise, true)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {receipt.invoice_type === 'TAX_INVOICE' ? (
-                      <p className="m-0 border-b border-antique-gold/35 pb-2.5 text-[11px] font-medium text-muted-ink tabular-nums">
-                        Taxable Value {formatInr(receipt.taxable_value_paise, true)} | CGST @ 2.5%{' '}
-                        {formatInr(receipt.cgst_paise, true)} | SGST @ 2.5%{' '}
-                        {formatInr(receipt.sgst_paise, true)} | Round Off{' '}
-                        {formatInr(receipt.round_off_paise, true)}
-                      </p>
-                    ) : null}
-
-                    <div className="space-y-0.5">
-                      <p className="m-0 text-sm font-extrabold text-dark-espresso tabular-nums">
-                        Grand Total ({receipt.gst_mode}): {formatInr(receipt.total_paise, true)}
-                      </p>
-                      <p className="m-0 text-xs font-bold text-veg-green tabular-nums">
-                        {receipt.payment_mode === 'PREPAID' ? 'Paid via UPI' : 'Cash on Delivery'}
-                        {receipt.utr ? ` (UTR: ${receipt.utr})` : ''}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="min-h-[44px] w-full rounded-lg border border-burnt-brown px-4 py-2 text-sm font-bold text-burnt-brown hover:bg-soft-cream print:hidden"
-                    >
-                      Print / Save PDF
-                    </button>
-                  </>
-                ) : null}
-              </section>
-            ) : null}
+            {/* 5. Popular dishes (owner 2026-12-15, BD-08.13): replaces the on-screen GST invoice; the printed bill is the invoice */}
+            <PopularDishes />
 
             {/* Footer */}
             <footer className="flex flex-col items-center gap-1.5 pt-1 pb-6 text-center text-xs text-muted-ink print:hidden">
@@ -985,14 +824,14 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                   <span>{t('refresh')}</span>
                 </button>
               </div>
-              {receipt?.merchant.support_phone_e164 ? (
+              {supportPhone ? (
                 <p className="m-0 tabular-nums">
                   Need help? Call Counter:{' '}
                   <a
-                    href={`tel:${receipt.merchant.support_phone_e164}`}
+                    href={`tel:${supportPhone.replace(/[^\d+]/g, '')}`}
                     className="font-bold text-burnt-brown underline"
                   >
-                    {receipt.merchant.support_phone_e164}
+                    {supportPhone}
                   </a>
                 </p>
               ) : null}

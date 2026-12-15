@@ -2,7 +2,7 @@
 // leaves out the geometry and the manual-verify flag (admin data).
 import type { DB, Kysely } from '@bvr/db';
 import type { Registry } from '../registry.js';
-import { activeZones, publicMenu, storeNow, storeView } from '../checkout/catalog.js';
+import { activeZones, popularItemIds, publicMenu, storeNow, storeView } from '../checkout/catalog.js';
 
 export function registerStoreRoutes(routes: Registry, deps: { db: Kysely<DB>; now: () => number }): void {
   const { db } = deps;
@@ -10,6 +10,8 @@ export function registerStoreRoutes(routes: Registry, deps: { db: Kysely<DB>; no
   routes.register(1, { handler: async () => storeView(await storeNow(db, deps.now())) });
 
   routes.register(2, { handler: async () => publicMenu(db) });
+  // A-27 (BD-08.13): ids only, the page joins them with #2
+  routes.register('A-27', { handler: async () => ({ item_ids: await popularItemIds(db) }) });
 
   routes.register(3, { handler: async () => ({
     zones: (await activeZones(db)).map((z) => ({
