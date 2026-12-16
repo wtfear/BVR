@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/wtfear/BVR/apps/print-agent/internal/config"
+	"github.com/wtfear/BVR/apps/print-agent/internal/instance"
 	"github.com/wtfear/BVR/apps/print-agent/internal/loopback"
 	"github.com/wtfear/BVR/apps/print-agent/internal/printer"
 	"github.com/wtfear/BVR/apps/print-agent/internal/printer/dedup"
@@ -93,6 +94,22 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
+	// BD-119: one agent per config. Started by an update, wait for the old agent to leave; otherwise a second copy
+	// (Task Scheduler's every-minute start) leaves at once with exit 0.
+	acquire := instance.Acquire
+	if *waitPID > 0 {
+		acquire = func(name string) (func(), error) { return instance.AcquireWait(name, 60*time.Second) }
+	}
+	release, err := acquire(instance.NameFor(*cfgPath))
+	if errors.Is(err, instance.ErrAlreadyRunning) {
+		log.Info("another print agent is already running for this config; exiting")
+		return 0
+	}
+	if err != nil {
+		log.Error("single-instance check failed", "err", err)
+		return 1
+	}
+	defer release()
 	token, blob, err := tokenSource(cfg, *cfgPath, log)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -178,7 +195,9 @@ func protect(stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "could not read the token from stdin")
 		return 1
 	}
-	tok := strings.TrimRight(line, "\r\n")
+	// One leading UTF-8 byte-order mark is dropped: Windows PowerShell adds it when piping to a program on a console
+	// whose input encoding is UTF-8 with BOM (BD-119). It is never part of a token.
+	tok := strings.TrimRight(strings.TrimPrefix(line, "\xef\xbb\xbf"), "\r\n")
 	if !config.ValidToken(tok) {
 		fmt.Fprintln(stderr, "the token must be 32-256 characters of A-Z a-z 0-9 . _ ~ -")
 		return 1

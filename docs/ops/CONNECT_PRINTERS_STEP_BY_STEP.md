@@ -69,108 +69,77 @@ Test-NetConnection 192.168.1.51 -Port 9100
 
 Both must show `TcpTestSucceeded : True`. If not: check the cable, the power, and the IP.
 
-## Step 4. Put the print agent on the Counter PC
+## Step 4. Copy the agent and the install script to the Counter PC
 
-The agent is a small program that receives print jobs from the server and sends them to the right printer.
+You need two files on a USB stick:
 
-**Until signed releases are set up (Slice 4.8):** build it on the development PC, in the BVR folder:
+- `nagaraju-print-agent.exe`, the print agent. **Until signed releases are set up (Slice 4.8)**, build it on the
+  development PC in the BVR folder:
 
-```powershell
-go -C apps/print-agent build -o "$env:USERPROFILE\Desktop\nagaraju-print-agent.exe" ./cmd/agent
-```
+  ```powershell
+  go -C apps/print-agent build -o "$env:USERPROFILE\Desktop\nagaraju-print-agent.exe" ./cmd/agent
+  ```
 
-Copy `nagaraju-print-agent.exe` from the Desktop to the Counter PC with a USB stick.
+- `install-agent.ps1`, from the BVR folder `infra\counter\install-agent.ps1`.
 
-On the Counter PC, open **PowerShell as administrator** (Start → type PowerShell → right-click → Run as administrator)
-and make the program folder. Replace `CounterUser` with the counter's Windows user name:
+On the Counter PC copy both into one folder, for example `C:\Setup`.
 
-```powershell
-New-Item -ItemType Directory -Force "C:\NagarajuPrintAgent" | Out-Null
-```
+## Step 5. Install (administrator, once)
 
-```powershell
-icacls "C:\NagarajuPrintAgent" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "CounterUser:(OI)(CI)M"
-```
-
-Copy `nagaraju-print-agent.exe` into `C:\NagarajuPrintAgent`.
-
-## Step 5. Lock the settings folder (still in the administrator PowerShell)
-
-The settings file holds the printer token, so only the counter user, administrators and Windows may read it:
+Open **PowerShell as administrator** (Start → type PowerShell → right-click → **Run as administrator**). Replace
+`CounterUser` with the counter's Windows user name:
 
 ```powershell
-New-Item -ItemType Directory -Force "$env:ProgramData\NagarajuPrintAgent" | Out-Null
+cd C:\Setup
 ```
 
 ```powershell
-icacls "$env:ProgramData\NagarajuPrintAgent" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "CounterUser:(OI)(CI)M"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-agent.ps1 -Machine -CounterUser CounterUser -AgentExe .\nagaraju-print-agent.exe
 ```
 
-Close the administrator PowerShell.
+It does, and prints a line for each:
+
+- `C:\NagarajuPrintAgent\agent.exe`, in a folder only Windows, administrators and the counter user can use (the
+  counter user may change it so the agent can update itself).
+- The settings folder `C:\ProgramData\NagarajuPrintAgent`, locked the same way (RT-10).
+- A Windows Defender exclusion for `C:\NagarajuPrintAgent` (the self-update downloads and runs the new agent there).
+- The scheduled task **Nagaraju Print Agent**: starts the agent when the counter user signs in, on their screen
+  (the alert pill and alarm need it), and restarts it within a minute if it ever stops with an error.
+
+It ends with `Installed print agent … for CounterUser.` Running it again is safe. Close the administrator PowerShell.
 
 ## Step 6. Create the printer token in Admin
 
 1. Sign in at https://order.bangaruvakili.in/admin and open **Staff** (`/admin/staff`).
 2. Find **Print-Agent Machine Tokens (#78/#79)**.
 3. In **Print-Agent Host Label** type a name for this PC, for example `Counter PC 1`. Click **Mint Token (#78)**.
-4. Click **Copy Token**. The token is shown **only once**. Do not paste it anywhere except the next step.
+4. Click **Copy Token**. The token is shown **only once**. Do not paste it anywhere; the next step reads it from the
+   clipboard.
 
-## Step 7. Save the token safely and write the settings file
+## Step 7. Save the token and the printer addresses (as the counter user)
 
-Sign in to Windows **as the counter user** (`CounterUser`) and open a normal PowerShell (not administrator). The token
-can only be unlocked by the Windows user who saves it, so this step must be done as the counter user.
+Sign in to Windows **as the counter user** and open a normal PowerShell (not administrator). The token is encrypted
+for this Windows user only, so this step must be done as the counter user. Use the two IPs from Step 2:
 
-1. Turn the copied token into an encrypted blob:
+```powershell
+cd C:\Setup
+```
 
-   ```powershell
-   Get-Clipboard | & "C:\NagarajuPrintAgent\nagaraju-print-agent.exe" --protect-token
-   ```
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-agent.ps1 -User -CounterBillIp 192.168.1.50 -KitchenKotIp 192.168.1.51
+```
 
-   It prints one long line. Copy that line (it is encrypted; it is useless on another PC or user).
+It reads the token from the clipboard, encrypts it, **clears the clipboard**, writes
+`C:\ProgramData\NagarajuPrintAgent\config.json`, and checks it (`config OK`). The token is never shown on screen.
+Running it again needs `-Force` (it will not overwrite a working config by accident).
 
-2. Clear the clipboard:
-
-   ```powershell
-   Set-Clipboard -Value ' '
-   ```
-
-3. Open Notepad, paste the text below, and fill in the two printer IPs and the long line from step 1:
-
-   ```json
-   {
-     "wss_url": "wss://order.bangaruvakili.in/api/wss/print-agent",
-     "counter_bill_ip": "192.168.1.50",
-     "counter_bill_port": 9100,
-     "kitchen_kot_ip": "192.168.1.51",
-     "kitchen_kot_port": 9100,
-     "device_api_token_dpapi_b64": "PASTE_THE_LONG_LINE_HERE",
-     "dev_plaintext_token": "",
-     "update_manifest_url": "",
-     "agent_ed25519_public_key": ""
-   }
-   ```
-
-4. **File → Save As**: folder `C:\ProgramData\NagarajuPrintAgent`, file name `config.json`, **Save as type: All
-   files**, **Encoding: ANSI** (not UTF-8 with BOM). Make sure it is not saved as `config.json.txt`.
-
-5. Check the file:
-
-   ```powershell
-   & "C:\NagarajuPrintAgent\nagaraju-print-agent.exe" --check-config
-   ```
-
-   It must finish without an error. An error names the field to fix.
+Copy-paste mistakes it catches: an empty clipboard, a token that is not a printer token, a printer IP that is not on
+the local network, and the same address for both printers.
 
 ## Step 8. Start the agent and test both printers
 
-1. Start it (as the counter user):
-
-   ```powershell
-   & "C:\NagarajuPrintAgent\nagaraju-print-agent.exe"
-   ```
-
-   Leave the window open. After a few seconds the log shows `print hub connected`.
-
+1. Sign out of Windows and sign in again as the counter user. The agent starts by itself (a console window opens;
+   leave it open, minimised). After a few seconds its log shows `print hub connected`.
 2. On the Counter PC open **http://127.0.0.1:9191** (exactly this address).
 3. If you did not find the IPs in Step 2: click **Scan the LAN for printers**, wait up to a minute, and note the IPs
    it lists. Then under the printer addresses choose **Counter Bill** or **Kitchen KOT**, type the IP, port `9100`,
@@ -181,34 +150,21 @@ can only be unlocked by the Windows user who saves it, so this step must be done
      **3 beeps**.
 5. Wrong printer? The two addresses are swapped: swap them on the 9191 page (**Save address**) and test again.
 
-## Step 9. Start the agent automatically when the counter user signs in
+Only one agent runs at a time: if you start `agent.exe` by hand while it is already running, the second copy logs
+`another print agent is already running for this config; exiting` and closes (BD-119).
 
-Open **PowerShell as administrator** again and run these lines one by one (replace `CounterUser`):
+## Step 9. Sign in automatically after a power cut (Autologon, RT-06)
 
-```powershell
-$a = New-ScheduledTaskAction -Execute "C:\NagarajuPrintAgent\nagaraju-print-agent.exe" -WorkingDirectory "C:\NagarajuPrintAgent"
-```
+After a power cut the PC must reach the counter user's desktop with nobody at the keyboard, or the agent never starts.
+Microsoft's **Sysinternals Autologon** does this and stores the password encrypted (not in plain text).
 
-```powershell
-$t = New-ScheduledTaskTrigger -AtLogOn -User "CounterUser"
-```
+1. Download Autologon from Microsoft: https://learn.microsoft.com/sysinternals/downloads/autologon
+2. Run `Autologon64.exe` as administrator. Enter the counter user's name, `.` as the domain (a local account) and
+   their Windows password. Click **Enable**.
+3. In the PC's BIOS/UEFI set **Restore on AC power loss** (also called **AC Back** or **After Power Failure**) to
+   **Power On**, so the PC switches itself on when power returns. The menu name differs by maker.
 
-```powershell
-$p = New-ScheduledTaskPrincipal -UserId "CounterUser" -LogonType Interactive -RunLevel Limited
-```
-
-```powershell
-$s = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-```
-
-```powershell
-Register-ScheduledTask -TaskName "Nagaraju Print Agent" -Action $a -Trigger $t -Principal $p -Settings $s
-```
-
-Close the agent window from Step 8, sign out of Windows and sign in again as the counter user. The agent must start by
-itself: open http://127.0.0.1:9191 to check. If the agent ever stops, Windows restarts it within a minute.
-
-(The Slice 4.9 install script will do Steps 4, 5 and 9 in one go; until then use these commands.)
+Keep the counter user a normal (not administrator) account: anyone at the counter can use the desktop.
 
 ## Step 10. One real order end to end
 
@@ -219,10 +175,24 @@ itself: open http://127.0.0.1:9191 to check. If the agent ever stops, Windows re
 4. Click a rider under **Assign Rider & Print Bill**: the bill prints at the **counter**, headed
    `DIRECT DELIVERY - TAX INVOICE`.
 
-## Step 11. Power-cut test
+## Step 11. Power-cut drill (AT-06, RT-06)
 
-Switch off both printers and the router, wait one minute, switch them on, and wait two minutes. Repeat the two test
-prints from Step 8. If both still print, the IP reservations hold and setup is done.
+Do this with the store closed and one test order ready on a phone.
+
+1. Note the time. Switch off the **mains** to the Counter PC, both printers and the router together (pull the plugs or
+   use the switchboard), as a real power cut would.
+2. Wait one minute, then switch the power back on. **Do not touch the keyboard or mouse.**
+3. Write down when each of these happens:
+   - [ ] The PC switches itself on (BIOS setting from Step 9).
+   - [ ] Windows signs the counter user in by itself (Autologon).
+   - [ ] The agent window opens and shows `print hub connected`.
+   - [ ] On http://127.0.0.1:9191 both printers show `ONLINE`.
+4. Place the test order and accept it on the Counter: the KOT prints in the kitchen (3 beeps), then assign a rider:
+   the bill prints at the counter.
+
+**Pass:** printing works again within a few minutes of power returning (router and PC boot time), with nobody signing
+in. Record the date, the times above and who did it in `docs/plans/SLICE_3_EXIT_CHECKLIST.md` drill **M5**.
+If the PC stays off, fix the BIOS setting; if it stops at the sign-in screen, redo Autologon (Step 9).
 
 ---
 
@@ -230,12 +200,13 @@ prints from Step 8. If both still print, the IP reservations hold and setup is d
 
 - [ ] Both printers labelled, on LAN, with reserved IPs (Step 3)
 - [ ] `Test-NetConnection … -Port 9100` succeeds for both
-- [ ] `--check-config` passes; the log shows `print hub connected`
+- [ ] Installer `-Machine` and `-User` both finished; the log shows `print hub connected`
 - [ ] Counter test print: counter printer only, no beep
 - [ ] Kitchen test print: kitchen printer only, 3 beeps
-- [ ] Agent starts by itself after signing in again (Step 9)
+- [ ] Agent starts by itself after signing in again (Step 8)
 - [ ] A real order prints the KOT in the kitchen and the bill at the counter (Step 10)
-- [ ] Both still print after the power-cut test (Step 11)
+- [ ] Autologon and the BIOS power-on setting are done (Step 9)
+- [ ] Power-cut drill passed with nobody at the keyboard (Step 11, drill M5)
 
 ## If something goes wrong
 

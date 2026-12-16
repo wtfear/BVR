@@ -133,6 +133,14 @@ jobs:
         env:
           CGO_ENABLED: '1'
       - run: go tool govulncheck ./...
+      # BD-119 (Slice 4.9): the Counter PC installer's administrator part on a real Windows host, up to the scheduled
+      # task (throwaway user and folders, removed afterwards). Windows PowerShell 5.1, as on the Counter PC.
+      - name: Counter PC installer (install-agent.ps1 -Machine)
+        shell: powershell
+        run: |
+          go build -o "$env:RUNNER_TEMP\agent.exe" ./cmd/agent
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & ..\..\infra\counter\test-install-agent.ps1 -AgentExe "$env:RUNNER_TEMP\agent.exe"
 
   gitleaks:
     name: secret scan (gitleaks)
