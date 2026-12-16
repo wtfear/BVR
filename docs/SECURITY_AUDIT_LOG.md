@@ -853,3 +853,11 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Security headers | PASS | A new CSP can no longer be left on disk but not loaded: every deploy reloads Caddy. |
 | Residual | ACCEPTED | As in BD-115, the deploy key can ship any commit, including host scripts run as root. |
 | S1-S6, S8-S10 | N/A | No auth, SQL, webhook or realtime change. |
+
+## 2026-12-16: Admin settings and staff edit forms (BD-128)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Inputs | PASS | Web only. The server contract (`SettingsPutBodySchema`, `StaffPatchBodySchema`) is unchanged and still refuses unknown fields; the forms are now typed with it. Tests failed first (`contractAlignment.test.tsx`). |
+| Privacy | PASS | No real GSTIN, licence or phone in code, tests or docs; the real values go into live settings and GitHub environment variables. |
+| Auth, SQL, webhooks, uploads, realtime | N/A | Not touched. |

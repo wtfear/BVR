@@ -8,6 +8,7 @@ import type {
   OverrideMode,
   PrintSlipConfig,
   StoreSchedules,
+  StoreSettings,
   StoreShift,
 } from '../../api/types';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
@@ -22,6 +23,23 @@ import {
   todayIstDateInput,
   validatePrintSlipConfig,
 } from './adminUtils';
+
+/** The same value, whatever order the keys are in (the database keeps its own). */
+function same(a: unknown, b: unknown): boolean {
+  const flat = (v: unknown): string =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? `{${Object.entries(v).filter(([, x]) => x !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => `${k}:${flat(x)}`).join()}}`
+      : JSON.stringify(v);
+  return flat(a) === flat(b);
+}
+
+/** "98480 12345" or "+91 98480 12345" → +919848012345; anything else goes as typed and the server says no. */
+function phoneE164(typed: string): string {
+  const digits = typed.replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '');
+  return digits.length === 10 ? `+91${digits}` : typed.trim();
+}
+
+const NO_LEGAL = { legal_name: '', trade_name: '', address_line: '', gstin: '', fssai_number: '', support_phone: '', grievance_name: '', grievance_email: '', grievance_phone: '' };
 
 /** A shift whose close is at or before its open runs into the next morning (adminStore.ts:L17). */
 const crossesMidnight = (s: StoreShift) => s.close_time_ist <= s.open_time_ist;
@@ -63,6 +81,7 @@ function buildDefaultShifts(): StoreShift[] {
   ]);
 }
 
+/** Blank = the built-in slip (layouts.ts); the numbers are the ones it uses. */
 function defaultSlipDraft(): {
   header_name: string;
   address_line: string;
@@ -78,17 +97,17 @@ function defaultSlipDraft(): {
   kot_copies: number;
 } {
   return {
-    header_name: 'BANGARU VAKILI - NAGARAJU RESTAURANT',
-    address_line: 'Nalgonda, Telangana',
-    phone_line: 'Support: 90000 00000',
+    header_name: '',
+    address_line: '',
+    phone_line: '',
     support_url: '',
-    footer_lines_text: 'Thank you for ordering direct!\nFresh from Nalgonda kitchen',
+    footer_lines_text: '',
     show_note: true,
     show_landmark: true,
-    kot_title: 'KITCHEN ORDER TICKET',
-    kot_footer_line: 'CHECK ITEMS BEFORE PACKING',
-    kot_beeps: 2,
-    kot_length: 3,
+    kot_title: '',
+    kot_footer_line: '',
+    kot_beeps: 3,
+    kot_length: 2,
     kot_copies: 1,
   };
 }
@@ -121,19 +140,16 @@ export function AdminDashboardPage() {
 
   // Settings (#71 / #72)
   const [kitchenMode, setKitchenMode] = useState<KitchenMode>('PRINTER_KOT');
-  const [kotSlaSec, setKotSlaSec] = useState(90);
-  const [kotMaxAgeMin, setKotMaxAgeMin] = useState(15);
   const [movInr, setMovInr] = useState(149);
   const [deliveryFeeInr, setDeliveryFeeInr] = useState(25);
-  const [freeDeliveryInr, setFreeDeliveryInr] = useState(399);
+  const [freeDeliveryInr, setFreeDeliveryInr] = useState('399'); // blank = never free
   const [codCapInr, setCodCapInr] = useState(1500);
   const [gstRatePct, setGstRatePct] = useState(5);
-  const [gstMode, setGstMode] = useState('INCLUSIVE');
-  const [legalTradeName, setLegalTradeName] = useState('Nagaraju Restaurant');
-  const [legalGstin, setLegalGstin] = useState('');
-  const [legalFssai, setLegalFssai] = useState('');
+  const [legal, setLegal] = useState(NO_LEGAL);
   const [slipDraft, setSlipDraft] = useState(defaultSlipDraft);
-  const [rawSettingsKeys, setRawSettingsKeys] = useState<Record<string, unknown>>({});
+  /** What the server holds (#71): a save starts from it and sends only the parts that differ. */
+  const [saved, setSaved] = useState<Partial<StoreSettings>>({});
+  const [savedSlip, setSavedSlip] = useState(defaultSlipDraft);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -143,10 +159,7 @@ export function AdminDashboardPage() {
       apiClient.get<ManualOverrideResponse>('/admin/store/overrides', { staffAuth: true }),
       apiClient.get<StoreSchedules>('/admin/store/schedules', { staffAuth: true }),
       apiClient.get<DateOverridesResponse>('/admin/store/date-overrides', { staffAuth: true }),
-      apiClient.get<{ settings?: Record<string, unknown> } & Record<string, unknown>>(
-        '/admin/settings',
-        { staffAuth: true },
-      ),
+      apiClient.get<{ settings: Partial<StoreSettings> }>('/admin/settings', { staffAuth: true }),
     ]);
 
     // A-3 overrides
@@ -177,67 +190,52 @@ export function AdminDashboardPage() {
     // #71 settings
     const rSet = results[3];
     if (rSet.status === 'fulfilled') {
-      const bag =
-        rSet.value.settings && typeof rSet.value.settings === 'object'
-          ? (rSet.value.settings as Record<string, unknown>)
-          : (rSet.value as Record<string, unknown>);
-      setRawSettingsKeys(bag);
+      const bag = rSet.value.settings;
+      setSaved(bag);
+      if (bag.kitchen_mode?.mode) setKitchenMode(bag.kitchen_mode.mode);
 
-      const km = bag['kitchen_mode'] as Record<string, unknown> | undefined;
-      if (km) {
-        if (km['mode'] === 'PRINTER_KOT' || km['mode'] === 'KDS') setKitchenMode(km['mode']);
-        if (typeof km['kot_print_sla_sec'] === 'number') setKotSlaSec(km['kot_print_sla_sec']);
-        if (typeof km['kot_reprint_max_age_min'] === 'number') {
-          setKotMaxAgeMin(km['kot_reprint_max_age_min']);
-        }
+      const pd = bag.pricing_defaults;
+      if (pd?.default_min_order_value_paise !== undefined) {
+        setMovInr(pd.default_min_order_value_paise / 100);
+        setDeliveryFeeInr(pd.default_delivery_fee_paise / 100);
+        setFreeDeliveryInr(pd.default_free_delivery_above_paise === null ? '' : String(pd.default_free_delivery_above_paise / 100));
+        setCodCapInr(pd.max_cod_order_value_paise / 100);
       }
+      if (bag.tax_config?.gst_rate_bps !== undefined) setGstRatePct(bag.tax_config.gst_rate_bps / 100);
 
-      const pd = bag['pricing_defaults'] as Record<string, unknown> | undefined;
-      if (pd) {
-        if (typeof pd['mov_paise'] === 'number') setMovInr(Math.round(pd['mov_paise'] / 100));
-        if (typeof pd['delivery_fee_paise'] === 'number') {
-          setDeliveryFeeInr(Math.round(pd['delivery_fee_paise'] / 100));
-        }
-        if (typeof pd['free_delivery_threshold_paise'] === 'number') {
-          setFreeDeliveryInr(Math.round(pd['free_delivery_threshold_paise'] / 100));
-        }
-        if (typeof pd['cod_cap_paise'] === 'number') {
-          setCodCapInr(Math.round(pd['cod_cap_paise'] / 100));
-        }
-      }
-
-      const tc = bag['tax_config'] as Record<string, unknown> | undefined;
-      if (tc) {
-        if (typeof tc['gst_mode'] === 'string') setGstMode(tc['gst_mode']);
-        if (typeof tc['rate_pct'] === 'number') setGstRatePct(tc['rate_pct']);
-      }
-
-      const ml = bag['merchant_legal'] as Record<string, unknown> | undefined;
+      const ml = bag.merchant_legal;
       if (ml) {
-        if (typeof ml['trade_name'] === 'string') setLegalTradeName(ml['trade_name']);
-        if (typeof ml['gstin'] === 'string') setLegalGstin(ml['gstin']);
-        if (typeof ml['fssai'] === 'string') setLegalFssai(ml['fssai']);
+        setLegal({
+          legal_name: ml.legal_name ?? '',
+          trade_name: ml.trade_name ?? '',
+          address_line: ml.address_line ?? '',
+          gstin: ml.gstin ?? '',
+          fssai_number: ml.fssai_number ?? '',
+          support_phone: ml.support_phone_e164 ?? '',
+          grievance_name: ml.grievance_officer?.name ?? '',
+          grievance_email: ml.grievance_officer?.email ?? '',
+          grievance_phone: ml.grievance_officer?.phone_e164 ?? '',
+        });
       }
 
-      const psc = bag['print_slip_config'] as PrintSlipConfig | undefined;
-      if (psc) {
-        setSlipDraft((prev) => ({
-          header_name: psc.bill?.header_name ?? prev.header_name,
-          address_line: psc.bill?.address_line ?? prev.address_line,
-          phone_line: psc.bill?.phone_line ?? prev.phone_line,
-          support_url: psc.bill?.support_url ?? prev.support_url,
-          footer_lines_text: psc.bill?.footer_lines
-            ? psc.bill.footer_lines.join('\n')
-            : prev.footer_lines_text,
-          show_note: psc.bill?.show_note ?? prev.show_note,
-          show_landmark: psc.bill?.show_landmark ?? prev.show_landmark,
-          kot_title: psc.kot?.title ?? prev.kot_title,
-          kot_footer_line: psc.kot?.footer_line ?? prev.kot_footer_line,
-          kot_beeps: psc.kot?.buzzer?.beeps ?? prev.kot_beeps,
-          kot_length: psc.kot?.buzzer?.length ?? prev.kot_length,
-          kot_copies: psc.kot?.copies ?? prev.kot_copies,
-        }));
-      }
+      const psc = bag.print_slip_config;
+      const d = defaultSlipDraft();
+      const slip = {
+        header_name: psc?.bill?.header_name ?? d.header_name,
+        address_line: psc?.bill?.address_line ?? d.address_line,
+        phone_line: psc?.bill?.phone_line ?? d.phone_line,
+        support_url: psc?.bill?.support_url ?? d.support_url,
+        footer_lines_text: psc?.bill?.footer_lines?.join('\n') ?? d.footer_lines_text,
+        show_note: psc?.bill?.show_note ?? d.show_note,
+        show_landmark: psc?.bill?.show_landmark ?? d.show_landmark,
+        kot_title: psc?.kot?.title ?? d.kot_title,
+        kot_footer_line: psc?.kot?.footer_line ?? d.kot_footer_line,
+        kot_beeps: psc?.kot?.buzzer?.beeps ?? d.kot_beeps,
+        kot_length: psc?.kot?.buzzer?.length ?? d.kot_length,
+        kot_copies: psc?.kot?.copies ?? d.kot_copies,
+      };
+      setSlipDraft(slip);
+      setSavedSlip(slip);
     } else if (isPendingEndpointError(rSet.reason)) {
       nextPending['#71'] = true;
     }
@@ -411,36 +409,50 @@ export function AdminDashboardPage() {
       setActionMsg({ kind: 'err', text: firstSlipErr });
       return;
     }
+    // A part is saved whole (settings.ts #72), so each starts from what the server holds; an unchanged part is not sent.
+    const now: Partial<StoreSettings> = {
+      ...(saved.kitchen_mode ? { kitchen_mode: { ...saved.kitchen_mode, mode: kitchenMode } } : {}),
+      ...(saved.pricing_defaults
+        ? {
+            pricing_defaults: {
+              ...saved.pricing_defaults,
+              default_min_order_value_paise: Math.round(movInr * 100),
+              default_delivery_fee_paise: Math.round(deliveryFeeInr * 100),
+              default_free_delivery_above_paise: freeDeliveryInr.trim() === '' ? null : Math.round(Number(freeDeliveryInr) * 100),
+              max_cod_order_value_paise: Math.round(codCapInr * 100),
+            },
+          }
+        : {}),
+      ...(saved.tax_config ? { tax_config: { ...saved.tax_config, gst_rate_bps: Math.round(gstRatePct * 100) } } : {}),
+      ...(saved.merchant_legal
+        ? {
+            merchant_legal: {
+              legal_name: legal.legal_name.trim(),
+              trade_name: legal.trade_name.trim(),
+              address_line: legal.address_line.trim(),
+              gstin: legal.gstin.replace(/\s/g, '').toUpperCase(),
+              fssai_number: legal.fssai_number.replace(/\s/g, ''),
+              support_phone_e164: phoneE164(legal.support_phone),
+              grievance_officer: { name: legal.grievance_name.trim(), email: legal.grievance_email.trim(), phone_e164: phoneE164(legal.grievance_phone) },
+            },
+          }
+        : {}),
+    };
+    const payload = Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(v, saved[k as keyof StoreSettings]))) as Partial<StoreSettings>;
+    if (!same(slipDraft, savedSlip)) payload.print_slip_config = buildPrintSlipConfig();
+    if (Object.keys(payload).length === 0) {
+      setActionMsg({ kind: 'ok', text: 'Nothing has changed, so nothing was saved.' });
+      return;
+    }
     setBusyKey('save-settings');
     setActionMsg(null);
     try {
-      const payload = {
-        kitchen_mode: {
-          mode: kitchenMode,
-          kot_print_sla_sec: Math.max(15, Math.trunc(kotSlaSec)),
-          kot_reprint_max_age_min: Math.max(1, Math.trunc(kotMaxAgeMin)),
-        },
-        pricing_defaults: {
-          mov_paise: Math.max(0, Math.round(movInr * 100)),
-          delivery_fee_paise: Math.max(0, Math.round(deliveryFeeInr * 100)),
-          free_delivery_threshold_paise: Math.max(0, Math.round(freeDeliveryInr * 100)),
-          cod_cap_paise: Math.max(0, Math.round(codCapInr * 100)),
-        },
-        tax_config: {
-          gst_mode: gstMode,
-          rate_pct: gstRatePct,
-        },
-        merchant_legal: {
-          trade_name: legalTradeName.trim(),
-          ...(legalGstin.trim() ? { gstin: legalGstin.trim() } : {}),
-          ...(legalFssai.trim() ? { fssai: legalFssai.trim() } : {}),
-        },
-        print_slip_config: buildPrintSlipConfig(),
-      };
       await apiClient.put('/admin/settings', payload, { staffAuth: true });
+      setSaved((p) => ({ ...p, ...payload }));
+      setSavedSlip(slipDraft);
       setActionMsg({
         kind: 'ok',
-        text: 'Runtime kitchen mode, pricing defaults & thermal slip config saved.',
+        text: 'Settings saved. New orders and bills use them from now on.',
       });
       await refreshStoreAvailability();
     } catch (err) {
@@ -502,7 +514,7 @@ export function AdminDashboardPage() {
           </p>
           <p className="m-0 mt-1 text-xl font-extrabold text-burnt-brown">{kitchenMode}</p>
           <p className="m-0 mt-1 text-xs text-muted-ink tabular-nums">
-            KOT SLA: {kotSlaSec}s · Max reprint: {kotMaxAgeMin}m
+            KOT SLA: 90s · Max reprint: 15m
           </p>
         </div>
 
@@ -514,7 +526,7 @@ export function AdminDashboardPage() {
             MOV {formatInr(movInr * 100)} · COD ≤ {formatInr(codCapInr * 100)}
           </p>
           <p className="m-0 mt-1 text-xs text-muted-ink tabular-nums">
-            Fee {formatInr(deliveryFeeInr * 100)} · Free ≥ {formatInr(freeDeliveryInr * 100)}
+            Fee {formatInr(deliveryFeeInr * 100)} · {freeDeliveryInr.trim() === '' ? 'Never free' : `Free ≥ ${formatInr(Number(freeDeliveryInr) * 100)}`}
           </p>
         </div>
 
@@ -979,30 +991,9 @@ export function AdminDashboardPage() {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-xs font-bold">
-                    KOT SLA (sec)
-                    <input
-                      type="number"
-                      min={15}
-                      max={600}
-                      value={kotSlaSec}
-                      onChange={(e) => setKotSlaSec(Number(e.target.value) || 90)}
-                      className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold">
-                    Reprint Max Age (m)
-                    <input
-                      type="number"
-                      min={1}
-                      max={180}
-                      value={kotMaxAgeMin}
-                      onChange={(e) => setKotMaxAgeMin(Number(e.target.value) || 15)}
-                      className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
-                    />
-                  </label>
-                </div>
+                <p className="m-0 text-xs text-muted-ink">
+                  Fixed: an unprinted kitchen slip raises the alarm after 90 seconds; a slip can be reprinted for 15 minutes.
+                </p>
               </div>
 
               <div className="rounded-lg border border-antique-gold/35 bg-warm-ivory/50 p-4 space-y-3">
@@ -1015,6 +1006,7 @@ export function AdminDashboardPage() {
                     <input
                       type="number"
                       min={0}
+                      step="any"
                       value={movInr}
                       onChange={(e) => setMovInr(Number(e.target.value) || 0)}
                       className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
@@ -1025,6 +1017,7 @@ export function AdminDashboardPage() {
                     <input
                       type="number"
                       min={0}
+                      step="any"
                       value={deliveryFeeInr}
                       onChange={(e) => setDeliveryFeeInr(Number(e.target.value) || 0)}
                       className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
@@ -1035,8 +1028,10 @@ export function AdminDashboardPage() {
                     <input
                       type="number"
                       min={0}
+                      step="any"
+                      placeholder="Never free"
                       value={freeDeliveryInr}
-                      onChange={(e) => setFreeDeliveryInr(Number(e.target.value) || 0)}
+                      onChange={(e) => setFreeDeliveryInr(e.target.value)}
                       className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
                     />
                   </label>
@@ -1045,6 +1040,7 @@ export function AdminDashboardPage() {
                     <input
                       type="number"
                       min={0}
+                      step="any"
                       value={codCapInr}
                       onChange={(e) => setCodCapInr(Number(e.target.value) || 0)}
                       className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
@@ -1058,62 +1054,105 @@ export function AdminDashboardPage() {
                   Merchant Legal & GST Config
                 </h3>
                 <label className="block font-bold">
-                  Trade Name
+                  Legal Name (as on the GST certificate)
                   <input
                     type="text"
-                    value={legalTradeName}
-                    onChange={(e) => setLegalTradeName(e.target.value)}
+                    value={legal.legal_name}
+                    onChange={(e) => setLegal((p) => ({ ...p, legal_name: e.target.value }))}
                     className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
                   />
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block font-bold">
-                    GST Mode
-                    <select
-                      value={gstMode}
-                      onChange={(e) => setGstMode(e.target.value)}
-                      className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2 py-1.5"
-                    >
-                      <option value="INCLUSIVE">INCLUSIVE</option>
-                      <option value="EXCLUSIVE">EXCLUSIVE</option>
-                      <option value="COMPOSITION">COMPOSITION</option>
-                      <option value="UNREGISTERED">UNREGISTERED</option>
-                    </select>
-                  </label>
-                  <label className="block font-bold">
-                    GST Rate (%)
-                    <input
-                      type="number"
-                      min={0}
-                      max={28}
-                      value={gstRatePct}
-                      onChange={(e) => setGstRatePct(Number(e.target.value) || 0)}
-                      className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block font-bold">
-                    GSTIN
-                    <input
-                      type="text"
-                      value={legalGstin}
-                      onChange={(e) => setLegalGstin(e.target.value)}
-                      placeholder="36XXXXX..."
-                      className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 font-mono"
-                    />
-                  </label>
-                  <label className="block font-bold">
-                    FSSAI License
-                    <input
-                      type="text"
-                      value={legalFssai}
-                      onChange={(e) => setLegalFssai(e.target.value)}
-                      placeholder="136XXXXXXXXXXX"
-                      className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 font-mono"
-                    />
-                  </label>
-                </div>
+                <label className="block font-bold">
+                  Trade Name
+                  <input
+                    type="text"
+                    value={legal.trade_name}
+                    onChange={(e) => setLegal((p) => ({ ...p, trade_name: e.target.value }))}
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  Address on Bills
+                  <input
+                    type="text"
+                    value={legal.address_line}
+                    onChange={(e) => setLegal((p) => ({ ...p, address_line: e.target.value }))}
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  GSTIN
+                  <input
+                    type="text"
+                    value={legal.gstin}
+                    onChange={(e) => setLegal((p) => ({ ...p, gstin: e.target.value }))}
+                    placeholder="15 characters"
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  FSSAI License
+                  <input
+                    type="text"
+                    value={legal.fssai_number}
+                    onChange={(e) => setLegal((p) => ({ ...p, fssai_number: e.target.value }))}
+                    inputMode="numeric"
+                    placeholder="14 digits"
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  Support Phone
+                  <input
+                    type="text"
+                    value={legal.support_phone}
+                    onChange={(e) => setLegal((p) => ({ ...p, support_phone: e.target.value }))}
+                    inputMode="tel"
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  Grievance Officer
+                  <input
+                    type="text"
+                    value={legal.grievance_name}
+                    onChange={(e) => setLegal((p) => ({ ...p, grievance_name: e.target.value }))}
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  Grievance Email
+                  <input
+                    type="text"
+                    value={legal.grievance_email}
+                    onChange={(e) => setLegal((p) => ({ ...p, grievance_email: e.target.value }))}
+                    inputMode="email"
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  Grievance Phone
+                  <input
+                    type="text"
+                    value={legal.grievance_phone}
+                    onChange={(e) => setLegal((p) => ({ ...p, grievance_phone: e.target.value }))}
+                    inputMode="tel"
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5"
+                  />
+                </label>
+                <label className="block font-bold">
+                  GST Rate (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={28}
+                    step="any"
+                    value={gstRatePct}
+                    onChange={(e) => setGstRatePct(Number(e.target.value) || 0)}
+                    className="mt-1 w-full rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1.5 tabular-nums"
+                  />
+                </label>
+                <p className="m-0 text-muted-ink">Menu prices include GST.</p>
               </div>
             </div>
 
@@ -1124,7 +1163,7 @@ export function AdminDashboardPage() {
                   Thermal ESC/POS Print Slip Config (`print_slip_config`)
                 </h3>
                 <p className="m-0 mt-0.5 text-xs text-muted-ink">
-                  Printable English ASCII only (`0x20–0x7E`). Bill lines cannot duplicate statutory GSTIN/FSSAI/payment strings; KOT lines cannot expose prices or phone numbers.
+                  Leave a line blank to print the built-in slip. Printable English ASCII only (`0x20–0x7E`). Bill lines cannot duplicate statutory GSTIN/FSSAI/payment strings; KOT lines cannot expose prices or phone numbers.
                 </p>
               </div>
 
@@ -1309,13 +1348,13 @@ export function AdminDashboardPage() {
               </div>
             </div>
 
-            {Object.keys(rawSettingsKeys).length > 0 ? (
+            {Object.keys(saved).length > 0 ? (
               <details className="rounded-lg border border-antique-gold/30 bg-warm-ivory/40 p-3 text-xs">
                 <summary className="cursor-pointer font-bold text-muted-ink">
                   Raw Settings Snapshot from Backend
                 </summary>
                 <pre className="m-0 mt-2 overflow-x-auto font-mono text-[11px]">
-                  {JSON.stringify(rawSettingsKeys, null, 2)}
+                  {JSON.stringify(saved, null, 2)}
                 </pre>
               </details>
             ) : null}

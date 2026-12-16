@@ -528,6 +528,10 @@ export type BulkImportResponse = Infer<typeof C.BulkImportResponseSchema>;
 export type BillSlipConfig = C.BillSlipConfig;
 export type KotSlipConfig = C.KotSlipConfig;
 
+/** #71 / #72 (settings.ts). */
+export type StoreSettings = Infer<typeof C.StoreSettingsSchema>;
+/** #69: what the server takes. Switching an account off is #70. */
+export type StaffPatchBody = InferIn<typeof C.StaffPatchBodySchema>;
 export type PrintSlipConfig = Infer<typeof C.PrintSlipConfigSchema>;
 
 export type GstReportExportRow = Infer<typeof C.GstReportExportRowSchema>;

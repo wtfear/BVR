@@ -5,6 +5,7 @@ import type {
   AdminDeviceCreateBody,
   DeviceRole,
   PairingCode,
+  StaffPatchBody,
   StaffRole,
 } from '../../api/types';
 import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
@@ -65,7 +66,6 @@ export function AdminStaffDevicesPage() {
   const [editStaff, setEditStaff] = useState<StaffAccountRow | null>(null);
   const [editStaffName, setEditStaffName] = useState('');
   const [editStaffPin, setEditStaffPin] = useState('');
-  const [editStaffActive, setEditStaffActive] = useState(true);
 
   // Paired Browser Terminals (A-16..A-20)
   const [devices, setDevices] = useState<AdminDevice[]>([]);
@@ -175,19 +175,16 @@ export function AdminStaffDevicesPage() {
   const handleUpdateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editStaff) return;
-    const patch: Record<string, unknown> = {};
+    const patch: Partial<StaffPatchBody> = {};
     if (editStaffName.trim() && editStaffName.trim() !== editStaff.name) {
-      patch['name'] = editStaffName.trim();
+      patch.name = editStaffName.trim();
     }
     if (editStaffPin.trim()) {
       if (!/^\d{6}$/.test(editStaffPin.trim())) {
         setErrorMsg('Reset PIN must be exactly 6 digits.');
         return;
       }
-      patch['pin'] = editStaffPin.trim();
-    }
-    if (editStaff.is_active !== undefined && editStaffActive !== editStaff.is_active) {
-      patch['is_active'] = editStaffActive;
+      patch.pin = editStaffPin.trim();
     }
     if (Object.keys(patch).length === 0) {
       setEditStaff(null);
@@ -477,19 +474,20 @@ export function AdminStaffDevicesPage() {
                         </span>
                       </td>
                       <td className="p-2.5 text-right space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setErrorMsg(null);
-                            setEditStaff(s);
-                            setEditStaffName(s.name);
-                            setEditStaffPin('');
-                            setEditStaffActive(s.is_active !== false);
-                          }}
-                          className="rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1 font-bold"
-                        >
-                          Edit / Reset PIN
-                        </button>
+                        {s.is_active !== false ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorMsg(null);
+                              setEditStaff(s);
+                              setEditStaffName(s.name);
+                              setEditStaffPin('');
+                            }}
+                            className="rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1 font-bold"
+                          >
+                            Edit / Reset PIN
+                          </button>
+                        ) : null}
                         {s.is_active !== false ? (
                           <button
                             type="button"
@@ -857,14 +855,6 @@ export function AdminStaffDevicesPage() {
                 placeholder="••••••"
                 className="mt-1 w-full rounded-lg border border-antique-gold/50 px-3 py-2 font-mono tabular-nums"
               />
-            </label>
-            <label className="inline-flex items-center gap-2 font-bold">
-              <input
-                type="checkbox"
-                checked={editStaffActive}
-                onChange={(e) => setEditStaffActive(e.target.checked)}
-              />
-              <span>Account Active</span>
             </label>
             <div className="flex justify-end gap-2 pt-2">
               <button
