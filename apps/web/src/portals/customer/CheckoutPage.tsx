@@ -71,6 +71,17 @@ const NALGONDA_LOCALITIES = [
 
 const ADDRESS_LABELS: AddressLabel[] = ['Home', 'Work', 'Other'];
 
+// A session that will never take cart edits again: expired/abandoned (410, C1:L185), or refused by the cart route
+// because it is paying or already became an order (C1:L176-L178; only MENU..COD_OTP_PENDING are editable). The
+// customer is back on /checkout to change the cart, so a fresh session replaces it. ADDRESS_CHECK is transient
+// (system steps) and other refusals stay visible.
+const STATES_BEYOND_CART_EDITS: ReadonlySet<unknown> = new Set(['AWAITING_PAYMENT', 'LOCKED']);
+function isSessionBeyondCartEdits(err: unknown): boolean {
+  if (!(err instanceof ApiClientError)) return false;
+  if (err.code === 'SESSION_EXPIRED') return true;
+  return err.code === 'INVALID_STATE_TRANSITION' && STATES_BEYOND_CART_EDITS.has(err.details?.reason);
+}
+
 export function CheckoutPage() {
   const { locale, pickText } = useI18n();
   const copy = CUSTOMER_COPY[locale];
@@ -203,8 +214,9 @@ export function CheckoutPage() {
           }
           return activeSid;
         } catch (err) {
-          if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
+          if (isSessionBeyondCartEdits(err)) {
             setDetailsResult(null);
+            writeStoredPaymentAttempt(null); // any saved attempt belongs to the session being dropped
             const recreated = await apiClient.post<CreateSessionResponse>(
               '/checkout/sessions',
               {},

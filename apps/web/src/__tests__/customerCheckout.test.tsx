@@ -597,4 +597,85 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
       expect(postSpy.mock.calls.filter(([p]) => p === '/checkout/sessions').length).toBeGreaterThanOrEqual(2),
     );
   });
+// Owner sandbox test 2026-12-15: after a failed UPI payment the saved session stays AWAITING_PAYMENT (C1:L176-L177),
+  // which the cart route refuses (409 INVALID_STATE_TRANSITION, reason = status). Coming back to /checkout must not
+  // strand the customer: a session that can never take cart edits again is dropped for a fresh one.
+  it.each(['AWAITING_PAYMENT', 'LOCKED'])(
+    'a saved session stuck in %s is replaced by a fresh one on return to /checkout',
+    async (stuck) => {
+      window.history.replaceState({}, '', '/checkout');
+      seedCart(32000, 1);
+      writeStoredSessionId(SID_1);
+      writeStoredPaymentAttempt({ sid: SID_1, attempt_id: AID_1, gateway_order_id: 'cf-1', menu_version: 9 });
+
+      vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+        if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+        if (path === '/zones') return Promise.resolve({ zones: [] });
+        if (path === '/customer/me') return Promise.reject(new ApiClientError(401, 'UNAUTHORIZED', 'no session'));
+        throw new Error(`Unexpected GET ${path}`);
+      });
+      const patchSpy = vi.spyOn(apiClient, 'patch').mockImplementation((path) => {
+        if (path.includes(SID_1)) {
+          return Promise.reject(
+            new ApiClientError(409, 'INVALID_STATE_TRANSITION', "This action isn't allowed", { reason: stuck }),
+          );
+        }
+        return Promise.resolve({
+          session_id: SID_2, status: 'CART', menu_version: 9, lines: [], special_instructions: null, zone_id: null,
+          pricing: makePricing(32000), eta_min: 30, eta_label: '30 min', expires_at: '2099-01-01T00:00:00Z',
+        });
+      });
+      const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) => {
+        if (path === '/checkout/sessions') return Promise.resolve({ session_id: SID_2, menu_version: 9 });
+        throw new Error(`Unexpected POST ${path}`);
+      });
+
+      render(
+        <I18nProvider>
+          <CustomerCartProvider>
+            <CheckoutPage />
+          </CustomerCartProvider>
+        </I18nProvider>,
+      );
+
+      await waitFor(() => expect(readStoredSessionId()).toBe(SID_2));
+      expect(postSpy).toHaveBeenCalledWith('/checkout/sessions', {}, { staffAuth: false });
+      expect(patchSpy).toHaveBeenLastCalledWith(
+        `/checkout/sessions/${SID_2}/cart`,
+        expect.objectContaining({ items: [{ variant_id: VAR_FULL, qty: 1 }] }),
+        { staffAuth: false },
+      );
+      expect(readStoredPaymentAttempt()).toBeNull(); // the old attempt belongs to the dropped session
+      expect(screen.queryByText(/isn't allowed/i)).not.toBeInTheDocument();
+    },
+  );
+
+  it('a session refused for another reason keeps its id and shows the error (no silent new session)', async () => {
+    window.history.replaceState({}, '', '/checkout');
+    seedCart(32000, 1);
+    writeStoredSessionId(SID_1);
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [] });
+      if (path === '/customer/me') return Promise.reject(new ApiClientError(401, 'UNAUTHORIZED', 'no session'));
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    vi.spyOn(apiClient, 'patch').mockRejectedValue(
+      new ApiClientError(409, 'INVALID_STATE_TRANSITION', "This action isn't allowed", { reason: 'ADDRESS_CHECK' }),
+    );
+    const postSpy = vi.spyOn(apiClient, 'post');
+
+    render(
+      <I18nProvider>
+        <CustomerCartProvider>
+          <CheckoutPage />
+        </CustomerCartProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText(/isn't allowed/i);
+    expect(postSpy).not.toHaveBeenCalledWith('/checkout/sessions', {}, { staffAuth: false });
+    expect(readStoredSessionId()).toBe(SID_1);
+  });
 });
+
