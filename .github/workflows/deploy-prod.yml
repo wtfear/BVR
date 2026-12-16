@@ -120,7 +120,14 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build -f apps/api/Dockerfile -t "$IMAGE:$SHA" .
-          docker push "$IMAGE:$SHA"
+          # GHCR sometimes answers "unknown blob" while layers upload in parallel (runs of 2026-12-16). Layers that landed
+          # stay there, so pushing the same image again finishes it; a lasting fault still fails before the host is touched.
+          for try in 1 2 3 4 5; do
+            docker push "$IMAGE:$SHA" && break
+            if [ "$try" = 5 ]; then echo "::error::image push failed 5 times"; exit 1; fi
+            echo "::warning::image push attempt $try failed; trying again"
+            sleep $((try * 5))
+          done
           docker logout ghcr.io
 
       - name: AWS credentials through OIDC (D4; no stored AWS keys)
