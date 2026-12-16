@@ -131,7 +131,11 @@ export function AdminMenuPage() {
   const bulkInFlightRef = useRef(false);
   const bulkKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
+  // SLICE_4_PLAN 4.10: loadMenu must not depend on the selection it sets (that refetched #56 on open and on every dish
+  // click), and only the newest request may write the menu (an older, slower reply is dropped).
+  const loadSeqRef = useRef(0);
   const loadMenu = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setErrorMsg(null);
     setPendingNotice(false);
@@ -139,25 +143,23 @@ export function AdminMenuPage() {
       const data = await apiClient.get<AdminMenuResponse>('/admin/menu', {
         staffAuth: true,
       });
+      if (seq !== loadSeqRef.current) return;
       setMenu(data);
       const firstCat = data.categories[0];
-      if (!newItemCatId && firstCat) {
-        setNewItemCatId(firstCat.id);
-      }
-      if (!selectedItemId) {
-        const firstItem = data.categories.flatMap((c) => c.items)[0];
-        if (firstItem) setSelectedItemId(firstItem.id);
-      }
+      if (firstCat) setNewItemCatId((cur) => cur || firstCat.id);
+      const firstItem = data.categories.flatMap((c) => c.items)[0];
+      if (firstItem) setSelectedItemId((cur) => cur ?? firstItem.id);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       if (isPendingEndpointError(err)) {
         setPendingNotice(true);
       } else {
         setErrorMsg(extractAdminError(err).message);
       }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [newItemCatId, selectedItemId]);
+  }, []);
 
   useEffect(() => {
     void loadMenu();

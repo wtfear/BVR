@@ -1,4 +1,5 @@
-import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
@@ -607,5 +608,68 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       body: '{}',
     });
     expect(String(retryUrl)).toMatch(/^\/api\/admin\/reports\/gst-export\?/);
+  });
+});
+
+// SLICE_4_PLAN 4.10 (race found 2026-12-15): loadMenu depended on the selection it sets, so opening the page fetched
+// #56 twice, every dish click refetched the whole menu, and an older reply could overwrite a newer one.
+describe("AdminMenuPage loads the menu once and never lets an older reply win (4.10)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function twoItemMenu(version: number): AdminMenuResponse {
+    const m = makeAdminMenu();
+    m.menu_version = version;
+    const first = m.categories[0]!.items[0]!;
+    m.categories[0]!.items.push({ ...first, id: "item-2", sku: "MB", name: "Mutton Biryani", sort_order: 2,
+      variants: first.variants.map((v) => ({ ...v, id: "var-2" })) });
+    return m;
+  }
+
+  it("fetches #56 once on open and not again when another dish is selected", async () => {
+    const getSpy = vi.spyOn(apiClient, "get").mockImplementation((path) => {
+      if (path === "/admin/menu") return Promise.resolve(twoItemMenu(18));
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    const user = userEvent.setup();
+    render(
+      <I18nProvider>
+        <AdminMenuPage />
+      </I18nProvider>,
+    );
+    await screen.findByText(/menu_version: v18/i);
+    await waitFor(() => expect(screen.getByLabelText("Name (EN)")).toHaveValue("Chicken Dum Biryani"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(getSpy.mock.calls.filter(([p]) => p === "/admin/menu")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: /Mutton Biryani/ }));
+    await waitFor(() => expect(screen.getByLabelText("Name (EN)")).toHaveValue("Mutton Biryani"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(getSpy.mock.calls.filter(([p]) => p === "/admin/menu")).toHaveLength(1);
+  });
+
+  it("ignores a slow older #56 reply that arrives after a newer one", async () => {
+    // Every action button is disabled while one runs, so overlapping loads come from a remount: StrictMode runs the
+    // mount effect twice (two GETs in flight). The newer reply (v20) lands first; the older (v19) must not overwrite it.
+    const replies: Array<(m: AdminMenuResponse) => void> = [];
+    vi.spyOn(apiClient, "get").mockImplementation((path) => {
+      if (path !== "/admin/menu") throw new Error(`Unexpected GET ${path}`);
+      return new Promise<AdminMenuResponse>((resolve) => replies.push(resolve));
+    });
+    render(
+      <StrictMode>
+        <I18nProvider>
+          <AdminMenuPage />
+        </I18nProvider>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(replies).toHaveLength(2));
+    await act(async () => { replies[1]!(twoItemMenu(20)); });
+    await screen.findByText(/menu_version: v20/i);
+    await act(async () => { replies[0]!(twoItemMenu(19)); });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText(/menu_version: v20/i)).toBeInTheDocument();
+    expect(screen.queryByText(/menu_version: v19/i)).not.toBeInTheDocument();
   });
 });
