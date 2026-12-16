@@ -79,7 +79,9 @@ describe('#26 / #27 order reads (BD-R23)', () => {
     expect(JSON.stringify(full)).not.toMatch(/otp_(hash|salt|ciphertext|expires)|delivery_pin|status_token/);
     for (const r of [await call(KOT, 'GET', `/api/orders/${p.order}`), await call(KOT, 'GET', '/api/orders?limit=100')]) {
       expect(r.statusCode).toBe(200);
-      for (const secret of ['Lakshmi', p.phone, p.phone.slice(3), 'Prakasham', 'SBI Main', '4-2', RIDER, 'paise', p.token]) expect(r.body, secret).not.toContain(secret);
+      // The house number is checked as a JSON value ("4-2" with quotes): bare 4-2 also occurs inside random UUIDv7 ids
+      // (e.g. ...afd4-2008...), which made this test fail by chance (pre-push 2026-12-16).
+      for (const secret of ['Lakshmi', p.phone, p.phone.slice(3), 'Prakasham', 'SBI Main', '"4-2"', RIDER, 'paise', p.token]) expect(r.body, secret).not.toContain(secret);
     }
     expect(await kitchen()).toMatchObject({ special_instructions: 'less spicy', note_withheld: false });
     await note(`call ${p.phone.slice(3, 8)} ${p.phone.slice(8)} lakshmi devi`); // BD-59
