@@ -299,12 +299,18 @@ describe('#64 bulk import (PRD §3.6, Class A)', () => {
     expect((await get())['LNK-C']!.image_url).toBe(photo);
     expect((await get())['LNK-A']!.image_url).toBe(`${BASE}/menu/lnk-a.jpg`);
 
-    // the real launch file: every dish described, 249 of 256 with a photo, nothing on sale
+    // the real launch file (printed prices, BD-126) over the same dishes at a ₹1 placeholder: every dish described, 249 of
+    // 256 with a photo, all on sale, and each portion at its own price, plates that used to be one "Standard" included
     const launch = JSON.parse(await readFile(new URL('../../../packages/db/seed/menu_bangaruvakili.json', import.meta.url), 'utf8')) as MenuImportTemplate;
-    expect(good(await send(launch), 200, BulkImportResponseSchema)).toMatchObject({ categories_upserted: 21, items_upserted: 256, variants_upserted: 263 });
+    const old = structuredClone(launch);
+    for (const i of old.categories.flatMap((c) => c.items)) i.variants = [{ ...i.variants[0]!, sku_suffix: 'STD', label: 'Standard', price_paise: 100, is_default: true }];
+    good(await send(old), 200, BulkImportResponseSchema);
+    expect(good(await send(launch), 200, BulkImportResponseSchema)).toMatchObject({ categories_upserted: 21, items_upserted: 256, variants_upserted: 267 });
     const skus = new Set(launch.categories.flatMap((c) => c.items.map((i) => i.sku)));
     const live = (await menu()).categories.flatMap((c) => c.items).filter((i) => skus.has(i.sku ?? ''));
-    expect([live.length, live.filter((i) => i.description).length, live.filter((i) => i.image_url).length, live.filter((i) => i.is_available).length]).toEqual([256, 256, 249, 0]);
+    expect([live.length, live.filter((i) => i.description).length, live.filter((i) => i.image_url).length, live.filter((i) => i.is_available).length]).toEqual([256, 256, 249, 256]);
+    const portions = (x: { label: string; price_paise: number; is_default: boolean }[]) => x.map((v) => [v.label, v.price_paise, v.is_default]);
+    expect(Object.fromEntries(live.map((i) => [i.sku, portions(i.variants)]))).toEqual(Object.fromEntries(launch.categories.flatMap((c) => c.items.map((i) => [i.sku, portions(i.variants)]))));
   });
 
   it('a bad file writes nothing and says where; a large one fits; three at once end as one whole file', async () => {

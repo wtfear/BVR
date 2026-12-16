@@ -1,12 +1,13 @@
 # Bangaru Vakili menu: launch import
 
 The real menu comes from the 267 dish photos in Cloudinary (BD-102, BD-103, BD-104): **256 dishes in 21 categories,
-263 portions**. Prices, prep times, diet and Telugu names are set **in the Admin Portal**, not in a spreadsheet
-(owner 2026-12-15).
+267 portions**. Prices, portions and order come from the owner's printed menu (2026-12-16, BD-126) and are **live**.
+Prep times (15 min for now) and Telugu names are set in the Admin Portal.
 
 | File | What it is |
 |---|---|
-| `packages/db/seed/menu_bangaruvakili.json` | The import file. Every dish is **unavailable** at a ₹1 placeholder price, so nothing can be ordered until it is set up in the Admin Portal. |
+| `packages/db/seed/menu_bangaruvakili.json` | The import file: every dish on sale at its printed price. |
+| `docs/menu/printed-menu.json` | The printed menu, one dish per line: spelling as printed, portions, rupees. **Edit prices here**, then rebuild (below). |
 | `docs/menu/photo-map.json` | Which Cloudinary photo belongs to which SKU; Slice 4.6 renames each photo to its SKU and links it. |
 | `docs/menu/descriptions.json` | The English description of each dish. **Edit here**, then rebuild (below). Drafted by Claude from the dish names; the restaurant must check them. |
 | `docs/menu/photos-left-out.json` | Dishes whose photo shows something else, and why. They show the first letter of the name until a photo is uploaded. |
@@ -48,12 +49,12 @@ Chicken Noor Jahani, Kasturi Veg, Golden Veg, Special Chicken Biryani, Special M
 2. `pnpm cloudinary:normalize` shows the plan; `pnpm cloudinary:normalize --apply --photos-only` renames the 249 photos.
    **Before** the import: the import links photos by their new names, so an unrenamed photo would show as broken.
 3. Admin Portal → Menu → Bulk Import → `packages/db/seed/menu_bangaruvakili.json`. Descriptions and photos appear by
-   themselves. Every dish is still off.
-4. Set up each dish (next section).
+   themselves, and every dish is on sale at its printed price.
 
-**Do not import this file again after prices are set:** it puts the ₹1 placeholder back and switches the dishes off.
+**Importing again overwrites what was changed in the Admin Portal since** (prices, names, prep times, Telugu names, sold-out
+switches). For one or two prices, use the Admin Portal.
 
-## Setting up a dish in the Admin Portal (after the import)
+## Changing a dish in the Admin Portal
 
 1. Open the dish: check the name, **diet type** (101 were guessed from the name, e.g. noodles, breads, drinks), set
    the **prep time**, and add the Telugu name if wanted.
@@ -61,13 +62,13 @@ Chicken Noor Jahani, Kasturi Veg, Golden Veg, Special Chicken Biryani, Special M
    one portion is the default.
 3. Only then switch the dish (and its portions) **on**.
 
-A dish switched on with the ₹1 placeholder still sells at ₹1, so set the price before switching it on.
+A new dish sells at the price it has when switched on, so set the price first.
 
 ## Rebuilding the files
 
 ```
 pnpm menu:draft draft --force     # sheet from docs/ops/cloudinary-menu-inventory.csv
-pnpm menu:draft build --draft     # import file + photo map (placeholder prices)
+pnpm menu:draft build --draft     # import file + photo map (printed prices; blank prep times become 15)
 ```
 
 `pnpm menu:draft build` (without `--draft`) refuses any blank price; it is only for a fully priced sheet.

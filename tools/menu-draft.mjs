@@ -4,9 +4,9 @@
 //   pnpm menu:draft draft            docs/ops/cloudinary-menu-inventory.csv -> docs/menu/menu-sheet.csv (refuses to
 //                                    overwrite a sheet the owner may have filled; --force to replace it)
 //   pnpm menu:draft build            filled sheet -> packages/db/seed/menu_bangaruvakili.json + docs/menu/photo-map.json
-//   pnpm menu:draft build --draft    blank prices allowed: ₹1 placeholders, every such item unavailable. This is the
-//                                    launch import (owner 2026-12-15): prices, prep times, diet and Telugu names are
-//                                    then set in the Admin Portal, and the dish is switched on there.
+//   pnpm menu:draft build --draft    blank prep times become 15 minutes; a blank price becomes a ₹1 placeholder on an
+//                                    unavailable dish. This builds the launch import: prices come from the printed
+//                                    menu (docs/menu/printed-menu.json, BD-126), so every dish is on sale.
 // The output is checked with the compiled MenuImportTemplateSchema (packages/contracts/dist), the same check
 // `seed:menu --file` and the Admin bulk import (#64) apply.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,6 +19,7 @@ const SHEET = 'docs/menu/menu-sheet.csv';
 const PHOTO_MAP = 'docs/menu/photo-map.json';
 const DESCRIPTIONS = 'docs/menu/descriptions.json'; // BD-120: edit these two, then draft --force and build --draft
 const SKIP_PHOTOS = 'docs/menu/photos-left-out.json';
+const PRINTED = 'docs/menu/printed-menu.json'; // BD-126: order, portions and prices from the owner's printed menu
 const [cmd] = process.argv.slice(2);
 const flag = (f) => process.argv.includes(f);
 
@@ -29,7 +30,7 @@ if (cmd === 'draft') {
   }
   const inventory = parseCsv(readFileSync(rel(INVENTORY), 'utf8'));
   const json = (p) => JSON.parse(readFileSync(rel(p), 'utf8'));
-  const rows = draftRows(inventory, { descriptions: json(DESCRIPTIONS), skipPhotos: json(SKIP_PHOTOS) });
+  const rows = draftRows(inventory, { descriptions: json(DESCRIPTIONS), skipPhotos: json(SKIP_PHOTOS), printed: json(PRINTED) });
   mkdirSync(rel('docs/menu/'), { recursive: true });
   writeFileSync(rel(SHEET), `\uFEFF${toCsv(rows, SHEET_COLUMNS)}`); // the BOM makes Excel read Telugu as UTF-8
   const cats = new Set(rows.filter((r) => r.item_name).map((r) => r.category_slug)).size;

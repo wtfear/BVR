@@ -155,9 +155,10 @@ describe('buildImport', () => {
 
 describe('the committed launch menu (BD-120)', () => {
   const json = (p) => JSON.parse(readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8'));
-  it('every dish has a short description, wrong photos are left out, prices stay placeholders, and the files match their sources', () => {
+  it('every dish has a short description, its printed price and order, wrong photos are left out, and the files match their sources (BD-120, BD-126)', () => {
     const descriptions = json('docs/menu/descriptions.json'), skipPhotos = json('docs/menu/photos-left-out.json');
-    const built = buildImport(draftRows(inventory, { descriptions, skipPhotos }), { draft: true });
+    const printed = json('docs/menu/printed-menu.json');
+    const built = buildImport(draftRows(inventory, { descriptions, skipPhotos, printed }), { draft: true });
     expect(built.problems).toEqual([]);
     const launch = json('packages/db/seed/menu_bangaruvakili.json');
     expect(launch).toEqual(built.template); // a hand edit of the output, or a source edit without a rebuild, fails here
@@ -167,10 +168,26 @@ describe('the committed launch menu (BD-120)', () => {
     for (const i of items) {
       expect(i.description, i.sku).toMatch(/^[A-Z][^₹<>]{9,109}\.$/); // one short sentence, no price
       expect(i.image_key, i.sku).toBe(i.sku in skipPhotos ? undefined : `menu/${i.sku.toLowerCase()}.jpg`);
-      expect([i.is_available, ...i.variants.flatMap((v) => [v.price_paise, v.is_available])], i.sku).toEqual([false, ...i.variants.flatMap(() => [100, false])]);
+      expect([i.is_available, ...i.variants.map((v) => v.is_available)], i.sku).toEqual([true, ...i.variants.map(() => true)]);
       if (i.diet_type === 'VEG') expect(i.description, i.sku).not.toMatch(/chicken|mutton|fish|prawn|egg|meat/i);
     }
     expect(Object.keys(skipPhotos).every((s) => !(s in built.photoMap))).toBe(true);
+    // the printed menu, line by line: same sections, same dish order, same rupees
+    expect(launch.categories.map((c) => [c.slug, c.sort_order, c.items.map((i) => i.sku)])).toEqual(printed.map((c, n) => [c.slug, n + 1, c.dishes.map((d) => d.sku)]));
+    expect(items.map((i) => i.variants.map((v) => [v.sku_suffix, v.label, v.price_paise, v.is_default]))).toEqual(
+      printed.flatMap((c) => c.dishes.map((d) => d.portions.map((p) => [p.code, p.label, p.rupees * 100, p.default === true]))));
+    const dish = (sku) => items.find((i) => i.sku === sku).variants.map((v) => [v.label, v.price_paise / 100]);
+    expect(launch.categories[0].items[0].sku).toBe('BRY-CHICKEN-BIRYANI'); // owner 2026-12-16: the menu opens on biryani, non-veg first
+    expect(dish('BRY-CHICKEN-BIRYANI')).toEqual([['Half', 200], ['Standard', 300], ['Family Pack', 600]]);
+    expect(dish('TNS-TANDOORI-CHICKEN')).toEqual([['Half', 310], ['Full', 610]]);
+    expect(Math.min(...items.flatMap((i) => i.variants.map((v) => v.price_paise)))).toBe(2000); // Soda; no placeholder is left
+  });
+  it('refuses a printed menu that names an unknown dish, repeats one, or leaves one out', () => {
+    const printed = json('docs/menu/printed-menu.json');
+    const change = (fn) => { const p = structuredClone(printed); fn(p[0].dishes); return () => draftRows(inventory, { printed: p }); };
+    expect(change((d) => { d[0].sku = 'NOPE-3'; })).toThrow(/NOPE-3/);
+    expect(change((d) => d.push(d[0]))).toThrow(/BRY-CHICKEN-BIRYANI.*twice/);
+    expect(change((d) => d.shift())).toThrow(/BRY-CHICKEN-BIRYANI.*not on the printed menu/);
   });
   it('refuses a description or a left-out photo for a sku that is not on the menu', () => {
     expect(() => draftRows(inventory, { descriptions: { 'NOPE-1': 'Nothing.' } })).toThrow(/NOPE-1/);

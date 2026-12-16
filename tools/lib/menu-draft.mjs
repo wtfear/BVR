@@ -97,8 +97,9 @@ function plan(inventory) {
 export function unusedPhotos(inventory) { return plan(inventory).unused; }
 
 /** Sheet rows: one per dish (portion "Standard", default), plus a "Family Pack" portion row under each biryani that has one.
- * BD-120: `descriptions` is { SKU: text }; `skipPhotos` is { SKU: why } for dishes whose photo shows something else. */
-export function draftRows(inventory, { descriptions = {}, skipPhotos = {} } = {}) {
+ * BD-120: `descriptions` is { SKU: text }; `skipPhotos` is { SKU: why } for dishes whose photo shows something else.
+ * BD-126: `printed` is docs/menu/printed-menu.json; it then decides the sections' and dishes' order, portions and prices. */
+export function draftRows(inventory, { descriptions = {}, skipPhotos = {}, printed } = {}) {
   const used = new Set();
   const rows = [];
   for (const { main, family } of plan(inventory).dishes) {
@@ -113,7 +114,28 @@ export function draftRows(inventory, { descriptions = {}, skipPhotos = {} } = {}
     if (family) rows.push({ ...Object.fromEntries(SHEET_COLUMNS.map((c) => [c, ''])), sku, variant_code: 'FAM', variant_label: 'Family Pack' });
   }
   for (const sku of [...Object.keys(descriptions), ...Object.keys(skipPhotos)]) if (!used.has(sku)) throw new Error(`${sku} is not a dish on the menu`);
-  return rows;
+  return printed ? pricedRows(rows, printed) : rows;
+}
+
+/** The printed menu laid over the drafted dishes. Every dish must be on it exactly once, so none keeps a stale price. */
+function pricedRows(rows, printed) {
+  const heads = new Map(rows.filter((r) => r.item_name).map((r) => [r.sku, r]));
+  const out = [];
+  printed.forEach(({ slug, dishes }, c) => {
+    for (const { sku, portions } of dishes) {
+      const head = heads.get(sku);
+      if (!head) throw new Error(`${sku} is not a dish on the menu, or is printed twice`);
+      if (head.category_slug !== slug) throw new Error(`${sku} is printed under ${slug}, not ${head.category_slug}`);
+      heads.delete(sku);
+      portions.forEach((p, i) => out.push({
+        ...(i === 0 ? head : { ...Object.fromEntries(SHEET_COLUMNS.map((k) => [k, ''])), sku }),
+        ...(i === 0 ? { category_sort: String(c + 1) } : {}),
+        variant_code: p.code, variant_label: p.label, price_rupees: String(p.rupees), is_default: p.default ? 'yes' : '',
+      }));
+    }
+  });
+  if (heads.size > 0) throw new Error(`${[...heads.keys()].join(', ')}: not on the printed menu`);
+  return out;
 }
 
 /** "220" / "220.5" / "220.50" rupees -> integer paise; anything else -> null. No floating point. */
