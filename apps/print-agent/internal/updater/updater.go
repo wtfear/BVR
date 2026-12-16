@@ -98,12 +98,8 @@ func (u *Updater) Check(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Refused, err
 	}
-	sig, err := base64.StdEncoding.DecodeString(m.Signature)
-	if err != nil || !ed25519.Verify(u.Key, m.signedBytes(), sig) {
-		return Refused, errors.New("updater: manifest signature does not verify")
-	}
-	if !strictVersion.MatchString(m.Version) || !hexSHA256.MatchString(m.SHA256) {
-		return Refused, errors.New("updater: manifest version or sha256 malformed")
+	if err := verifyManifest(u.Key, m); err != nil {
+		return Refused, err
 	}
 	switch c := semver.Compare("v"+m.Version, "v"+u.Current); {
 	case !semver.IsValid("v" + u.Current):
@@ -134,6 +130,19 @@ func (u *Updater) Check(ctx context.Context) (Result, error) {
 	}
 	u.Log.Info("update installed, restarting", "from", u.Current, "to", m.Version)
 	return Installed, nil
+}
+
+// verifyManifest is the signature and format check (BD-95 a, b). The release signer is tools/sign-agent-manifest.mjs;
+// TestNodeSignedManifestFixture runs its output through this function.
+func verifyManifest(key ed25519.PublicKey, m Manifest) error {
+	sig, err := base64.StdEncoding.DecodeString(m.Signature)
+	if err != nil || !ed25519.Verify(key, m.signedBytes(), sig) {
+		return errors.New("updater: manifest signature does not verify")
+	}
+	if !strictVersion.MatchString(m.Version) || !hexSHA256.MatchString(m.SHA256) {
+		return errors.New("updater: manifest version or sha256 malformed")
+	}
+	return nil
 }
 
 func (u *Updater) client() *http.Client {
@@ -178,6 +187,11 @@ func (u *Updater) fetchManifest(ctx context.Context) (Manifest, error) {
 	if err != nil || len(b) > maxManifest {
 		return Manifest{}, errors.New("updater: manifest too large or unreadable")
 	}
+	return parseManifest(b)
+}
+
+// parseManifest is strict JSON: the four keys only, nothing after the object (BD-95 a).
+func parseManifest(b []byte) (Manifest, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var m Manifest

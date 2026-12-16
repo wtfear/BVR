@@ -356,8 +356,9 @@ it.
    }
    ```
 
-   `update_manifest_url` and `agent_ed25519_public_key` stay empty until release signing exists (Slice 4); empty
-   means self-update is off.
+   For a signed release build (Slice 4.8, BD-118) set `update_manifest_url` to
+   `https://github.com/wtfear/BVR/releases/latest/download/latest.json` and leave `agent_ed25519_public_key` empty:
+   the release key is built into `agent.exe`. Empty `update_manifest_url` means self-update is off (dev builds).
 
 ### Step B4. Verify the ACL (RT-10) and start the agent
 

@@ -297,3 +297,56 @@ func TestNextRunIs0330IST(t *testing.T) {
 		}
 	}
 }
+
+// BD-118 (Slice 4.8): releases are signed by tools/sign-agent-manifest.mjs (Node), so a manifest it produced must pass
+// the agent's own parser and verifier, and any edit to a signed field must not. The fixture is regenerated and
+// compared by tools/test/sign-agent-manifest.test.mjs, so the two sides cannot drift apart silently.
+func TestNodeSignedManifestFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "node-signed-manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		PublicKey string          `json:"public_key"`
+		ExeText   string          `json:"exe_text"`
+		Manifest  json.RawMessage `json:"manifest"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	key, err := base64.StdEncoding.DecodeString(fx.PublicKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		t.Fatalf("fixture public key: %v (%d bytes)", err, len(key))
+	}
+	m, err := parseManifest(fx.Manifest)
+	if err != nil {
+		t.Fatalf("the agent's strict parser refused the Node manifest: %v", err)
+	}
+	if err := verifyManifest(key, m); err != nil {
+		t.Fatalf("the Node-signed manifest does not verify in Go: %v", err)
+	}
+	sum := sha256.Sum256([]byte(fx.ExeText))
+	if hex.EncodeToString(sum[:]) != m.SHA256 {
+		t.Fatal("the signed sha256 is not the fixture binary's")
+	}
+
+	for name, edit := range map[string]func(*Manifest){
+		"version": func(x *Manifest) { x.Version = "1.2.4" },
+		"url":     func(x *Manifest) { x.URL = strings.Replace(x.URL, "agent.exe", "evil.exe", 1) },
+		"sha256":  func(x *Manifest) { x.SHA256 = strings.Repeat("0", 64) },
+	} {
+		bad := m
+		edit(&bad)
+		if verifyManifest(key, bad) == nil {
+			t.Errorf("a manifest with an edited %s still verifies", name)
+		}
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	if verifyManifest(other, m) == nil {
+		t.Error("the manifest verifies with a different release key")
+	}
+	withExtra := append(bytes.TrimRight(fx.Manifest, "}\n\r\t "), []byte(`,"extra":1}`)...)
+	if _, err := parseManifest(withExtra); err == nil {
+		t.Error("an unknown manifest key is accepted")
+	}
+}
