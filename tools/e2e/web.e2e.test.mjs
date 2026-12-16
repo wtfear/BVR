@@ -105,6 +105,9 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
       await measure('en, in cart');
       await page.getByRole('button', { name: 'తెలుగు' }).click();
       await measure('te, in cart');
+      await page.getByRole('button', { name: 'EN', exact: true }).click();
+      await page.addStyleTag({ content: 'article button { letter-spacing: 0.1em }' }); // a phone whose own font is wider (CI's Linux font cut "Standard" off)
+      await measure('en, in cart, wide font');
       await context.close();
     }
     expect(wrong).toEqual([]);

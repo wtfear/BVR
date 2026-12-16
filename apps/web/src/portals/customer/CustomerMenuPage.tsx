@@ -579,7 +579,7 @@ export function CustomerMenuPage() {
                                           [item.id]: variant.id,
                                         }))
                                       }
-                                      className={`flex min-h-[44px] min-w-0 flex-auto flex-col items-center justify-center rounded border px-1 py-0.5 text-center text-[11px] font-bold tabular-nums transition-colors ${
+                                      className={`flex min-h-[44px] flex-auto flex-col items-center justify-center rounded border px-1 py-0.5 text-center text-[11px] font-bold tabular-nums transition-colors ${
                                         isSelected
                                           ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
                                           : 'border-antique-gold/35 bg-soft-cream text-dark-espresso hover:bg-warm-ivory'

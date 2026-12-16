@@ -205,7 +205,7 @@ describe('refunds that are stuck, and things people forget (C1:L429, L433; BD-R1
         WHERE order_id = $1 RETURNING id::text AS id, refund_id`, [p.order, reason, by, ageS])).rows[0]!;
       return { order: p.order, rid: r.id, refundId: r.refund_id };
     };
-    const auto = await make('LATE_CAPTURE', null, 20), young = await make('LATE_CAPTURE', null, 10), clicked = await make(null, counter, 20), waiting = await make(null, null, 16 * 60);
+    const auto = await make('LATE_CAPTURE', null, 20), young = await make('LATE_CAPTURE', null, 0), clicked = await make(null, counter, 20), waiting = await make(null, null, 16 * 60);
     const failed = await make(null, null, 20);
     await runCmd(h, { machine: 'refund', id: failed.rid, event: 'TRIGGER_CF_REFUND_API', actor: 'SYSTEM', facts: { cfRefundSent: true } });
     await runCmd(h, { machine: 'refund', id: failed.rid, event: 'API_ERROR', actor: 'SYSTEM', facts: { reason: 'x' } });
