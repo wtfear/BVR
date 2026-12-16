@@ -26,8 +26,17 @@ function Check([bool] $ok, [string] $what) {
 }
 
 function Invoke-Installer([string[]] $arguments) {
-    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer @arguments 2>&1 | Out-String
-    return @{ Code = $LASTEXITCODE; Out = $out }
+    # Windows PowerShell 5.1 turns a child's stderr captured with 2>&1 into a terminating error under 'Stop', so an
+    # expected refusal would end the test (CI run 49725528829). Capture it under 'Continue' and judge the exit code.
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer @arguments 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    return @{ Code = $code; Out = $out }
 }
 
 function Get-RuleSids([string] $path) {
