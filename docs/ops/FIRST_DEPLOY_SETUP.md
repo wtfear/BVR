@@ -425,7 +425,7 @@ sudo IMAGE_TAG=$(sudo cat /var/lib/bvr/deploy/current-tag) docker compose run --
 ```
 1. It asks for your name and WhatsApp phone, then a PIN twice. Nothing shows while you type.
 2. It prints **10 recovery codes**. Save them in your password manager or on paper **now**; they are never shown again.
-3. Sign in at **https://order.bangaruvakili.in/admin** and set the store hours (11:00–23:00).
+3. Sign in at **https://order.bangaruvakili.in/admin** and set the store hours: **7-Day IST Shifts** → the form starts at 11:30–23:00 (BD-121) → **Save 7-Day Schedule**.
 
 ### 8e. Webhooks (in the provider dashboards)
 - **Meta:**

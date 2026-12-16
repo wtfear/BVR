@@ -137,6 +137,20 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/store/schedules', schedules, { staffAuth: true }));
   });
 
+  it('A-1 / #50 a store with no hours yet starts from 11:30-23:00 every day, one shift, and Save sends exactly that (BD-121)', async () => {
+    mockSse();
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => (path === '/admin/store/schedules' ? Promise.resolve({ shifts: [] }) : notFound(path)));
+    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ shifts: [] });
+    const user = userEvent.setup();
+    admin(<AdminDashboardPage />);
+    await user.click(await screen.findByRole('button', { name: '7-Day IST Shifts' }));
+    await user.click(screen.getByRole('button', { name: /Save 7-Day Schedule/i }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    const active = (put.mock.calls[0]![1] as StoreSchedules).shifts.filter((s) => s.is_active);
+    expect(active.map((s) => s.day_of_week).sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    for (const s of active) expect(s).toMatchObject({ open_time_ist: '11:30', close_time_ist: '23:00', last_order_cutoff_min: 15 });
+  });
+
   it('A-3 shows the one override in force from `{ override }` (adminStore.ts:L36-L38)', async () => {
     mockSse();
     const active: ManualOverrideResponse = {

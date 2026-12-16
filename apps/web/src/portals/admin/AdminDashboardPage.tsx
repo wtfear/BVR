@@ -55,11 +55,11 @@ const DAY_NAMES: Record<number, string> = {
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-/** Starting template shown only when the API has no shifts yet; nothing is saved until the Admin presses Save. */
+/** Launch hours (BD-121), shown only when the API has no shifts yet; nothing is saved until the Admin presses Save. Shift 2 is a spare, off. */
 function buildDefaultShifts(): StoreShift[] {
   return DAY_ORDER.flatMap((day) => [
-    { day_of_week: day, open_time_ist: '11:30', close_time_ist: '15:30', last_order_cutoff_min: 15, is_active: true },
-    { day_of_week: day, open_time_ist: '18:30', close_time_ist: '00:30', last_order_cutoff_min: 15, is_active: true },
+    { day_of_week: day, open_time_ist: '11:30', close_time_ist: '23:00', last_order_cutoff_min: 15, is_active: true },
+    { day_of_week: day, open_time_ist: '18:30', close_time_ist: '00:30', last_order_cutoff_min: 15, is_active: false },
   ]);
 }
 
@@ -749,7 +749,6 @@ export function AdminDashboardPage() {
                     </td>
                     <td className="p-2 tabular-nums">
                       Shift {shiftNo}
-                      {shiftNo <= 2 ? ` (${shiftNo === 1 ? 'Lunch' : 'Dinner'})` : ''}
                     </td>
                     <td className="p-2">
                       <input
