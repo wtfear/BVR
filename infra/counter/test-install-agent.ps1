@@ -121,3 +121,6 @@ try {
 
 if ($failures.Count -gt 0) { throw "$($failures.Count) installer check(s) failed: $($failures -join '; ')" }
 Write-Host 'install-agent.ps1 -Machine: ALL PASS'
+# The last installer run above is an expected refusal (exit 1). GitHub's powershell step ends with $LASTEXITCODE, so
+# say success explicitly (CI run 49727915364: every check passed, the step still failed).
+exit 0
