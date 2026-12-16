@@ -4,6 +4,12 @@ For: the owner, on install day at the restaurant. Written 2026-12-16.
 **Do this guide first.** Connect the printers afterwards with
 [CONNECT_PRINTERS_STEP_BY_STEP.md](CONNECT_PRINTERS_STEP_BY_STEP.md).
 
+**Two rules that avoid confusion:**
+
+1. **On the Counter PC use the Edge shortcut (Step 5). Do not click Install app.** The shortcut starts by itself after a
+   restart. The **Install app** button on the pairing page is for phones and tablets (Step 8).
+2. **Only the Counter signs in on the Counter PC's normal Edge.** Admin stays on your phone.
+
 `CounterUser` and `Counter PC 1` are examples; use your own names. Never put a PIN, WhatsApp code, recovery code,
 pairing code or printer token in Git, a chat, WhatsApp or a screenshot.
 
@@ -54,12 +60,12 @@ restaurant.
 |---|---|---|
 | 1 | Settings → Accounts (create `CounterUser`) | administrator |
 | 2 | Settings → Windows Update; Settings → System → Power | administrator |
-| 3 | Edge (or Chrome) settings | CounterUser |
+| 3 | Edge first-run questions, speakers | CounterUser |
 | 4 | Admin on your phone; https://order.bangaruvakili.in/counter/pair on the Counter PC | CounterUser |
 | 5 | The **Nagaraju Counter** app shortcut (Edge app mode), copied into `shell:startup` | CounterUser |
 | 6 | `C:\Setup\Autologon\Autologon64.exe` (right-click → **Run as administrator**); the BIOS menu | administrator |
 | 7 | Restart, touch nothing: the Counter app must open by itself | (signs in by itself) |
-| 8 | https://order.bangaruvakili.in/counter/pair on the backup phone | - |
+| 8 | `counter.bangaruvakili.in` on the backup phone: install, then pair | - |
 
 No command line is used in this guide. PowerShell commands come only in the printer guide.
 
@@ -86,10 +92,11 @@ Never type these into a chat or photograph them.
 | 3 | You can sign in to Admin on **your phone**: https://order.bangaruvakili.in/admin → mobile + PIN → the 6-digit **WhatsApp code** | phone | [ ] |
 | 4 | The 10 **recovery codes** are written on paper and kept safe (they replace the WhatsApp code if WhatsApp fails) | paper | [ ] |
 | 5 | Store hours, menu and delivery zones are filled in Admin (needed for the first real order) | phone | [ ] |
-| 6 | At least one rider account exists (Admin → **Staff** → **Staff PIN Accounts**), for "Assign Rider" | phone | [ ] |
-| 7 | USB folder built on your PC (only needed for the printers, but make it now): `infra\counter\build-usb.ps1` | your PC | [ ] |
+| 6 | At least one rider account exists (Admin → **Staff & Devices** → **Staff PIN Accounts**), for "Assign Rider" | phone | [ ] |
+| 7 | The staff apps version is live: https://order.bangaruvakili.in/counter/pair shows **Pair Terminal Device** (not "404"). If not, do [STAFF_APPS_STEP_BY_STEP.md](STAFF_APPS_STEP_BY_STEP.md) Step 2 first | any browser | [ ] |
+| 8 | USB folder built on your PC (only needed for the printers, but make it now): `infra\counter\build-usb.ps1` | your PC | [ ] |
 
-Item 7, on your PC in the BVR folder:
+Item 8, on your PC in the BVR folder:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File infra\counter\build-usb.ps1
@@ -104,7 +111,7 @@ Copy that whole folder onto the USB stick.
 |---|---|---|
 | **Your PC** | The only machine with the source code | Build the USB folder. Nothing else |
 | **Counter PC** | Windows 10/11, **no source code, no Go/Node/Git** | Windows accounts, browser, the Counter screen, later the print agent |
-| **Your phone** | Admin in the browser | Pairing codes, menu, staff, store hours. No install |
+| **Your phone** | Admin in the browser | Pairing codes, menu, staff, store hours. You can install it as the **BV Admin** app from `admin.bangaruvakili.in` |
 
 - **The Counter screen is a web page** (`/counter`) that we run **like an app** (Step 5): its own window, opened by
   itself at sign-in, no address bar. Edge is "paired" once with a one-time code from Admin and stays signed in (it is
@@ -150,13 +157,14 @@ Copy that whole folder onto the USB stick.
 
 **Where:** your **phone** (Admin) and the **Counter PC** (CounterUser, normal Edge window).
 
-1. **On your phone**, in Admin: **Staff** (`/admin/staff`) → tab **Paired Terminals** →
+1. **On your phone**, in Admin: **Staff & Devices** (`/admin/staff`) → tab **Paired Terminals** →
    **Terminal Name** `Counter PC 1`, **Role** `COUNTER` → **+ Add Terminal (A-17)**. The terminal appears in the
    list as **Unpaired**.
 2. In that row click **8-Char Code (A-19)**. An 8-character **pairing code** appears (**Copy Code** next to it).
    It works **once**, for **10 minutes**, and burns after 5 wrong tries. Have the Counter PC ready before you click.
 3. **On the Counter PC**, in Edge open https://order.bangaruvakili.in/counter/pair, type the code, optionally a
    **Terminal Label**, and click **Pair & Launch Terminal**. The Counter screen opens.
+   Ignore the **Install app** box under it on this PC: Step 5 does that job.
 4. In Admin on your phone, **Paired Terminals** now shows `Counter PC 1` as **Paired** with a recent **Last Seen**.
 
 The code expired or was mistyped 5 times? Click **8-Char Code (A-19)** again in the same row
@@ -192,9 +200,9 @@ address bar or tabs, opened straight on the Counter screen, with the same pairin
 7. Do **not** place and accept a real order yet: **Accept & Print KOT** needs the kitchen printer. The first real
    order is at the end of the printer guide.
 
-**Or use the Install button.** Since BD-131 the pairing page has **Install app**, which installs the Counter as its own
-app that opens `/counter`. Use one way, not both. On the Counter PC the shortcut above is still the simplest way to
-start it by itself at sign-in (Step 5.3); the button suits a backup phone or tablet.
+**Already clicked Install app on this PC?** No harm: that app (**BV Counter**) opens the same Counter. Remove it so there
+is only one Counter window: Edge → `edge://apps` → **BV Counter** → **Uninstall**. Do not tick *clear data*, or you must
+pair again.
 
 **Where the sound comes from.** The Counter page itself is silent. The **new-order chime**, the loud
 **unprinted-KOT alarm** and the always-on-top **alert pill** come from the **print agent** on this PC, installed by
@@ -234,10 +242,15 @@ If it shows the pairing page, redo Step 4.
 If the Counter PC fails during service, the counter can continue on a phone (BD-64: Admin from any device, plus a
 pre-paired backup phone).
 
-1. Repeat Step 4 with **Terminal Name** `Counter backup phone`, **Role** `COUNTER`, typing the code at
-   https://order.bangaruvakili.in/counter/pair on the backup phone. Tap **Install app** there first
-   ([STAFF_APPS_STEP_BY_STEP.md](STAFF_APPS_STEP_BY_STEP.md)).
-2. Keep that phone charged at the counter. Use it once a month so its pairing does not expire (30 days without use).
+1. On the backup phone open `counter.bangaruvakili.in` (or https://order.bangaruvakili.in/counter) in Chrome.
+2. Tap **Install app** → **Install**, and open **BV Counter** (brown receipt icon) from the home screen. On an iPhone:
+   Safari → **Share** → **Add to Home Screen**.
+3. On your own phone, in Admin, do Step 4.1 and 4.2 again with **Terminal Name** `Counter backup phone`, **Role**
+   `COUNTER`. It needs its **own** terminal and code; the Counter PC's code would unpair the PC.
+4. Type the code in the BV Counter app → **Pair & Launch Terminal**.
+5. This phone has **no print agent**, so it makes no sound for a new order. If the Counter PC is off, nothing prints
+   either: watch the screen and tell the kitchen the order yourself.
+6. Keep that phone charged at the counter. Use it once a month so its pairing does not expire (30 days without use).
 
 ---
 
@@ -252,7 +265,8 @@ pre-paired backup phone).
 - [ ] Mobile hotspot phone ready as backup internet (Step 5)
 - [ ] Autologon on, BIOS power-on set (Step 6)
 - [ ] Restart test passed with nobody at the keyboard; Counter app opened by itself (Step 7)
-- [ ] Backup phone paired (Step 8, recommended)
+- [ ] Only **one** Counter window on the PC (shortcut, not the installed app) (Step 5)
+- [ ] Backup phone: BV Counter installed and paired with its own code (Step 8, recommended)
 
 **Next:** [CONNECT_PRINTERS_STEP_BY_STEP.md](CONNECT_PRINTERS_STEP_BY_STEP.md).
 
@@ -265,6 +279,8 @@ pre-paired backup phone).
 | The pairing page says the code is wrong or expired | Codes last 10 minutes and burn after 5 wrong tries. Click **8-Char Code (A-19)** again in **Paired Terminals** |
 | The Counter screen jumps to the pairing page | Its pairing ended (30 days without use, **Revoke (A-20)**, a new code for it, or an Admin sign-in in the same browser window). Pair again (Step 4) |
 | No sound on a new order | The sound comes from the print agent: it works only after the printer guide. Then check the volume and that the agent window is running |
+| The pairing address shows "404" | The new version is not live yet. Use https://order.bangaruvakili.in/pair until it is |
+| A short link (`counter.bangaruvakili.in`) shows error 522 | Its Cloudflare rule is missing ([STAFF_APPS_STEP_BY_STEP.md](STAFF_APPS_STEP_BY_STEP.md) Step 1). Use the full link |
 | The Counter window did not open after sign-in | Check the **Nagaraju Counter** shortcut is in `shell:startup` (Step 5.3); double-click it to open now |
 | The Counter window shows the customer menu | It was installed from the customer page, or before BD-131. Remove that app and use the Step 5 shortcut |
 | Shop internet is down | Connect the Counter PC to the mobile hotspot; the Counter carries on |

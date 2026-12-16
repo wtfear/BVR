@@ -8,7 +8,7 @@ The one page for the Admin, Delivery, Counter and Kitchen apps (BD-131). Other g
 |---|---|---|---|---|
 | Owner | `admin.bangaruvakili.in` | https://order.bangaruvakili.in/admin | Mobile + PIN + WhatsApp code | BV Admin |
 | Rider | `delivery.bangaruvakili.in` | https://order.bangaruvakili.in/delivery | Mobile + PIN | BV Delivery |
-| Counter PC, backup phone | `counter.bangaruvakili.in` | https://order.bangaruvakili.in/counter | 8-character pairing code | BV Counter |
+| Counter backup phone (the Counter PC uses its own shortcut) | `counter.bangaruvakili.in` | https://order.bangaruvakili.in/counter | 8-character pairing code | BV Counter |
 | Kitchen tablet (optional) | `kot.bangaruvakili.in` | https://order.bangaruvakili.in/kot | 8-character pairing code | BV Kitchen |
 | Customer | `order.bangaruvakili.in` | https://order.bangaruvakili.in | Nothing | not for staff |
 
@@ -83,8 +83,8 @@ Then open the app **from its icon** and sign in or pair there.
 - **Tell riders:** with no signal, keep the app **open**. A delivery can be finished and is sent later. If the app is closed
   and opened with no signal, it cannot show the deliveries until the signal is back.
 
-- **Counter PC:** follow [COUNTER_SETUP_STEP_BY_STEP.md](COUNTER_SETUP_STEP_BY_STEP.md) instead. Its Step 5 shortcut
-  also starts the Counter by itself after a restart.
+- **Counter PC:** follow [COUNTER_SETUP_STEP_BY_STEP.md](COUNTER_SETUP_STEP_BY_STEP.md) instead and do **not** click Install
+  app there. Its Step 5 shortcut also starts the Counter by itself after a restart.
 - **One staff login per browser.** Signing in to Admin in the Counter's browser replaces the Counter. Use another device,
   or a private window.
 - Do not install the customer menu on staff devices.
@@ -103,7 +103,7 @@ Keep the store **paused** while testing. None of these tests places an order or 
 | 6 | Rider app open on deliveries: turn on airplane mode, **do not close it** | A yellow offline bar; the deliveries stay on screen | [ ] |
 | 7 | Now close the app and open it, still in airplane mode | The Delivery app opens with an error and a **Retry** button, not the customer menu. Airplane mode off → **Retry** → deliveries | [ ] |
 | 8 | Owner's phone: install from `admin.` and sign in | A **dark shield** icon named BV Admin; opens the dashboard | [ ] |
-| 9 | Counter PC or backup phone: pair from `counter.` | A **brown receipt** icon named BV Counter; opens the board | [ ] |
+| 9 | Backup phone: install from `counter.` and pair | A **brown receipt** icon named BV Counter; opens the board | [ ] |
 | 10 | Any other phone: open `order.bangaruvakili.in` | The customer menu, with no staff Install box | [ ] |
 | 11 | Admin → deactivate a **test** rider, then use their app | Back to the sign-in page | [ ] |
 
