@@ -2,15 +2,13 @@
 // their own deliveries (#40, #41; BD-08.6). Both reads are keyed on the signed-in rider's id: no input can widen them.
 import { sql, type DB, type Kysely } from '@bvr/db';
 import { BAG_STATES, OTP_MAX_ATTEMPTS } from '@bvr/fsm';
-import type { RiderBag } from '@bvr/contracts';
-
-export interface RiderDuty { rider_id: string; is_on_duty: boolean; active_bags: number; duty_updated_at: string }
+import type { DutyResponse, RiderBag } from '@bvr/contracts';
 
 /** Bags in hand of the staff row aliased `s`. */
 export const bagsInHand = () =>
   sql<number>`(SELECT count(*)::int FROM delivery_assignments b WHERE b.rider_id = s.id AND b.status = ANY(${[...BAG_STATES]}::text[]))`;
 
-export async function riderDuty(db: Kysely<DB>, riderId: string): Promise<RiderDuty | null> {
+export async function riderDuty(db: Kysely<DB>, riderId: string): Promise<DutyResponse | null> {
   const r = (await sql<{ id: string; is_on_duty: boolean; bags: number; at: Date }>`
     SELECT s.id::text AS id, s.is_on_duty, ${bagsInHand()} AS bags, COALESCE(s.duty_updated_at, s.created_at) AS at
       FROM staff_users s WHERE s.id = ${riderId}::uuid AND s.role = 'DELIVERY_BOY' AND s.is_active`.execute(db)).rows[0];

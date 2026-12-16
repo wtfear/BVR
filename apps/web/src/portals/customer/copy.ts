@@ -41,6 +41,8 @@ export const CUSTOMER_COPY = {
     notYouClear: 'Not you? Clear saved details',
     saveAddressForLater: 'Save this address for future orders',
     useGpsPin: 'Use My GPS Pin (Optional)',
+    gpsPinNeeded:
+      'We need your location to check delivery to this address. Please tap “Use My GPS Pin” below, then continue.',
     gpsCaptured: 'GPS Pin Attached ✓',
     nameLabel: 'Customer Name *',
     phoneLabel: '10-Digit Mobile *',
@@ -118,6 +120,8 @@ export const CUSTOMER_COPY = {
     notYouClear: 'మీరు కాదా? సేవ్ చేసిన వివరాలు తొలగించండి',
     saveAddressForLater: 'భవిష్యత్ ఆర్డర్ల కోసం ఈ చిరునామాను సేవ్ చేయండి',
     useGpsPin: 'నా GPS పిన్ వాడండి (ఐచ్ఛికం)',
+    gpsPinNeeded:
+      'ఈ చిరునామాకు డెలివరీ తనిఖీ చేయడానికి మీ లొకేషన్ అవసరం. దయచేసి కింద “నా GPS పిన్ వాడండి” నొక్కి, కొనసాగించండి.',
     gpsCaptured: 'GPS పిన్ జతచేయబడింది ✓',
     nameLabel: 'కస్టమర్ పేరు *',
     phoneLabel: '10-అంకెల మొబైల్ *',

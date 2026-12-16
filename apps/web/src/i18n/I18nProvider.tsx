@@ -132,13 +132,13 @@ export function useI18n(): I18nContextValue {
 
 export interface LanguageToggleProps {
   className?: string;
-  size?: 'compact' | 'touch';
+  size?: 'compact' | 'rider';
 }
 
 /** Always renders the full untruncated "EN | తెలుగు" pill toggle. */
 export function LanguageToggle({ className = '', size = 'compact' }: LanguageToggleProps) {
   const { locale, setLocale } = useI18n();
-  const minHeightClass = size === 'touch' ? 'min-h-[44px]' : 'min-h-8';
+  const minHeightClass = size === 'rider' ? 'min-h-[56px] min-w-[56px]' : 'min-h-8';
 
   return (
     <div
@@ -158,7 +158,7 @@ export function LanguageToggle({ className = '', size = 'compact' }: LanguageTog
       >
         EN
       </button>
-      <span className="px-1 text-antique-gold/80 select-none" aria-hidden="true">
+      <span className="px-1 text-champagne-gold select-none" aria-hidden="true">
         |
       </span>
       <button

@@ -1,7 +1,7 @@
 // Refund routes #33 execute and #34 manual confirm (Slice 2.10, BD-76): API:L182-L183; C1 SM6; BD-R11, BD-R24.
 import { sql, type DB, type Kysely } from '@bvr/db';
 import { GatewayError, GraphChanged, executeCommandInTx, lockRows, type Command, type TxCtx } from '@bvr/fsm';
-import { RefundExecuteBodySchema, RefundIdParamsSchema, RefundManualBodySchema, type RefundSpeed } from '@bvr/contracts';
+import { RefundExecuteBodySchema, RefundIdParamsSchema, RefundManualBodySchema, type RefundExecuteResponse, type RefundSpeed } from '@bvr/contracts';
 import type { Registry } from '../registry.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import { claimFor, classB, commandClassA, sendOut, type BridgeDeps } from '../bridge.js';
@@ -13,7 +13,7 @@ import type { StaffEventSink } from '../realtime/staffEvents.js';
 const OPEN = ['REFUND_DUE', 'REFUND_FAILED'];
 const recovery = (refundId: string) => ({ queue: 'cf-refund', data: { refundId }, opts: { singletonKey: `refund:${refundId}`, startAfter: 60 } });
 interface Intent { refundId: string; gatewayOrderId: string; amountPaise: number; speed: RefundSpeed }
-const answer = (refundId: string, cf: string | null) => ({ refund_id: refundId, cf_refund_id: cf, status: 'REFUND_INITIATED' });
+const answer = (refundId: string, cf: string | null): RefundExecuteResponse => ({ refund_id: refundId, cf_refund_id: cf, status: 'REFUND_INITIATED' });
 
 export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; bridge: BridgeDeps; adapters: Adapters; events: StaffEventSink; now: () => number }): void {
   const { db, bridge, adapters } = deps;

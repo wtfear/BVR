@@ -2,7 +2,7 @@
 // menu_version is not moved: it guards prices (BD-67b), and an unrelated checkout must not be refused because one dish
 // ran out. A cart holding the dish is refused by its own stock check. The menu is read live, so there is no cache to clear.
 import { inTx, sql, syncItemPrice, type DB, type Kysely } from '@bvr/db';
-import { AvailabilityBodySchema, MenuEntityParamsSchema } from '@bvr/contracts';
+import { AvailabilityBodySchema, MenuEntityParamsSchema, type AvailabilityResponse } from '@bvr/contracts';
 import type { Registry } from '../registry.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import type { StaffEventSink } from '../realtime/staffEvents.js';
@@ -17,7 +17,7 @@ const SWITCHES = [
 export function registerMenuAvailabilityRoutes(routes: Registry, deps: { db: Kysely<DB>; events: StaffEventSink }): void {
   const { db, events } = deps;
   for (const [n, entity, table] of SWITCHES) {
-    routes.register(n, { handler: async (req) => {
+    routes.register(n, { handler: async (req): Promise<AvailabilityResponse> => {
       const { id } = MenuEntityParamsSchema.parse(req.params);
       const { is_available } = AvailabilityBodySchema.parse(req.body);
       await inTx(db, async (trx) => {

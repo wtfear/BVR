@@ -5,6 +5,7 @@ import type {
   MenuAvailabilityResponse,
   MenuResponse,
 } from '../../api/types';
+import { DialogPanel } from '../../components/ui/Dialog';
 import { FssaiIcon } from '../../components/ui/FssaiIcon';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { useCounter } from './CounterContext';
@@ -316,6 +317,7 @@ export function AvailabilityPanel({ compact = false }: { compact?: boolean }) {
                   type="button"
                   role="switch"
                   aria-checked={cat.is_available}
+                  aria-label={`${cat.name} available`}
                   disabled={pendingEntityId === cat.id}
                   onClick={() => void toggleCategory(cat)}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${
@@ -350,6 +352,7 @@ export function AvailabilityPanel({ compact = false }: { compact?: boolean }) {
                         type="button"
                         role="switch"
                         aria-checked={item.is_available}
+                        aria-label={`${item.name} available`}
                         disabled={pendingEntityId === item.id}
                         onClick={() => void toggleItem(item)}
                         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
@@ -385,6 +388,7 @@ export function AvailabilityPanel({ compact = false }: { compact?: boolean }) {
                               type="button"
                               role="switch"
                               aria-checked={variant.is_available}
+                              aria-label={`${item.name} ${variant.label} available`}
                               disabled={pendingEntityId === variant.id}
                               onClick={() => void toggleVariant(variant)}
                               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
@@ -415,15 +419,6 @@ export function AvailabilityPanel({ compact = false }: { compact?: boolean }) {
 export function QuickOosDrawer() {
   const { quickOosOpen, setQuickOosOpen } = useCounter();
 
-  useEffect(() => {
-    if (!quickOosOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuickOosOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [quickOosOpen, setQuickOosOpen]);
-
   if (!quickOosOpen) return null;
 
   return (
@@ -433,15 +428,14 @@ export function QuickOosDrawer() {
         aria-hidden="true"
         className="absolute inset-0 bg-dark-espresso/40"
       />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="quick-oos-title"
+      <DialogPanel
+        label="Quick Out-of-Stock"
+        onClose={() => setQuickOosOpen(false)}
         className="relative z-10 flex h-full w-full max-w-[460px] flex-col border-l-2 border-antique-gold bg-warm-ivory text-dark-espresso shadow-[var(--shadow-warm)]"
       >
         <div className="flex items-center justify-between border-b border-antique-gold/40 bg-soft-cream px-4 py-3">
           <div>
-            <h2 id="quick-oos-title" className="m-0 text-base font-extrabold text-dark-espresso">
+            <h2 className="m-0 text-base font-extrabold text-dark-espresso">
               Quick Out-of-Stock (Live Menu Sync)
             </h2>
             <p className="m-0 text-xs text-muted-ink">
@@ -459,7 +453,7 @@ export function QuickOosDrawer() {
         </div>
 
         <AvailabilityPanel compact />
-      </aside>
+      </DialogPanel>
     </div>
   );
 }

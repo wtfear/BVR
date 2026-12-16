@@ -159,7 +159,7 @@ export function CounterSettlementsPage() {
             Doorstep Cashfree UPI QR (Auto-Settled)
           </span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-veg-green tabular-nums">
+            <span className="text-2xl font-extrabold text-prepaid-green tabular-nums">
               {formatInr(totalDoorstepQrPaise)}
             </span>
             <span className="text-xs text-muted-ink">Excluded from cash till</span>
@@ -209,7 +209,7 @@ export function CounterSettlementsPage() {
                       <td className="px-3.5 py-3 font-extrabold text-rust-brown tabular-nums">
                         {formatInr(r.expected_paise)}
                       </td>
-                      <td className="px-3.5 py-3 font-bold text-veg-green tabular-nums">
+                      <td className="px-3.5 py-3 font-bold text-prepaid-green tabular-nums">
                         {formatInr(r.pg_upi_settled_paise)}
                       </td>
                       <td className="px-3.5 py-3 text-right">

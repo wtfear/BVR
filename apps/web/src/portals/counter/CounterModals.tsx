@@ -8,6 +8,7 @@ import type {
   RiderChip,
   StaffTransitionEvent,
 } from '../../api/types';
+import { DialogPanel } from '../../components/ui/Dialog';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { extractCounterError, formatInr, formatIstDateTime } from './counterFormat';
 
@@ -71,9 +72,9 @@ export function CancelOrRejectModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/45" />
-      <section
-        role="dialog"
-        aria-modal="true"
+      <DialogPanel
+        label={requiresVerbalStop ? `Cancel Order ${order.display_code}` : `Reject Order ${order.display_code}`}
+        onClose={onClose}
         className="relative z-10 w-full max-w-[540px] rounded-[10px] border border-antique-gold/40 border-t-2 border-t-non-veg-red bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
@@ -153,7 +154,7 @@ export function CancelOrRejectModal({
             </button>
           </div>
         </form>
-      </section>
+      </DialogPanel>
     </div>
   );
 }
@@ -250,9 +251,9 @@ export function RiderDispatchModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/45" />
-      <section
-        role="dialog"
-        aria-modal="true"
+      <DialogPanel
+        label={`${isReassign ? 'Reassign Order' : 'Assign Rider'} ${order.display_code}`}
+        onClose={onClose}
         className="relative z-10 w-full max-w-[540px] rounded-[10px] border border-antique-gold/40 border-t-2 border-t-burnt-brown bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
@@ -402,7 +403,7 @@ export function RiderDispatchModal({
             </div>
           </div>
         ) : null}
-      </section>
+      </DialogPanel>
     </div>
   );
 }
@@ -485,9 +486,9 @@ export function OverrideOrFailureModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/45" />
-      <section
-        role="dialog"
-        aria-modal="true"
+      <DialogPanel
+        label={`${mode === 'confirm-failed' ? 'Confirm Delivery Failed' : 'Delivery Override'} ${order.display_code}`}
+        onClose={onClose}
         className="relative z-10 w-full max-w-[500px] rounded-[10px] border border-antique-gold/40 bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
@@ -591,7 +592,7 @@ export function OverrideOrFailureModal({
             </button>
           </div>
         </form>
-      </section>
+      </DialogPanel>
     </div>
   );
 }
@@ -703,9 +704,9 @@ export function OrderDetailDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/40" />
-      <aside
-        role="dialog"
-        aria-modal="true"
+      <DialogPanel
+        label="Order details"
+        onClose={onClose}
         className="relative z-10 flex h-full w-full max-w-[520px] flex-col border-l-2 border-antique-gold bg-royal-ivory text-dark-espresso shadow-[var(--shadow-warm)]"
       >
         <div className="flex items-center justify-between border-b border-antique-gold/40 bg-dark-espresso px-4 py-3 text-royal-ivory">
@@ -877,7 +878,7 @@ export function OrderDetailDrawer({
             </>
           )}
         </div>
-      </aside>
+      </DialogPanel>
     </div>
   );
 }

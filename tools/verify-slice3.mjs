@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Slice 3 gate (SLICE_3_PLAN 3.6, BD-90 D6): verify:slice2, the web build with the KYC pre-render, the customer
-// bundle budget + build isolation, then Chromium E2E against the built API (mock adapters, seeded dev DB) and
+// bundle budget + build isolation, then Chromium E2E against the built API (mock adapters, a seeded throwaway DB) and
 // `vite preview` of the production build; then the Go print agent: its tests, govulncheck and the built-agent E2E
 // (3.7g, BD-97).
 //   pnpm verify:slice3              all steps (needs the local PG16 container: pnpm db:up)
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createE2eDb } from './lib/e2e-db.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const rel = (p) => new URL(p, ROOT);
@@ -68,30 +69,37 @@ const stop = (child) => (child.exitCode === null && child.signalCode === null
 
 export const seedEnv = () => ({ ...process.env, MIGRATOR_DATABASE_URL: loopbackDbUrl(process.env.MIGRATOR_DATABASE_URL ?? readExample('packages/db/.env.example').MIGRATOR_DATABASE_URL) });
 
-/** Built API + `vite preview` on free loopback ports, then the Chromium suite (tools/e2e). */
+/** Built API (on a throwaway database) + `vite preview` on free loopback ports, then the Chromium suite (tools/e2e). */
 export async function e2e() {
   const [apiPort, webPort] = [await freePort(), await freePort()];
   const origin = `http://127.0.0.1:${webPort}`;
   const example = readExample('apps/api/.env.example');
-  const api = start([fileURLToPath(rel('apps/api/dist/server.js'))], {
-    cwd: fileURLToPath(ROOT),
-    env: {
-      ...process.env, ...example, NODE_ENV: 'development', PORT: String(apiPort), HOST: '127.0.0.1', LOG_LEVEL: 'warn',
-      DATABASE_URL: loopbackDbUrl(example.DATABASE_URL), APP_ORIGIN: origin, // CSRF: Origin must equal APP_ORIGIN exactly
-      JWT_SECRET: randomBytes(32).toString('hex'), OTP_ENC_KEY: `v1:${randomBytes(32).toString('hex')}`,
-    },
-  });
-  const web = start([fileURLToPath(rel('apps/web/node_modules/vite/bin/vite.js')), 'preview', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], {
-    cwd: fileURLToPath(rel('apps/web/')),
-    env: { ...process.env, VITE_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
-  });
+  const db = await createE2eDb();
+  const servers = [];
   try {
+    const api = start(['--import', rel('tools/e2e/support/stub-turnstile.mjs').href, fileURLToPath(rel('apps/api/dist/server.js'))], {
+      cwd: fileURLToPath(ROOT),
+      env: {
+        ...process.env, ...example, NODE_ENV: 'development', PORT: String(apiPort), HOST: '127.0.0.1', LOG_LEVEL: 'warn',
+        DATABASE_URL: db.runtimeUrl, APP_ORIGIN: origin, // CSRF: Origin must equal APP_ORIGIN exactly
+        JWT_SECRET: randomBytes(32).toString('hex'), OTP_ENC_KEY: `v1:${randomBytes(32).toString('hex')}`,
+      },
+    });
+    servers.push(api);
+    const web = start([fileURLToPath(rel('apps/web/node_modules/vite/bin/vite.js')), 'preview', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], {
+      cwd: fileURLToPath(rel('apps/web/')),
+      env: { ...process.env, VITE_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
+    });
+    servers.push(web);
     await waitFor(api, 'API', async () => (await fetch(`http://127.0.0.1:${apiPort}/api/readyz`)).ok);
     await waitFor(web, 'web preview', async () => (await fetch(`${origin}/api/healthz`)).ok); // also proves the proxy
-    run('pnpm', ['exec', 'vitest', 'run', '--config', 'vitest.e2e.config.mjs'], { ...process.env, E2E_BASE_URL: origin })();
+    run('pnpm', ['exec', 'vitest', 'run', '--config', 'vitest.e2e.config.mjs'], {
+      ...process.env, E2E_BASE_URL: origin, E2E_ADMIN_DATABASE_URL: db.adminUrl, E2E_CASHFREE_SECRET: example.CASHFREE_CLIENT_SECRET,
+    })();
     return `API :${apiPort}, web :${webPort}`;
   } finally {
-    await Promise.all([stop(api), stop(web)]);
+    await Promise.all(servers.map(stop));
+    await db.drop();
   }
 }
 

@@ -563,7 +563,10 @@ export function CheckoutPage() {
         setDetailsResult(null);
         await ensureSessionAndSyncCart(null, true, true);
       }
-      setErrorBox(formatApiError(err, locale));
+      // No pin was sent and no zone takes an address without one (allow_manual_verify off, BD-67): ask for the pin
+      // instead of telling the customer they are outside the delivery area, which nobody has checked.
+      const pinMissing = err instanceof ApiClientError && err.code === 'OUT_OF_DELIVERY_ZONE' && (draft.lat === undefined || draft.lng === undefined);
+      setErrorBox(pinMissing ? { message: copy.gpsPinNeeded } : formatApiError(err, locale));
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);

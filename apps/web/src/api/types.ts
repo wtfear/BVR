@@ -323,10 +323,7 @@ export type PrepaidRetryResponse = Infer<typeof C.PrepaidRetryResponseSchema>;
 
 export type OrderPlacedResponse = Infer<typeof C.OrderPlacedResponseSchema>;
 
-export type CodInitResponse =
-  | OrderPlacedResponse
-  | { status: 'COD_OTP_PENDING' }
-  | { status: 'UPI_REQUIRED_FIRST_ORDER' };
+export type CodInitResponse = Infer<typeof C.CodInitResponseSchema>;
 
 export type PollCashfreeResponse = Infer<typeof C.PollResponseSchema>;
 
@@ -348,7 +345,7 @@ export type RatingResponse = Infer<typeof C.RatingResponseSchema>;
 
 export type ReauthWaBody = InferIn<typeof C.ReauthWaBodySchema>;
 
-export type ReauthWaResponse = { status: 'OTP_SENT' } | { verified: true };
+export type ReauthWaResponse = Infer<typeof C.ReauthWaResponseSchema>;
 
 export type AddressesResponse = Infer<typeof C.AddressesResponseSchema>;
 
@@ -396,35 +393,6 @@ export type RecoveryCodes = Infer<typeof C.RecoveryCodesSchema>;
 // 6. Counter, KDS, Rider Dispatch, Refunds & Settlements (contracts/staff.ts)
 // ============================================================================
 
-export interface OrderLineItem {
-  name: string;
-  name_te: string | null;
-  variant_label: string;
-  variant_label_te: string | null;
-  diet_type: string | null;
-  qty: number;
-}
-
-export interface OrderDetailLineItem extends OrderLineItem {
-  unit_price_paise: number;
-  line_total_paise: number;
-}
-
-export interface OrderCommonFields {
-  id: string;
-  display_code: string;
-  area_tag: string;
-  status: OrderStatus;
-  version: number;
-  kitchen_mode_snapshot: string | null;
-  kot_emergency_flagged: boolean;
-  created_at: string;
-  updated_at: string;
-  kot_printed_at: string | null;
-  kds_cancel_acked_at: string | null;
-  special_instructions: string | null;
-}
-
 export type KitchenOrder = Infer<typeof C.KitchenOrderSchema>;
 
 export type OrderDetail = Infer<typeof C.OrderDetailSchema>;
@@ -467,12 +435,7 @@ export type TransitionBody = InferIn<typeof C.TransitionBodySchema>;
 
 export type ReprintBody = InferIn<typeof C.ReprintBodySchema>;
 
-export interface ReprintResponse {
-  print_job_id: string;
-  printer_role: PrinterRole;
-  job_type: PrintJobType | string;
-  status: PrintJobStatus | string;
-}
+export type ReprintResponse = Infer<typeof C.ReprintResponseSchema>;
 
 export type RiderChip = Infer<typeof C.RiderChipSchema>;
 
@@ -480,20 +443,11 @@ export type DispatchableResponse = Infer<typeof C.DispatchableResponseSchema>;
 
 export type DutyBody = InferIn<typeof C.DutyBodySchema>;
 
-export interface DutyResponse {
-  rider_id: string;
-  is_on_duty: boolean;
-  active_bags: number;
-  duty_updated_at: string;
-}
+export type DutyResponse = Infer<typeof C.DutyResponseSchema>;
 
 export type RefundExecuteBody = InferIn<typeof C.RefundExecuteBodySchema>;
 
-export interface RefundExecuteResponse {
-  refund_id: string;
-  cf_refund_id: string;
-  status: RefundStatus | string;
-}
+export type RefundExecuteResponse = Infer<typeof C.RefundExecuteResponseSchema>;
 
 export type RefundManualBody = InferIn<typeof C.RefundManualBodySchema>;
 
@@ -504,19 +458,9 @@ export type SettlementPendingOrder = RiderSettlementSummary['pending_orders'][nu
 
 export type ShiftSettlementInput = InferIn<typeof C.ShiftSettlementInputSchema>;
 
-export interface ShiftSettlementAckResponse {
-  settlement_id: string;
-  expected_paise: number;
-  actual_collected_paise: number;
-  discrepancy_paise: number;
-  settled_count: number;
-}
+export type ShiftSettlementAckResponse = Infer<typeof C.SettlementAckResponseSchema>;
 
-export interface MenuAvailabilityResponse {
-  id: string;
-  is_available: boolean;
-  menu_version: number;
-}
+export type MenuAvailabilityResponse = Infer<typeof C.AvailabilityResponseSchema>;
 
 // ============================================================================
 // 7. Delivery Boy & Doorstep Pay DTOs (contracts/delivery.ts, contracts/dto.ts)
@@ -596,16 +540,7 @@ export type AdminHealthResponse = Infer<typeof C.AdminHealthSchema>;
 
 export type AdminCustomerLookupBody = InferIn<typeof C.CustomerLookupBodySchema>;
 
-export interface AdminCustomerSummary {
-  id: string;
-  name: string | null;
-  phone_masked: string | null;
-  delivered_orders_count: number;
-  open_orders: number;
-  is_blocked: boolean;
-  created_at: string;
-  last_order_at: string | null;
-}
+export type AdminCustomerSummary = NonNullable<Infer<typeof C.CustomerFoundSchema>['customer']>;
 
 export type AdminCustomerLookupResponse = Infer<typeof C.CustomerFoundSchema>;
 
@@ -651,98 +586,8 @@ export const STAFF_ALERT_KINDS = [
 ] as const;
 export type StaffAlertKind = (typeof STAFF_ALERT_KINDS)[number];
 
-export interface SsePayloadMap {
-  ORDER_EVENT: {
-    event_seq: string;
-    order_id: string;
-    display_code: string;
-    area_tag: string;
-    aggregate: string;
-    from_status: string | null;
-    to_status: string;
-    version: number;
-    updated_at: string;
-    kot_emergency_flagged?: boolean;
-    exception_reasons?: string[];
-    assigned_rider_id?: string;
-  };
-  MENU_UPDATED: {
-    menu_version: number;
-    changed_entity: 'CATEGORY' | 'ITEM' | 'VARIANT';
-    entity_id: string;
-    is_available: boolean;
-  };
-  STORE_STATUS_UPDATED: {
-    state: string;
-    checkout_allowed: boolean;
-    next_open_ist?: string;
-    active_override?: {
-      mode: OverrideMode;
-      expires_at: string;
-    };
-  };
-  RIDER_DUTY_UPDATED: {
-    rider_id: string;
-    is_on_duty: boolean;
-    active_bags: number;
-    duty_updated_at: string;
-  };
-  RIDER_DEACTIVATED_WITH_BAGS: {
-    rider_id: string;
-    rider_name: string;
-    active_order_ids: string[];
-    requires_admin_dispute: boolean;
-  };
-  WA_BILLING_BLOCKED: {
-    blocked: boolean;
-    error_code: '131042';
-    detected_at: string;
-  };
-  PRINTER_HEALTH: {
-    device_name: string;
-    printers: {
-      COUNTER_BILL: PrinterStatus;
-      KITCHEN_KOT: PrinterStatus;
-    };
-    audio_muted: boolean;
-    last_seen_at: string;
-  };
-  KOT_PRINT_ALERT: {
-    order_id: string;
-    display_code: string;
-    job_id: string;
-    job_type: PrintJobType;
-    printer_role: PrinterRole;
-    elapsed_sec: number;
-    severity: 'RED';
-  };
-  HEARTBEAT: {
-    epoch_sec?: number;
-  } | null;
-  FULL_RESYNC: {
-    reason: 'GAP_EXCEEDS_200';
-    latest_seq: string;
-  };
-  SERVER_RESTART: {
-    retry_ms: typeof SSE_RETRY_MS;
-  };
-  PAYMENT_ALERT: {
-    reason: 'AMOUNT_MISMATCH';
-    gateway_order_id: string;
-    expected_paise: number;
-    received_paise: number | null;
-    detected_at: string;
-  };
-  STAFF_ALERT: {
-    kind: StaffAlertKind;
-    order_id: string | null;
-    display_code: string | null;
-    refund_id: string | null;
-    since: string;
-  };
-}
-
-export type SsePayload<T extends SseEventType> = SsePayloadMap[T];
+/** HEARTBEAT has no contract payload: the server sends it bare, or with the time. */
+export type SsePayload<T extends SseEventType> = T extends 'HEARTBEAT' ? { epoch_sec?: number } | null : C.SsePayload<Exclude<T, 'HEARTBEAT'>>;
 
 // ============================================================================
 // Slice 2.14 Admin routes (BD-90, Slice 3.2): inferred, so the pages cannot drift from the API again.

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { DialogPanel } from '../../components/ui/Dialog';
 
 export function PendingEndpointNotice({
   endpoint,
@@ -68,11 +69,11 @@ export function AdminModal({
 }) {
   return (
     <div
-      role="dialog"
-      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-dark-espresso/75 p-4 backdrop-blur-xs"
     >
-      <div
+      <DialogPanel
+        label={title}
+        onClose={onClose}
         className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-[12px] border border-antique-gold bg-crisp-white p-5 text-dark-espresso shadow-2xl`}
       >
         <div className="flex items-start justify-between gap-3 border-b border-antique-gold/30 pb-3">
@@ -89,7 +90,7 @@ export function AdminModal({
           </button>
         </div>
         <div className="mt-4">{children}</div>
-      </div>
+      </DialogPanel>
     </div>
   );
 }

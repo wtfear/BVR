@@ -8,7 +8,7 @@
 import { sql, type DB, type Kysely } from '@bvr/db';
 import {
   AttemptIdParamsSchema, CodBodySchema, CodOtpBodySchema, EmptyBodySchema, MenuVersionBodySchema, SessionIdParamsSchema,
-  type DoorstepCheckout, type ErrorCode,
+  type CodInitResponse, type DoorstepCheckout, type ErrorCode,
 } from '@bvr/contracts';
 import {
   executeCommandInTx, extendCheckoutForClassB, GatewayError, regenerateStatusToken, runClassB, STORE_OPEN_FOR_CHECKOUT,
@@ -106,13 +106,13 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     const o = (await sql<{ display_code: string; status_token: string }>`SELECT display_code, status_token FROM orders WHERE id = ${orderId}::uuid`.execute(x)).rows[0]!;
     const token = regenerateStatusToken(bridge.exec.keys, orderId, o.status_token);
     if (token === null) throw new Error('status token does not match the order');
-    return { status: 201, body: { order_id: orderId, display_code: o.display_code, status_token: token } };
+    return { status: 201, body: { order_id: orderId, display_code: o.display_code, status_token: token } satisfies CodInitResponse };
   }
   /** #9 / #11 answers (API:L143, L145). */
   async function codAnswer(x: Exec, r: ExecResult): Promise<HttpAnswer> {
     if (r.refused || r.respond) return resultToHttp(r, { status: 0, body: null });
-    if (r.noop === 'UPI_REQUIRED_FIRST_ORDER') return { status: 200, body: { status: 'UPI_REQUIRED_FIRST_ORDER' } };
-    if (r.status === 'COD_OTP_PENDING') return { status: 202, body: { status: 'COD_OTP_PENDING' } };
+    if (r.noop === 'UPI_REQUIRED_FIRST_ORDER') return { status: 200, body: { status: 'UPI_REQUIRED_FIRST_ORDER' } satisfies CodInitResponse };
+    if (r.status === 'COD_OTP_PENDING') return { status: 202, body: { status: 'COD_OTP_PENDING' } satisfies CodInitResponse };
     if (r.status === 'LOCKED') return orderAnswer(x, r);
     throw new Error(`unexpected COD result ${r.status}`);
   }

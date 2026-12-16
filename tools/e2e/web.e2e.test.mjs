@@ -1,14 +1,8 @@
 // Slice 3.6 (BD-90 d, D6): Chromium end-to-end against the built API (mock adapters, seeded dev DB) and `vite preview`
 // of the production build. Started by tools/verify-slice3.mjs, which sets E2E_BASE_URL; not part of `pnpm test:unit`.
 // Fewer, stronger scenarios: each crosses build output, proxy, API and browser.
-import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-
-// playwright is an apps/web devDependency (BD-90 c); resolve it from there (pnpm keeps packages strict).
-const { chromium } = createRequire(new URL('../../apps/web/package.json', import.meta.url))('playwright');
-
-const BASE = process.env.E2E_BASE_URL;
-if (!BASE) throw new Error('E2E_BASE_URL is not set: run `pnpm verify:slice3` (it starts the API and the web preview)');
+import { BASE, chromium } from './support/browser.mjs';
 
 let browser;
 beforeAll(async () => {

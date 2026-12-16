@@ -106,4 +106,7 @@ export const AttemptIdParamsSchema = z.strictObject({ attemptId: z.uuid() });
 export const PrepaidResponseSchema = z.strictObject({ attempt_id: z.uuid(), gateway_order_id: z.string(), payment_session_id: z.string(), amount_paise: z.number().int().positive() });
 export const PrepaidRetryResponseSchema = z.strictObject({ attempt_id: z.uuid(), gateway_order_id: z.string(), payment_session_id: z.string(), attempt_no: z.number().int().min(1).max(3) });
 export const OrderPlacedResponseSchema = z.strictObject({ order_id: z.uuid(), display_code: z.string(), status_token: z.string() });
+/** #9 and #11 (API:L143, L145): the order, or the next step the customer has to take. */
+export const CodInitResponseSchema = z.union([OrderPlacedResponseSchema, z.strictObject({ status: z.enum(['COD_OTP_PENDING', 'UPI_REQUIRED_FIRST_ORDER']) })]);
+export type CodInitResponse = z.infer<typeof CodInitResponseSchema>;
 export const PollResponseSchema = z.strictObject({ attempt_status: z.string(), order_id: z.uuid().optional(), status_token: z.string().optional() });

@@ -1,7 +1,7 @@
 // Counter, kitchen, rider-duty, refund and settlement DTOs #26-#39 (Slice 2.10, BD-76). API:L175-L188 names
 // OrderDetailDTO and RiderChip without defining them; the shapes here are the gap-fills (BD-08).
 import { z } from 'zod';
-import { FAILURE_FAULT_CLASSES, ORDER_STATUSES, PRINT_JOB_TYPES, PRINTER_ROLES, REFUND_SPEEDS } from './enums.js';
+import { FAILURE_FAULT_CLASSES, ORDER_STATUSES, PRINT_JOB_TYPES, PRINTER_ROLES, REFUND_SPEEDS, REFUND_STATUSES } from './enums.js';
 import { freeText } from './input.js';
 
 const ts = z.iso.datetime({ offset: true });
@@ -87,18 +87,27 @@ export const ReprintBodySchema = z.strictObject({
   job_type: z.enum(['REPRINT', 'KOT_REPRINT', 'KOT_CANCEL_SLIP']),
   target_printer_role: z.string().max(40).optional(), // an unknown role is INVALID_PRINTER_ROLE, not VALIDATION_ERROR
 });
+export const ReprintResponseSchema = z.strictObject({
+  print_job_id: z.uuid(), printer_role: z.enum(PRINTER_ROLES), job_type: z.enum(PRINT_JOB_TYPES), status: z.literal('PENDING'),
+});
+export type ReprintResponse = z.infer<typeof ReprintResponseSchema>;
 
 // ---- #31 / #32
 export const RiderIdParamsSchema = z.strictObject({ id: z.uuid() });
 export const RiderChipSchema = z.strictObject({ rider_id: z.uuid(), name: z.string(), active_bags: z.number().int().nonnegative() });
 export const DispatchableResponseSchema = z.strictObject({ on_duty: z.array(RiderChipSchema), off_duty: z.array(RiderChipSchema) });
 export const DutyBodySchema = z.strictObject({ is_on_duty: z.boolean() });
+export const DutyResponseSchema = z.strictObject({ rider_id: z.uuid(), is_on_duty: z.boolean(), active_bags: z.number().int().nonnegative(), duty_updated_at: ts });
+export type DutyResponse = z.infer<typeof DutyResponseSchema>;
 
 // ---- #33 / #34 (:rid is refund_ledger.id)
 export const RefundIdParamsSchema = z.strictObject({ rid: z.uuid() });
 export const RefundExecuteBodySchema = z.strictObject({ refund_speed: z.enum(REFUND_SPEEDS) });
 const reference = z.string().trim().regex(/^[A-Za-z0-9_-]{4,64}$/);
 export const RefundManualBodySchema = z.strictObject({ cf_refund_id: reference.optional(), refund_arn: reference, reason: text(200) });
+/** #33 and #34. `cf_refund_id` is null while Cashfree has not given one (a refund it already knew). */
+export const RefundExecuteResponseSchema = z.strictObject({ refund_id: z.string(), cf_refund_id: z.string().nullable(), status: z.enum(REFUND_STATUSES) });
+export type RefundExecuteResponse = z.infer<typeof RefundExecuteResponseSchema>;
 
 // ---- #35 / #36
 export const SettlementsQuerySchema = z.strictObject({ rider_id: z.uuid().optional() });
@@ -116,7 +125,13 @@ const cash = z.number().int().min(0).max(2_147_483_647);
 export const SettlementAckBodySchema = z.strictObject({
   rider_id: z.uuid(), expected_paise: cash, actual_collected_paise: cash, discrepancy_note: freeText(300).optional(),
 });
+export const SettlementAckResponseSchema = z.strictObject({
+  settlement_id: z.uuid(), expected_paise: paise, actual_collected_paise: paise, discrepancy_paise: z.number().int(), settled_count: z.number().int().nonnegative(),
+});
+export type SettlementAckResponse = z.infer<typeof SettlementAckResponseSchema>;
 
 // ---- #37-#39
 export const MenuEntityParamsSchema = z.strictObject({ id: z.uuid() });
 export const AvailabilityBodySchema = z.strictObject({ is_available: z.boolean() });
+export const AvailabilityResponseSchema = z.strictObject({ id: z.uuid(), is_available: z.boolean(), menu_version: z.number().int() });
+export type AvailabilityResponse = z.infer<typeof AvailabilityResponseSchema>;

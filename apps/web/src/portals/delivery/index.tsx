@@ -442,7 +442,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <LanguageToggle />
+              <LanguageToggle size="rider" />
               <button
                 type="button"
                 role="switch"
@@ -452,7 +452,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
                 onClick={() => void handleToggleDuty()}
                 className={`relative inline-flex min-h-[56px] min-w-[78px] items-center rounded-full border-2 px-2.5 text-xs font-extrabold transition-colors disabled:opacity-60 ${
                   isOnDuty
-                    ? 'border-crisp-white bg-veg-green text-crisp-white'
+                    ? 'border-crisp-white bg-prepaid-green text-crisp-white'
                     : 'border-antique-gold bg-burnt-brown text-champagne-gold'
                 }`}
               >

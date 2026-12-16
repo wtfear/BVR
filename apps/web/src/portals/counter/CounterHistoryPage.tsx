@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '../../api/client';
 import type { OrderDetail, PaginatedResponse, Receipt } from '../../api/types';
+import { DialogPanel } from '../../components/ui/Dialog';
 import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import {
   extractCounterError,
@@ -233,9 +234,9 @@ export function CounterHistoryPage() {
             aria-hidden="true"
             className="absolute inset-0 bg-dark-espresso/45"
           />
-          <section
-            role="dialog"
-            aria-modal="true"
+          <DialogPanel
+            label={`Bill ${receiptModal.display_code}`}
+            onClose={() => setReceiptModal(null)}
             className="relative z-10 max-h-[85vh] w-full max-w-md overflow-y-auto rounded-[10px] border border-antique-gold bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-3 text-xs"
           >
             <div className="flex items-start justify-between border-b border-antique-gold/30 pb-2">
@@ -279,7 +280,7 @@ export function CounterHistoryPage() {
                 <span>{formatInr(receiptModal.total_paise, true)}</span>
               </div>
             </div>
-          </section>
+          </DialogPanel>
         </div>
       ) : null}
     </div>

@@ -3,7 +3,7 @@ import { sql, type DB, type Kysely } from '@bvr/db';
 import { GatewayError, appendEvent, assignmentMachine, lockRows, orderMachine, queueSlip, refundMachine, runClassA, type Command } from '@bvr/fsm';
 import {
   OrderIdParamsSchema, PRINTER_ROLES, ReprintBodySchema, STAFF_ASSIGNMENT_EVENTS, StaffOrdersQuerySchema, TransitionBodySchema,
-  type PrinterRole, type StaffRole, type TransitionBody,
+  type PrinterRole, type ReprintResponse, type StaffRole, type TransitionBody,
 } from '@bvr/contracts';
 import type { Registry } from '../registry.js';
 import { ApiError } from '../plugins/errorHandler.js';
@@ -121,7 +121,7 @@ export function registerStaffOrderRoutes(routes: Registry, deps: { db: Kysely<DB
                                                      ORDER BY event_seq LIMIT 1`.execute(tx.trx)).rows[0]?.reason ?? null;
       }
       const j = await queueSlip(tx, bridge.exec.slips, { orderId: id, jobType: b.job_type, printerRole: role, reason: why });
-      return { code: 201, body: { print_job_id: j.id, printer_role: role, job_type: b.job_type, status: 'PENDING' } };
+      return { code: 201, body: { print_job_id: j.id, printer_role: role, job_type: b.job_type, status: 'PENDING' } satisfies ReprintResponse };
     });
     return reply.code(res.code).send(res.body);
   } });

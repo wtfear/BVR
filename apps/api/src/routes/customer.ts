@@ -6,7 +6,7 @@ import { publicStage, sanitizeFreeText } from '@bvr/fsm';
 import {
   AddressIdParamsSchema, AddressInputSchema, AddressRecordSchema, CustomerOrdersQuerySchema, MAX_SAVED_ADDRESSES, OrderIdParamsSchema,
   ReauthWaBodySchema, StatusTokenQuerySchema,
-  type AddressRecord, type CustomerMeResponse, type CustomerOrdersResponse, type KitchenMode, type OrderStatus, type PaymentMode,
+  type AddressRecord, type CustomerMeResponse, type CustomerOrdersResponse, type KitchenMode, type OrderStatus, type PaymentMode, type ReauthWaResponse,
 } from '@bvr/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Registry } from '../registry.js';
@@ -70,14 +70,14 @@ export function registerCustomerRoutes(routes: Registry, deps: { db: Kysely<DB>;
       if (!deps.reauth.check(o.id, body.phone, body.otp)) throw new ApiError('INVALID_OTP');
       const value = await mintOrderSessForOrder(db, o.checkout_session_id, o.id);
       void reply.setCookie('ngr_order_sess', value, { ...COOKIE, maxAge: COOKIE_MAX_AGE_S.ngr_order_sess });
-      return reply.code(200).send({ verified: true });
+      return reply.code(200).send({ verified: true } satisfies ReauthWaResponse);
     }
     if (body.phone === o.customer_phone_e164) {
       const issued = deps.reauth.issue(o.id, body.phone);
       if (!(await sendOtp(body.phone, issued.code))) throw new ApiError('GATEWAY_TIMEOUT_RETRY', { details: { reason: 'OTP_SEND_FAILED' } });
       issued.keep();
     }
-    return reply.code(202).send({ status: 'OTP_SENT' });
+    return reply.code(202).send({ status: 'OTP_SENT' } satisfies ReauthWaResponse);
   } });
 
   // A-10 (BD-08.1)

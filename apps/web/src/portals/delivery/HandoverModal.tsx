@@ -558,7 +558,7 @@ export function HandoverModal({
                 </p>
               </div>
             </div>
-            <LanguageToggle size="touch" className="shrink-0" />
+            <LanguageToggle size="rider" className="shrink-0" />
           </div>
         </header>
 

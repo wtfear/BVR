@@ -62,6 +62,17 @@
   }
 }
 
+/* Keyboard focus (NFR §4): a 2 px ring that shows on ivory (espresso line) and on espresso (gold line). Outside the
+   layers on purpose, so a component's focus:outline-none or 1 px ring cannot weaken it. */
+:focus-visible {
+  outline: 2px solid var(--color-dark-espresso);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-champagne-gold);
+}
+[role='dialog']:focus-visible {
+  outline: none;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

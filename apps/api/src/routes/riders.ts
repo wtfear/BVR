@@ -1,7 +1,7 @@
 // Rider duty #31/#32 and the shift cash tally #35/#36 (Slice 2.10, BD-76): API:L180-L185; PRD §7.
 import { sql, type DB, type Kysely } from '@bvr/db';
 import { runClassA, sanitizeFreeText, settleShift } from '@bvr/fsm';
-import { DutyBodySchema, RiderIdParamsSchema, SettlementAckBodySchema, SettlementsQuerySchema } from '@bvr/contracts';
+import { DutyBodySchema, RiderIdParamsSchema, SettlementAckBodySchema, SettlementsQuerySchema, type SettlementAckResponse } from '@bvr/contracts';
 import type { Registry } from '../registry.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import { claimFor, type BridgeDeps } from '../bridge.js';
@@ -62,7 +62,7 @@ export function registerRiderRoutes(routes: Registry, deps: { db: Kysely<DB>; br
     if (b.actual_collected_paise !== b.expected_paise && (note === null || note.length < MIN_NOTE)) throw new ApiError('DISCREPANCY_NOTE_REQUIRED');
     const res = await runClassA(db, bridge.ports, claimFor(req), async (tx) => {
       const s = await settleShift(tx, { riderId: b.rider_id, staffId: staff.id, staffRole: staff.role, expectedPaise: b.expected_paise, actualPaise: b.actual_collected_paise, note });
-      return { code: 201, body: { settlement_id: s.settlementId, expected_paise: s.expectedPaise, actual_collected_paise: s.actualPaise, discrepancy_paise: s.discrepancyPaise, settled_count: s.settledCount } };
+      return { code: 201, body: { settlement_id: s.settlementId, expected_paise: s.expectedPaise, actual_collected_paise: s.actualPaise, discrepancy_paise: s.discrepancyPaise, settled_count: s.settledCount } satisfies SettlementAckResponse };
     });
     return reply.code(res.code).send(res.body);
   } });

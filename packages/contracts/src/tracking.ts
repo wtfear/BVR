@@ -78,6 +78,8 @@ export const ReauthWaBodySchema = z.strictObject({
   turnstile_token: z.string().min(1).max(2048),
   otp: z.string().regex(/^\d{6}$/).optional(),
 });
+export const ReauthWaResponseSchema = z.union([z.strictObject({ status: z.literal('OTP_SENT') }), z.strictObject({ verified: z.literal(true) })]);
+export type ReauthWaResponse = z.infer<typeof ReauthWaResponseSchema>;
 export const AddressIdParamsSchema = z.strictObject({ addrId: z.uuid() });
 /** PRD:L286: at most 3, newest first. */
 export const MAX_SAVED_ADDRESSES = 3;
