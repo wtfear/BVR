@@ -416,6 +416,96 @@ export function CustomerMenuPage() {
                       0,
                     );
 
+                    const orderControl = !checkoutAllowed ? (
+                      <span className="py-1.5 text-center text-[11px] font-semibold text-muted-ink tabular-nums">
+                        {availability?.next_open_ist
+                          ? `${copy.opensAt} ${formatOpenTimeIst(availability.next_open_ist)}`
+                          : copy.closedLabel}
+                      </span>
+                    ) : activeQty > 0 && activeVariant ? (
+                      <div
+                        role="group"
+                        aria-label={`${item.name} quantity`}
+                        className="flex min-h-[44px] w-full items-center justify-between rounded bg-burnt-brown px-1.5 text-sm font-bold text-royal-ivory"
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${item.name}`}
+                          onClick={() =>
+                            addOrIncrement(
+                              {
+                                variant_id: activeVariant.id,
+                                item_id: item.id,
+                                name: item.name,
+                                name_te: item.name_te,
+                                variant_label: activeVariant.label,
+                                variant_label_te: activeVariant.label_te,
+                                diet_type: item.diet_type,
+                                unit_price_paise: activeVariant.price_paise,
+                              },
+                              -1,
+                            )
+                          }
+                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
+                        >
+                          −
+                        </button>
+                        <span className="tabular-nums">{activeQty}</span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${item.name}`}
+                          onClick={() =>
+                            addOrIncrement(
+                              {
+                                variant_id: activeVariant.id,
+                                item_id: item.id,
+                                name: item.name,
+                                name_te: item.name_te,
+                                variant_label: activeVariant.label,
+                                variant_label_te: activeVariant.label_te,
+                                diet_type: item.diet_type,
+                                unit_price_paise: activeVariant.price_paise,
+                              },
+                              1,
+                            )
+                          }
+                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
+                        >
+                          +
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (variantCount >= 4) {
+                            setSheetState({ item, variantId: activeVariant?.id });
+                            return;
+                          }
+                          if (activeVariant) {
+                            addOrIncrement(
+                              {
+                                variant_id: activeVariant.id,
+                                item_id: item.id,
+                                name: item.name,
+                                name_te: item.name_te,
+                                variant_label: activeVariant.label,
+                                variant_label_te: activeVariant.label_te,
+                                diet_type: item.diet_type,
+                                unit_price_paise: activeVariant.price_paise,
+                              },
+                              1,
+                            );
+                          }
+                        }}
+                        className={`inline-flex min-h-[44px] w-full items-center justify-center rounded bg-burnt-brown px-1.5 whitespace-nowrap font-bold text-royal-ivory hover:bg-burnt-brown-hover ${
+                          locale === 'te' ? 'text-xs' : 'text-sm'
+                        }`}
+                      >
+                        {copy.addBtn}
+                      </button>
+                    );
+
                     return (
                       <article
                         key={item.id}
@@ -442,7 +532,7 @@ export function CustomerMenuPage() {
                             </p>
                           </div>
 
-                          {/* 88x88px Photo + 8px gap + 44px CTA below photo (zero overlap) */}
+                          {/* 88x88px photo; a one-portion dish has its 44px CTA below it */}
                           <div className="flex w-[88px] shrink-0 flex-col gap-2">
                             {item.image_url ? (
                               <img
@@ -462,156 +552,68 @@ export function CustomerMenuPage() {
                               </div>
                             )}
 
-                            {!checkoutAllowed ? (
-                              <span className="py-1.5 text-center text-[11px] font-semibold text-muted-ink tabular-nums">
-                                {availability?.next_open_ist
-                                  ? `${copy.opensAt} ${formatOpenTimeIst(availability.next_open_ist)}`
-                                  : copy.closedLabel}
-                              </span>
-                            ) : activeQty > 0 && activeVariant ? (
+                            {variantCount < 2 ? orderControl : null}
+                          </div>
+                        </div>
+
+                        {/* Portions and ADD in one row (owner 2026-12-16, BD-127): label over price, so three fit a 320 px phone; 4+ open the sheet */}
+                        {variantCount >= 2 ? (
+                          <div className="flex items-stretch gap-2">
+                            {variantCount <= 3 ? (
                               <div
                                 role="group"
-                                aria-label={`${item.name} quantity`}
-                                className="flex min-h-[44px] w-full items-center justify-between rounded bg-burnt-brown px-1.5 text-sm font-bold text-royal-ivory"
+                                aria-label={`${item.name} portions`}
+                                className="flex min-w-0 flex-1 gap-1.5"
                               >
-                                <button
-                                  type="button"
-                                  aria-label={`Decrease ${item.name}`}
-                                  onClick={() =>
-                                    addOrIncrement(
-                                      {
-                                        variant_id: activeVariant.id,
-                                        item_id: item.id,
-                                        name: item.name,
-                                        name_te: item.name_te,
-                                        variant_label: activeVariant.label,
-                                        variant_label_te: activeVariant.label_te,
-                                        diet_type: item.diet_type,
-                                        unit_price_paise: activeVariant.price_paise,
-                                      },
-                                      -1,
-                                    )
-                                  }
-                                  className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
-                                >
-                                  −
-                                </button>
-                                <span className="tabular-nums">{activeQty}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Increase ${item.name}`}
-                                  onClick={() =>
-                                    addOrIncrement(
-                                      {
-                                        variant_id: activeVariant.id,
-                                        item_id: item.id,
-                                        name: item.name,
-                                        name_te: item.name_te,
-                                        variant_label: activeVariant.label,
-                                        variant_label_te: activeVariant.label_te,
-                                        diet_type: item.diet_type,
-                                        unit_price_paise: activeVariant.price_paise,
-                                      },
-                                      1,
-                                    )
-                                  }
-                                  className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
-                                >
-                                  +
-                                </button>
+                                {item.variants.map((variant) => {
+                                  const isSelected = activeVariant?.id === variant.id;
+                                  const vQty = itemsMap[variant.id]?.qty ?? 0;
+                                  return (
+                                    <button
+                                      key={variant.id}
+                                      type="button"
+                                      aria-pressed={isSelected}
+                                      onClick={() =>
+                                        setSelectedPortions((prev) => ({
+                                          ...prev,
+                                          [item.id]: variant.id,
+                                        }))
+                                      }
+                                      className={`flex min-h-[44px] min-w-0 flex-auto flex-col items-center justify-center rounded border px-1 py-0.5 text-center text-[11px] font-bold tabular-nums transition-colors ${
+                                        isSelected
+                                          ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
+                                          : 'border-antique-gold/35 bg-soft-cream text-dark-espresso hover:bg-warm-ivory'
+                                      }`}
+                                    >
+                                      <span>{pickText(variant.label, variant.label_te)}</span>{' '}
+                                      <span>
+                                        {formatInr(variant.price_paise)}
+                                        {vQty > 0 ? ` (${vQty})` : ''}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
                               </div>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (variantCount >= 4) {
-                                    setSheetState({ item, variantId: activeVariant?.id });
-                                    return;
-                                  }
-                                  if (activeVariant) {
-                                    addOrIncrement(
-                                      {
-                                        variant_id: activeVariant.id,
-                                        item_id: item.id,
-                                        name: item.name,
-                                        name_te: item.name_te,
-                                        variant_label: activeVariant.label,
-                                        variant_label_te: activeVariant.label_te,
-                                        diet_type: item.diet_type,
-                                        unit_price_paise: activeVariant.price_paise,
-                                      },
-                                      1,
-                                    );
-                                  }
-                                }}
-                                className={`inline-flex min-h-[44px] w-full items-center justify-center rounded bg-burnt-brown px-1.5 whitespace-nowrap font-bold text-royal-ivory hover:bg-burnt-brown-hover ${
-                                  locale === 'te' ? 'text-xs' : 'text-sm'
-                                }`}
+                                aria-haspopup="dialog"
+                                onClick={() => setSheetState({ item, variantId: activeVariant?.id })}
+                                className="flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded border border-antique-gold/50 bg-soft-cream px-1 py-0.5 text-center text-[11px] font-bold text-dark-espresso tabular-nums hover:bg-warm-ivory"
                               >
-                                {copy.addBtn}
+                                <span>
+                                  {copy.choosePortion} ({variantCount} {copy.optionsLabel})
+                                </span>{' '}
+                                {activeVariant ? (
+                                  <span className="text-rust-brown">
+                                    {pickText(activeVariant.label, activeVariant.label_te)}{' '}
+                                    {formatInr(activeVariant.price_paise)}
+                                    {totalItemQty > 0 ? ` (${totalItemQty})` : ''}
+                                  </span>
+                                ) : null}
                               </button>
                             )}
-                          </div>
-                        </div>
-
-                        {/* Dedicated 100%-width portion sub-row (2-3 inline chips OR 4+ bottom sheet trigger) */}
-                        {variantCount >= 2 && variantCount <= 3 ? (
-                          <div
-                            role="group"
-                            aria-label={`${item.name} portions`}
-                            className="flex w-full flex-wrap items-center gap-2"
-                          >
-                            {item.variants.map((variant) => {
-                              const isSelected = activeVariant?.id === variant.id;
-                              const vQty = itemsMap[variant.id]?.qty ?? 0;
-                              return (
-                                <button
-                                  key={variant.id}
-                                  type="button"
-                                  aria-pressed={isSelected}
-                                  onClick={() =>
-                                    setSelectedPortions((prev) => ({
-                                      ...prev,
-                                      [item.id]: variant.id,
-                                    }))
-                                  }
-                                  className={`telugu-leading inline-flex items-center rounded-full border px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                                    isSelected
-                                      ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
-                                      : 'border-antique-gold/35 bg-soft-cream text-dark-espresso hover:bg-warm-ivory'
-                                  }`}
-                                >
-                                  {pickText(variant.label, variant.label_te)}{' '}
-                                  {formatInr(variant.price_paise)}
-                                  {vQty > 0 ? ` (${vQty})` : ''}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-
-                        {variantCount >= 4 ? (
-                          <div className="flex w-full items-center">
-                            <button
-                              type="button"
-                              onClick={() => setSheetState({ item, variantId: activeVariant?.id })}
-                              className="inline-flex min-h-9 items-center gap-2 rounded-full border border-antique-gold/50 bg-soft-cream px-3 py-1.5 text-xs font-bold text-dark-espresso tabular-nums hover:bg-warm-ivory"
-                            >
-                              <span>
-                                {copy.choosePortion} ({variantCount} {copy.optionsLabel})
-                              </span>
-                              {activeVariant ? (
-                                <span className="text-rust-brown">
-                                  · {pickText(activeVariant.label, activeVariant.label_te)}{' '}
-                                  {formatInr(activeVariant.price_paise)}
-                                </span>
-                              ) : null}
-                              {totalItemQty > 0 ? (
-                                <span className="rounded-full bg-burnt-brown px-1.5 py-0.5 text-[10px] text-royal-ivory">
-                                  {totalItemQty}
-                                </span>
-                              ) : null}
-                            </button>
+                            <div className="flex w-[88px] shrink-0 items-center justify-center *:h-full">{orderControl}</div>
                           </div>
                         ) : null}
                       </article>

@@ -1,5 +1,6 @@
 // Slice 3.6 (BD-90 d, D6): Chromium end-to-end against the built API (mock adapters, seeded dev DB) and `vite preview`
 // of the production build. Started by tools/verify-slice3.mjs, which sets E2E_BASE_URL; not part of `pnpm test:unit`.
+/* global document, innerWidth */ // inside page.evaluate
 // Fewer, stronger scenarios: each crosses build output, proxy, API and browser.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BASE, chromium } from './support/browser.mjs';
@@ -64,6 +65,49 @@ describe('Customer / against the live API', () => {
     expect(badApi).toEqual([]);
     expect(errors).toEqual([]);
     await context.close();
+  });
+});
+
+describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
+  it('two, three or four portions fit beside ADD and beside the quantity stepper: small phones, English and Telugu', async () => {
+    const portion = (n) => ([label, label_te, rupees], i) => ({ id: `v${n}-${i}`, label, label_te, price_paise: rupees * 100, is_available: true, is_default: i === 0 });
+    const all = [['Half', 'హాఫ్', 1200], ['Standard', 'స్టాండర్డ్', 1300], ['Family Pack', 'ఫ్యామిలీ ప్యాక్', 1600], ['Full', 'ఫుల్', 1610]];
+    const items = [2, 3, 4].map((n) => ({ id: `i${n}`, name: `Dish ${n}`, name_te: null, description: null, description_te: null, diet_type: 'NON_VEG', image_url: null,
+      prep_time_min: 15, packaging_fee_paise: 0, allergens: [], is_available: true, variants: all.slice(0, n).map(portion(n)) }));
+    const answers = { '/api/menu': { menu_version: 1, categories: [{ id: 'c', name: 'Biryani', name_te: null, is_available: true, items }] },
+      '/api/store/availability': { state: 'OPEN', checkout_allowed: true } };
+    const wrong = [];
+    for (const width of [320, 360, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      const page = await context.newPage();
+      await page.route((u) => u.pathname in answers, (r) => r.fulfill({ json: answers[new URL(r.request().url()).pathname] }));
+      await page.goto(`${BASE}/`);
+      await page.getByText('Dish 4').waitFor();
+      const measure = async (state) => wrong.push(...(await page.evaluate(() => [...document.querySelectorAll('article')].flatMap((dish) => {
+        const name = dish.querySelector('h3').textContent;
+        const choices = [...dish.querySelectorAll('button[aria-pressed], button[aria-haspopup="dialog"]')];
+        const order = dish.querySelector('[role=group][aria-label$=quantity]') ?? [...dish.querySelectorAll('button')].find((b) => /^ADD|జోడించు/.test(b.textContent));
+        if (!choices.length || !order) return [`${name}: portions ${choices.length}, order button ${!!order}`];
+        const row = order.getBoundingClientRect();
+        return choices.flatMap((c) => {
+          const r = c.getBoundingClientRect();
+          const bad = [];
+          if (Math.abs(r.top - row.top) > 1 || Math.abs(r.bottom - row.bottom) > 1) bad.push('not in the row');
+          if (r.right > row.left) bad.push('overlaps ADD');
+          if (r.height < 44) bad.push('too small to tap');
+          if (c.scrollWidth > c.clientWidth || c.scrollHeight > c.clientHeight) bad.push('text cut off');
+          return bad.map((b) => `${name} "${c.textContent}": ${b}`);
+        });
+      }).concat(document.documentElement.scrollWidth > innerWidth ? ['page scrolls sideways'] : []))).map((w) => `${width}px ${state}: ${w}`));
+      await measure('en');
+      await page.getByRole('button', { name: 'Half ₹1,200' }).first().click();
+      await page.getByRole('button', { name: 'ADD +' }).nth(1).click(); // the 3-portion dish now shows − 1 + and "(1)"
+      await measure('en, in cart');
+      await page.getByRole('button', { name: 'తెలుగు' }).click();
+      await measure('te, in cart');
+      await context.close();
+    }
+    expect(wrong).toEqual([]);
   });
 });
 
