@@ -563,7 +563,7 @@ export function CustomerMenuPage() {
                               <div
                                 role="group"
                                 aria-label={`${item.name} portions`}
-                                className="flex min-w-0 flex-1 gap-1.5"
+                                className="flex min-w-0 flex-1 gap-1"
                               >
                                 {item.variants.map((variant) => {
                                   const isSelected = activeVariant?.id === variant.id;
@@ -579,7 +579,7 @@ export function CustomerMenuPage() {
                                           [item.id]: variant.id,
                                         }))
                                       }
-                                      className={`flex min-h-[44px] flex-auto flex-col items-center justify-center rounded border px-1 py-0.5 text-center text-[11px] font-bold tabular-nums transition-colors ${
+                                      className={`flex min-h-[44px] flex-auto flex-col items-center justify-center rounded border px-px py-0.5 text-center text-[11px] font-bold tabular-nums transition-colors ${
                                         isSelected
                                           ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
                                           : 'border-antique-gold/35 bg-soft-cream text-dark-espresso hover:bg-warm-ivory'

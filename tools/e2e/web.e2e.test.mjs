@@ -83,7 +83,9 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
       await page.route((u) => u.pathname in answers, (r) => r.fulfill({ json: answers[new URL(r.request().url()).pathname] }));
       await page.goto(`${BASE}/`);
       await page.getByText('Dish 4').waitFor();
-      const measure = async (state) => wrong.push(...(await page.evaluate(() => [...document.querySelectorAll('article')].flatMap((dish) => {
+      const measure = async (state) => {
+        await page.getByText('Dish 4').waitFor(); // the menu loads again after a language switch; an empty page would pass
+        wrong.push(...(await page.evaluate(() => [...document.querySelectorAll('article')].flatMap((dish) => {
         const name = dish.querySelector('h3').textContent;
         const choices = [...dish.querySelectorAll('button[aria-pressed], button[aria-haspopup="dialog"]')];
         const order = dish.querySelector('[role=group][aria-label$=quantity]') ?? [...dish.querySelectorAll('button')].find((b) => /^ADD|జోడించు/.test(b.textContent));
@@ -99,6 +101,7 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
           return bad.map((b) => `${name} "${c.textContent}": ${b}`);
         });
       }).concat(document.documentElement.scrollWidth > innerWidth ? ['page scrolls sideways'] : []))).map((w) => `${width}px ${state}: ${w}`));
+      };
       await measure('en');
       await page.getByRole('button', { name: 'Half ₹1,200' }).first().click();
       await page.getByRole('button', { name: 'ADD +' }).nth(1).click(); // the 3-portion dish now shows − 1 + and "(1)"
@@ -106,7 +109,9 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
       await page.getByRole('button', { name: 'తెలుగు' }).click();
       await measure('te, in cart');
       await page.getByRole('button', { name: 'EN', exact: true }).click();
-      await page.addStyleTag({ content: 'article button { letter-spacing: 0.1em }' }); // a phone whose own font is wider (CI's Linux font cut "Standard" off)
+      await page.getByText('Dish 4').waitFor();
+      // A phone whose own font is wider still than CI's, on every machine: Verdana and DejaVu Sans have the same widths.
+      await page.addStyleTag({ content: 'article button { font-family: Verdana, "DejaVu Sans" !important; letter-spacing: 0.1em }' });
       await measure('en, in cart, wide font');
       await context.close();
     }
