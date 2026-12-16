@@ -9,11 +9,12 @@ const pkg = JSON.parse(read('package.json'));
 const gate = read('tools/verify-slice3.mjs');
 
 describe('pnpm verify:slice3', () => {
-  it('is a package script; the pre-push hook and CI (after installing Chromium) run it', () => {
+  it('is a package script; the pre-push hook runs it; CI runs it inside verify:slice4 (BD-124)', () => {
     expect(pkg.scripts['verify:slice3']).toBe('node tools/verify-slice3.mjs');
     expect(read('.githooks/pre-push')).toMatch(/exec pnpm verify:slice3\s*$/);
     const ci = read('.github/workflows/ci.yml');
-    expect(ci).toMatch(/playwright install --with-deps chromium\n\s+- run: pnpm verify:slice3$/m);
+    expect(ci).toMatch(/- run: pnpm verify:slice4$/m);
+    expect(read('tools/verify-slice4.mjs')).toContain("['verify:slice3']");
     expect(ci).toMatch(/pnpm build:web\n\s+pnpm check:bundle-budget/);
   });
 

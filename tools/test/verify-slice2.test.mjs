@@ -13,7 +13,7 @@ describe('pnpm verify:slice2', () => {
     expect(pkg.scripts['verify:slice2']).toBe('node tools/verify-slice2.mjs');
     expect(read('tools/verify-slice3.mjs')).toContain("run('pnpm', ['verify:slice2'");
     expect(read('.githooks/pre-push')).toMatch(/^#!\/bin\/sh[\s\S]*exec pnpm verify:slice3\s*$/);
-    expect(read('.github/workflows/ci.yml')).toMatch(/^\s+- run: pnpm verify:slice3$/m);
+    expect(read('.github/workflows/ci.yml')).toMatch(/^\s+- run: pnpm verify:slice4$/m);
   });
 
   it('runs verify:slice1 first, then routes conformance, the AT ledger, the RT register and the boot smoke', () => {

@@ -85,6 +85,7 @@ pnpm verify:fast              # per-commit: typecheck, lint, lint:dag, test:unit
 pnpm verify:slice1            # full gate (needs pnpm db:up): verify:slice0 + frozen checksums + test:pg16 + codegen drift + dev ledger
 pnpm verify:slice2            # Slice 2 exit gate: verify:slice1 + routes conformance + AT ledger + RT register + dev:api boot smoke (BD-89)
 pnpm verify:slice3            # Slice 3 gate (pre-push + CI): verify:slice2 + build:web (KYC pre-render) + check:bundle-budget + db:seed + Chromium E2E (BD-90)
+pnpm verify:slice4            # Slice 4 exit gate (CI): verify:slice3 + api image + Trivy + prod-db/caddy/host-scripts checks + signed agent release + actionlint + gitleaks (BD-124)
 pnpm build:web ; pnpm measure:web
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict
 ```

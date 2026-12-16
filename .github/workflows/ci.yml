@@ -38,7 +38,7 @@ jobs:
   # The passwords are the local-only dev values of docker-compose.dev.yml / init-roles.sql (DX:L77, L122, L179);
   # the service is reachable only from this job.
   pg16:
-    name: verify:slice3 (PostgreSQL 16 + Chromium E2E + print agent E2E) + api image
+    name: verify:slice4 (PostgreSQL 16 + Chromium E2E + print agent E2E + production checks)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -83,34 +83,14 @@ jobs:
       # BD-90 D6: Chromium for the E2E suite of verify:slice3 (Playwright's own browser build and its OS libraries).
       - name: Install Chromium for the E2E suite
         run: pnpm --filter @bvr/web exec playwright install --with-deps chromium
-      - run: pnpm verify:slice3
+      # Slice 4.12 (BD-124): verify:slice3, then the api image (image:smoke, then the pinned Trivy scan, HIGH/CRITICAL
+      # fail), prod-db:check, caddy:check, host-scripts:check, the signed agent release round trip and actionlint.
+      # The full-history secret scan is the gitleaks job below.
+      - run: pnpm verify:slice4
       - name: Dev seed twice (BD-51; must succeed and stay idempotent)
         run: |
           pnpm db:seed
           pnpm db:seed
-      # Slice 4.1 (BD-99): the production api image. image:smoke builds apps/api/Dockerfile and proves it against
-      # this job's PostgreSQL 16: non-root, no dev tooling or package managers, migrate CLI, production config
-      # refuses mocks, healthz/readyz 200, dev routes hidden, SIGTERM drain exit 0.
-      - name: Production api image smoke test (image:smoke)
-        run: pnpm image:smoke
-      # Slice 4.2 (BD-105): infra/prod/bootstrap-roles.sql run by a non-superuser master (the RDS case) in a throwaway
-      # PG16 container; every privilege must equal infra/dev/init-db.sql, refusals must change nothing.
-      - name: Production DB bootstrap check (prod-db:check)
-        run: pnpm prod-db:check
-      # Slice 4.4 (BD-107): the production Caddyfile + compose run with a stand-in api: caddy validate/fmt, CSP,
-      # routing, N-31 spoofed client IP, SSE, WSS, log redaction.
-      - name: Production ingress check (caddy:check)
-        run: pnpm caddy:check
-      # Slice 4.5 (BD-110): Lightsail host scripts in a throwaway container: encrypted backup + restore round trip,
-      # audit log archive across IST midnight, Cloudflare-only DOCKER-USER/INPUT firewall (fail-safe), units, shellcheck.
-      - name: Host scripts check (host-scripts:check)
-        run: pnpm host-scripts:check
-      # Trivy 0.77.0 (latest release, checked 2026-12-15), pinned by digest. HIGH or CRITICAL fails the job.
-      - name: Trivy scan of the api image
-        run: >-
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
-          aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-          image --quiet --scanners vuln --severity HIGH,CRITICAL --exit-code 1 bvr-api:smoke
 
   # BD-93 (D2): the Go print agent. Windows, because its DPAPI, Win32 overlay and Core Audio code builds and runs
   # only there. govulncheck is pinned as a go.mod tool (OPS:L155).

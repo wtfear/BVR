@@ -50,7 +50,7 @@ The runbook's domain (`nagarajurestaurant.in`) and resource names (`nagaraju-*`)
 | 4.9 | Counter PC install script (folder ACL, Defender exclusion, `--protect-token`, Task Scheduler at logon, 1-min restart) and the drill doc for RT-06 / AT-06 | `infra/counter/install-agent.ps1` (ASCII, CRLF) | Run on a Windows CI runner up to the Task Scheduler step; RT-06 drill on the real PC (install day) |
 | 4.10 | **DONE (BD-122)** Slice 3 carry-overs: Chromium checkout E2E (COD + prepaid via mock Cashfree), a11y tests for Counter/Admin/Delivery, last hand-written DTOs, customer AA token decision; fix the AdminMenuPage `loadMenu` double-load race found 2026-12-15 | `tools/e2e/`, `apps/web` | New E2E scenarios in `verify:slice3`; the race gets a failing test first |
 | 4.11 | Ops docs: corrected production runbook as `docs/ops/PRODUCTION_RUNBOOK.md` (fixes R1–R13, uses §6 names), Day-0 gate sheet, secret rotation playbooks checked against the code, first-login steps (admin:bootstrap, then set store hours 11:00–23:00 per BD-108) | `docs/ops/` | verify:docs; every command checked against repo files |
-| 4.12 | Slice 4 exit gate: `verify:slice4` = verify:slice3 + image build + bootstrap/migrate/census on fresh PG16 + backup/restore round trip + agent release round trip | `tools/verify-slice4.mjs` | ALL PASS locally and in CI |
+| 4.12 | **GATE DONE (BD-124)**; Slice 4 closes after 4.11. Slice 4 exit gate: `verify:slice4` = verify:slice3 + image build + bootstrap/migrate/census on fresh PG16 + backup/restore round trip + agent release round trip | `tools/verify-slice4.mjs` | ALL PASS locally and in CI |
 
 ## 4. Not in Slice 4 (owner or go-live)
 
