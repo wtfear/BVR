@@ -159,7 +159,7 @@ function StaffLoginView() {
         { challenge_id: challenge.challenge_id },
         { staffAuth: false },
       );
-      setResendNotice('A fresh WhatsApp OTP has been sent.');
+      setResendNotice('We sent a new code to your WhatsApp.');
     } catch (err) {
       setErrorBox(friendlyError(err));
     } finally {
@@ -171,15 +171,15 @@ function StaffLoginView() {
     <section className="w-full rounded-[10px] border border-antique-gold/40 bg-crisp-white p-6 shadow-[var(--shadow-warm)] space-y-4">
       <div>
         <span className="inline-block rounded-full bg-soft-cream px-2.5 py-0.5 text-xs font-bold text-rust-brown">
-          {app?.name ?? 'Rider & Admin Portal'}
+          {app?.name ?? 'Riders and Admin'}
         </span>
         <h1 className="mt-2.5 mb-0 font-brand text-2xl font-bold text-dark-espresso">
-          {challenge ? 'Admin 2-Step Verification' : 'Staff Sign In'}
+          {challenge ? 'Check it is you' : 'Staff sign in'}
         </h1>
         <p className="mt-1 mb-0 text-sm text-muted-ink">
           {challenge
-            ? 'Enter the 6-digit WhatsApp OTP sent to your registered mobile or use a recovery code.'
-            : 'Sign in with your registered mobile number and 6-digit PIN.'}
+            ? 'We sent a 6-digit code to your WhatsApp. No WhatsApp? Use one of your backup codes.'
+            : 'Use your mobile number and your 6-digit PIN.'}
         </p>
       </div>
 
@@ -193,8 +193,8 @@ function StaffLoginView() {
       {!challenge ? (
         <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-3.5">
           <div>
-            <label htmlFor="staff-phone" className="mb-1 block text-xs font-bold">
-              Mobile Number *
+            <label htmlFor="staff-phone" className="mb-1 block text-sm font-bold">
+              Mobile number
             </label>
             <input
               id="staff-phone"
@@ -205,13 +205,13 @@ function StaffLoginView() {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="98480 00000"
-              className="h-12 w-full rounded border border-antique-gold/60 bg-crisp-white px-3 text-sm tabular-nums focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+              className="h-12 w-full rounded border border-antique-gold/60 bg-crisp-white px-3 text-base sm:text-sm tabular-nums focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
             />
           </div>
 
           <div>
-            <label htmlFor="staff-pin" className="mb-1 block text-xs font-bold">
-              6-Digit Staff PIN *
+            <label htmlFor="staff-pin" className="mb-1 block text-sm font-bold">
+              PIN (6 digits)
             </label>
             <input
               id="staff-pin"
@@ -227,8 +227,8 @@ function StaffLoginView() {
           </div>
 
           <div>
-            <label htmlFor="staff-device-label" className="mb-1 block text-xs font-bold">
-              Device Label (Optional)
+            <label htmlFor="staff-device-label" className="mb-1 block text-sm font-bold">
+              Name of this phone or PC (optional)
             </label>
             <input
               id="staff-device-label"
@@ -236,8 +236,8 @@ function StaffLoginView() {
               maxLength={60}
               value={deviceLabel}
               onChange={(e) => setDeviceLabel(e.target.value)}
-              placeholder="e.g., Ravi Phone / Office Laptop"
-              className="h-11 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm focus:border-burnt-brown focus:outline-none"
+              placeholder="For example: Ravi’s phone"
+              className="h-11 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-base sm:text-sm focus:border-burnt-brown focus:outline-none"
             />
           </div>
 
@@ -247,10 +247,10 @@ function StaffLoginView() {
             className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-2.5 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {cooldownSec > 0
-              ? `Locked — Retry in ${cooldownSec}s`
+              ? `Wait ${cooldownSec} seconds, then try again`
               : submitting
                 ? 'Signing in…'
-                : 'Sign In'}
+                : 'Sign in'}
           </button>
         </form>
       ) : (
@@ -259,31 +259,31 @@ function StaffLoginView() {
             <button
               type="button"
               onClick={() => setVerifyMode('otp')}
-              className={`flex-1 rounded-md py-1.5 text-xs font-bold ${
+              className={`min-h-11 flex-1 rounded-md text-sm font-bold ${
                 verifyMode === 'otp'
                   ? 'bg-burnt-brown text-royal-ivory'
                   : 'text-dark-espresso'
               }`}
             >
-              WhatsApp OTP (6-digit)
+              WhatsApp code
             </button>
             <button
               type="button"
               onClick={() => setVerifyMode('recovery')}
-              className={`flex-1 rounded-md py-1.5 text-xs font-bold ${
+              className={`min-h-11 flex-1 rounded-md text-sm font-bold ${
                 verifyMode === 'recovery'
                   ? 'bg-burnt-brown text-royal-ivory'
                   : 'text-dark-espresso'
               }`}
             >
-              Recovery Code (10-char)
+              Backup code
             </button>
           </div>
 
           {verifyMode === 'otp' ? (
             <div>
-              <label htmlFor="admin-otp" className="mb-1 block text-xs font-bold">
-                6-Digit WhatsApp OTP
+              <label htmlFor="admin-otp" className="mb-1 block text-sm font-bold">
+                Code from WhatsApp (6 digits)
               </label>
               <input
                 id="admin-otp"
@@ -299,8 +299,8 @@ function StaffLoginView() {
             </div>
           ) : (
             <div>
-              <label htmlFor="admin-recovery" className="mb-1 block text-xs font-bold">
-                10-Character Crockford Recovery Code
+              <label htmlFor="admin-recovery" className="mb-1 block text-sm font-bold">
+                Backup code (10 letters and numbers)
               </label>
               <input
                 id="admin-recovery"
@@ -326,18 +326,18 @@ function StaffLoginView() {
                 setChallenge(null);
                 setErrorBox(null);
               }}
-              className="font-bold text-muted-ink underline"
+              className="min-h-11 text-sm font-bold text-muted-ink underline"
             >
-              ← Back to login
+              Back
             </button>
             {verifyMode === 'otp' ? (
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleResendOtp()}
-                className="font-bold text-burnt-brown underline"
+                className="min-h-11 text-sm font-bold text-burnt-brown underline"
               >
-                Resend WhatsApp OTP
+                Send a new code
               </button>
             ) : null}
           </div>
@@ -347,15 +347,15 @@ function StaffLoginView() {
             disabled={submitting}
             className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-2.5 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-50"
           >
-            {submitting ? 'Verifying…' : 'Verify & Open Admin Console'}
+            {submitting ? 'Checking…' : 'Open Admin'}
           </button>
         </form>
       )}
 
       {app ? null : (
         <div className="border-t border-antique-gold/30 pt-3 text-center">
-          <Link href="/pair" className="text-xs font-bold text-burnt-brown underline">
-            Setting up Counter ST-13 or Kitchen KDS? Pair Terminal →
+          <Link href="/pair" className="inline-flex min-h-11 items-center text-sm font-bold text-burnt-brown underline">
+            Setting up the Counter or Kitchen screen? Connect it here
           </Link>
         </div>
       )}
@@ -376,7 +376,7 @@ function ChangePinView() {
     return <SkeletonCard lines={4} />;
   }
   if (status === 'error') {
-    return <ErrorBanner message={error ?? 'Unable to load staff profile'} />;
+    return <ErrorBanner message={error ?? 'Your account could not be loaded. Please try again.'} />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -416,15 +416,15 @@ function ChangePinView() {
     <section className="w-full rounded-[10px] border border-antique-gold/40 bg-crisp-white p-6 shadow-[var(--shadow-warm)] space-y-4">
       <div>
         <span className="inline-block rounded-full bg-champagne-gold px-2.5 py-0.5 text-xs font-bold text-dark-espresso">
-          Security Update
+          Your PIN
         </span>
         <h1 className="mt-2.5 mb-0 font-brand text-2xl font-bold text-dark-espresso">
-          Change 6-Digit Staff PIN
+          Choose a new PIN
         </h1>
         <p className="mt-1 mb-0 text-sm text-muted-ink">
           {user?.pin_change_required
-            ? `Hi ${user.name}, set a personal 6-digit PIN before accessing your portal.`
-            : 'Update your 6-digit account PIN.'}
+            ? `Hi ${user.name}. Before you start, choose your own 6-digit PIN.`
+            : 'Choose 6 digits that only you know.'}
         </p>
       </div>
 
@@ -432,8 +432,8 @@ function ChangePinView() {
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
         <div>
-          <label htmlFor="cur-pin" className="mb-1 block text-xs font-bold">
-            Current 6-Digit PIN *
+          <label htmlFor="cur-pin" className="mb-1 block text-sm font-bold">
+            Old PIN
           </label>
           <input
             id="cur-pin"
@@ -448,8 +448,8 @@ function ChangePinView() {
         </div>
 
         <div>
-          <label htmlFor="new-pin" className="mb-1 block text-xs font-bold">
-            New 6-Digit PIN *
+          <label htmlFor="new-pin" className="mb-1 block text-sm font-bold">
+            New PIN (6 digits)
           </label>
           <input
             id="new-pin"
@@ -464,8 +464,8 @@ function ChangePinView() {
         </div>
 
         <div>
-          <label htmlFor="confirm-pin" className="mb-1 block text-xs font-bold">
-            Confirm New 6-Digit PIN *
+          <label htmlFor="confirm-pin" className="mb-1 block text-sm font-bold">
+            New PIN again
           </label>
           <input
             id="confirm-pin"
@@ -484,7 +484,7 @@ function ChangePinView() {
           disabled={submitting}
           className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-2.5 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-50"
         >
-          {submitting ? 'Updating PIN…' : 'Save New PIN'}
+          {submitting ? 'Saving…' : 'Save new PIN'}
         </button>
       </form>
     </section>
@@ -533,13 +533,13 @@ function DevicePairView() {
     <section className="w-full rounded-[10px] border border-antique-gold/40 bg-crisp-white p-6 shadow-[var(--shadow-warm)] space-y-4">
       <div>
         <span className="inline-block rounded-full bg-champagne-gold px-2.5 py-0.5 text-xs font-bold text-dark-espresso">
-          {app?.name ?? 'Counter ST-13 & Kitchen ST-A18'}
+          {app?.name ?? 'Counter and Kitchen'}
         </span>
         <h1 className="mt-2.5 mb-0 font-brand text-2xl font-bold text-dark-espresso">
-          Pair Terminal Device
+          Connect this screen
         </h1>
         <p className="mt-1 mb-0 text-sm text-muted-ink">
-          Enter the one-time 8-character pairing code minted in Admin Console.
+          Type the code from Admin → Staff & devices → Get code.
         </p>
       </div>
 
@@ -547,8 +547,8 @@ function DevicePairView() {
 
       <form onSubmit={(e) => void handlePair(e)} className="space-y-3.5">
         <div>
-          <label htmlFor="pairing-code" className="mb-1 block text-xs font-bold">
-            8-Character Pairing Code *
+          <label htmlFor="pairing-code" className="mb-1 block text-sm font-bold">
+            Code (8 letters and numbers)
           </label>
           <input
             id="pairing-code"
@@ -564,23 +564,23 @@ function DevicePairView() {
             placeholder="9K4M2P7Q"
             className="h-12 w-full rounded border border-antique-gold/60 bg-crisp-white px-3 text-center font-mono text-xl font-extrabold tracking-widest uppercase tabular-nums focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
           />
-          <span className="mt-1 block text-[11px] text-muted-ink">
-            Allowed Crockford characters: 0–9, A–H, J–K, M–N, P–T, V–Z
+          <span className="mt-1 block text-[13px] text-muted-ink">
+            The code never has the letters I, L, O or U.
           </span>
         </div>
 
         <div>
-          <label htmlFor="terminal-label" className="mb-1 block text-xs font-bold">
-            Terminal Label (Optional)
+          <label htmlFor="screen-name" className="mb-1 block text-sm font-bold">
+            Name of this screen (optional)
           </label>
           <input
-            id="terminal-label"
+            id="screen-name"
             type="text"
             maxLength={60}
             value={deviceLabel}
             onChange={(e) => setDeviceLabel(e.target.value)}
-            placeholder="e.g., ST-13 Counter Browser"
-            className="h-11 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm focus:border-burnt-brown focus:outline-none"
+            placeholder="For example: Counter PC"
+            className="h-11 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-base sm:text-sm focus:border-burnt-brown focus:outline-none"
           />
         </div>
 
@@ -589,14 +589,14 @@ function DevicePairView() {
           disabled={submitting}
           className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-2.5 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-50"
         >
-          {submitting ? 'Pairing Terminal…' : 'Pair & Launch Terminal'}
+          {submitting ? 'Connecting…' : 'Connect'}
         </button>
       </form>
 
       {app ? null : (
         <div className="border-t border-antique-gold/30 pt-3 text-center">
-          <Link href="/staff/login" className="text-xs font-bold text-burnt-brown underline">
-            Rider or Admin? Sign in with Mobile + PIN →
+          <Link href="/staff/login" className="inline-flex min-h-11 items-center text-sm font-bold text-burnt-brown underline">
+            Rider or Admin? Sign in with mobile number and PIN
           </Link>
         </div>
       )}

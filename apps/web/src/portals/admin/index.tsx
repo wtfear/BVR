@@ -37,25 +37,25 @@ export default function AdminPortal({ view }: AdminPortalProps) {
     return (
       <div className="min-h-screen bg-royal-ivory p-6 flex items-center justify-center">
         <div className="max-w-md w-full rounded-[12px] border border-antique-gold bg-crisp-white p-6 text-center shadow-[var(--shadow-warm)]">
-          <h1 className="m-0 font-brand text-xl font-bold text-dark-espresso">
-            Admin Access Required
+          <h1 className="font-brand text-xl font-bold text-dark-espresso">
+            This page is for the Admin
           </h1>
           <p className="mt-2 text-sm text-muted-ink">
-            Only owner/manager (`ADMIN`) accounts can open the Bangaru Vakili Admin Console.
+            You are signed in with another account. Sign in as Admin to open it.
           </p>
           <div className="mt-4 flex justify-center gap-2">
             <Link
               href="/admin/login"
-              className="rounded-lg bg-burnt-brown px-4 py-2 text-xs font-bold text-royal-ivory"
+              className="rounded-lg bg-burnt-brown inline-flex min-h-11 items-center px-4 text-sm font-bold text-royal-ivory"
             >
-              Staff Login
+              Sign in as Admin
             </Link>
             <button
               type="button"
               onClick={() => void session.logout()}
-              className="rounded-lg border border-antique-gold px-4 py-2 text-xs font-bold text-dark-espresso"
+              className="rounded-lg border border-antique-gold min-h-11 px-4 text-sm font-bold text-dark-espresso"
             >
-              Switch Account
+              Sign out
             </button>
           </div>
         </div>
@@ -67,7 +67,7 @@ export default function AdminPortal({ view }: AdminPortalProps) {
     return (
       <div className="min-h-screen bg-royal-ivory p-6 max-w-lg mx-auto">
         <ErrorBanner
-          message={session.error ?? 'Unable to verify Admin session.'}
+          message={session.error ?? 'We could not check your sign-in. Please try again.'}
           onRetry={() => void session.refresh()}
         />
       </div>

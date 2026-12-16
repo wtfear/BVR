@@ -89,7 +89,7 @@ describe('signing in stays inside the app', () => {
     open(base);
     render(<App />);
     await waitFor(() => expect(window.location.pathname).toBe(signIn));
-    expect(await screen.findByRole('button', { name: /Sign In|Pair & Launch/ })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: /Sign in|Connect/ })).toBeEnabled();
   });
 
   it('a rider whose PIN must change stays in the Delivery app for it', async () => {
@@ -100,9 +100,9 @@ describe('signing in stays inside the app', () => {
     render(<App />);
     fireEvent.change(await screen.findByPlaceholderText('98480 00000'), { target: { value: '9848000003' } });
     fireEvent.change(screen.getByPlaceholderText('••••••'), { target: { value: '123456' } });
-    fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
     await waitFor(() => expect(window.location.pathname).toBe('/delivery/change-pin'));
-    expect(await screen.findByText('Change 6-Digit Staff PIN')).toBeInTheDocument();
+    expect(await screen.findByText('Choose a new PIN')).toBeInTheDocument();
   });
 
   it('a sign-in page inside an app has no link out of it; the old shared pages keep theirs', () => {

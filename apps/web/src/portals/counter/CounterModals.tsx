@@ -1,177 +1,94 @@
-import { useEffect, useState } from 'react';
+// The Counter's dialogs: cancel, give to a rider, finish a delivery by phone call, and the order's details.
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'wouter';
 import { ApiClientError, apiClient } from '../../api/client';
-import type {
-  DispatchableResponse,
-  FailureFaultClass,
-  OrderDetail,
-  ReprintResponse,
-  RiderChip,
-  StaffTransitionEvent,
-} from '../../api/types';
-import { DialogPanel } from '../../components/ui/Dialog';
+import type { DispatchableResponse, FailureFaultClass, OrderDetail, RiderChip, StaffTransitionEvent } from '../../api/types';
+import { btn, Done, Field, inputClass, Modal } from '../../components/staff/ui';
+import { plain } from '../../components/staff/words';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
-import { extractCounterError, formatInr, formatIstDateTime } from './counterFormat';
+import { extractCounterError, formatInr, formatIstTime } from './counterFormat';
 
-// ============================================================================
-// 1. Cancel / Reject Modal (with mandatory verbal-stop gate for CT-02)
-// ============================================================================
+export type CancelEvent = 'COUNTER_REJECT' | 'COUNTER_REJECT_EXCEPTION' | 'COUNTER_VERIFY_REJECT' | 'COUNTER_CANCEL_OVERRIDE';
 
-export function CancelOrRejectModal({
-  order,
-  event,
-  onClose,
-  onDone,
-}: {
-  order: OrderDetail;
-  event: 'COUNTER_REJECT' | 'COUNTER_REJECT_EXCEPTION' | 'COUNTER_VERIFY_REJECT' | 'COUNTER_CANCEL_OVERRIDE';
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const requiresVerbalStop = event === 'COUNTER_CANCEL_OVERRIDE';
-  const [reason, setReason] = useState('Customer called to cancel');
-  const [verbalConfirmed, setVerbalConfirmed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
+const sendEvent = (order: OrderDetail, body: { event: StaffTransitionEvent; expected_version: number } & Record<string, unknown>) =>
+  apiClient.post(`/orders/${order.id}/transition`, body, { idempotent: true, staffAuth: true });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+function MustConfirm({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="flex items-start gap-3 rounded-lg border-2 border-non-veg-red bg-warm-ivory p-3 text-sm font-bold">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-6 w-6 shrink-0 accent-non-veg-red" />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+// ---- 1. Reject or cancel. Once the kitchen has the slip, someone must tell them to stop (CT-02).
+
+const REASONS = ['Customer asked to cancel', 'A dish is finished', 'Too busy right now', 'Cannot deliver there'];
+
+export function CancelOrRejectModal({ order, event, onClose, onDone }: { order: OrderDetail; event: CancelEvent; onClose: () => void; onDone: () => void }) {
+  const inKitchen = event === 'COUNTER_CANCEL_OVERRIDE';
+  const [reason, setReason] = useState('');
+  const [kitchenTold, setKitchenTold] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const word = event === 'COUNTER_REJECT' || event === 'COUNTER_REJECT_EXCEPTION' ? 'Reject' : 'Cancel';
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!reason.trim()) {
-      setErrorBox({ code: 'VALIDATION_ERROR', message: 'Enter a cancellation/rejection reason.' });
-      return;
-    }
-    if (requiresVerbalStop && !verbalConfirmed) {
-      setErrorBox({
-        code: 'VERBAL_KITCHEN_STOP_REQUIRED',
-        message: 'Confirm you have verbally told the kitchen to stop cooking.',
-      });
-      return;
-    }
-
-    setSubmitting(true);
-    setErrorBox(null);
+    if (!reason.trim() || (inKitchen && !kitchenTold)) return;
+    setBusy(true);
+    setError(null);
     try {
-      await apiClient.post(
-        `/orders/${order.id}/transition`,
-        {
-          event,
-          expected_version: order.version,
-          reason: reason.trim(),
-          ...(requiresVerbalStop ? { verbal_kitchen_stop_confirmed: true } : {}),
-        },
-        { idempotent: true, staffAuth: true },
-      );
+      await sendEvent(order, {
+        event,
+        expected_version: order.version,
+        reason: reason.trim(),
+        ...(inKitchen ? { verbal_kitchen_stop_confirmed: true } : {}),
+      });
       onDone();
       onClose();
     } catch (err) {
-      setErrorBox(extractCounterError(err));
+      setError(extractCounterError(err).message);
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/45" />
-      <DialogPanel
-        label={requiresVerbalStop ? `Cancel Order ${order.display_code}` : `Reject Order ${order.display_code}`}
-        onClose={onClose}
-        className="relative z-10 w-full max-w-[540px] rounded-[10px] border border-antique-gold/40 border-t-2 border-t-non-veg-red bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-4"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <h2 className="m-0 text-lg font-extrabold text-non-veg-red tabular-nums">
-            {requiresVerbalStop
-              ? `Cancel Order ${order.display_code} (After KOT Printed)`
-              : `Reject Order ${order.display_code}`}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="h-8 w-8 rounded text-lg font-bold hover:bg-soft-cream"
-          >
-            ×
+    <Modal title={`${word} order ${order.display_code}`} subtitle={`${plain(order.payment_mode)} · ${formatInr(order.pricing.total_paise)}`} onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-3">
+        {error ? <ErrorBanner message={error} /> : null}
+        <p className="rounded-lg bg-soft-cream px-3 py-2.5 text-sm">
+          {order.payment_mode === 'PREPAID' ? 'The customer paid online. The full amount goes to the Refunds page.' : 'Nothing was paid, so there is no refund.'}
+        </p>
+        <div role="group" aria-label="Common reasons" className="flex flex-wrap gap-2">
+          {REASONS.map((r) => (
+            <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(r)} className={reason === r ? btn.primary : btn.secondary}>{r}</button>
+          ))}
+        </div>
+        <Field label="Reason">
+          <input type="text" required maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Choose above or type here" className={inputClass} />
+        </Field>
+        {inKitchen ? (
+          <MustConfirm checked={kitchenTold} onChange={setKitchenTold}>
+            I told the kitchen to stop cooking {order.display_code}. (వంట ఆపమని వంటగదికి చెప్పాను)
+          </MustConfirm>
+        ) : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={onClose} className={btn.secondary}>Keep order</button>
+          <button type="submit" disabled={busy || !reason.trim() || (inKitchen && !kitchenTold)} className={btn.danger}>
+            {busy ? 'Please wait…' : `Yes, ${word.toLowerCase()} it`}
           </button>
         </div>
-
-        <div className="rounded bg-soft-cream px-3 py-2.5 text-xs font-semibold text-dark-espresso tabular-nums">
-          {order.payment_mode} {formatInr(order.pricing.total_paise)}
-          {order.payment_mode === 'PREPAID'
-            ? ' — Cancelling/rejecting queues a 100% Cashfree refund.'
-            : ' — No online refund needed.'}
-        </div>
-
-        {errorBox ? <ErrorBanner code={errorBox.code} message={errorBox.message} /> : null}
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-          <div>
-            <label htmlFor="cancel-reason" className="mb-1 block text-xs font-bold">
-              Reason *
-            </label>
-            <input
-              id="cancel-reason"
-              type="text"
-              required
-              maxLength={200}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="h-11 w-full rounded border border-antique-gold/60 bg-crisp-white px-3 text-sm focus:border-burnt-brown focus:outline-none"
-            />
-          </div>
-
-          {requiresVerbalStop ? (
-            <label className="flex items-start gap-3 rounded border-2 border-non-veg-red bg-warm-ivory p-3 text-xs font-bold text-dark-espresso">
-              <input
-                type="checkbox"
-                checked={verbalConfirmed}
-                onChange={(e) => setVerbalConfirmed(e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded border-non-veg-red text-non-veg-red focus:ring-non-veg-red"
-              />
-              <span className="tabular-nums">
-                I have verbally confirmed with Kitchen to STOP COOKING {order.display_code}{' '}
-                (Verbal confirmation required · వంటగదిలో వంట ఆపమని ఫోన్‌లో నిర్ధారించబడింది)
-              </span>
-            </label>
-          ) : null}
-
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-10 rounded-lg border border-antique-gold px-4 text-xs font-bold text-dark-espresso hover:bg-soft-cream"
-            >
-              Keep Order
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || (requiresVerbalStop && !verbalConfirmed)}
-              className="min-h-10 rounded-lg bg-non-veg-red px-4 text-xs font-extrabold text-crisp-white hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {submitting
-                ? 'Processing…'
-                : requiresVerbalStop
-                  ? 'Confirm Cancel & Print Stop Slip'
-                  : 'Confirm Reject'}
-            </button>
-          </div>
-        </form>
-      </DialogPanel>
-    </div>
+      </form>
+    </Modal>
   );
 }
 
-// ============================================================================
-// 2. Rider Dispatch & E5 Reassignment Modal (CT-03)
-// ============================================================================
+// ---- 2. Give the order to a rider, or to another one. The bag must be back at the counter first (E5, CT-03).
 
-export function RiderDispatchModal({
-  order,
-  mode,
-  riders,
-  initialOffDutyRider = null,
-  onClose,
-  onDone,
-  onRidersChanged,
-}: {
+export function RiderDispatchModal({ order, mode, riders, initialOffDutyRider = null, onClose, onDone, onRidersChanged }: {
   order: OrderDetail;
   mode: 'dispatch' | 'reassign';
   riders: DispatchableResponse;
@@ -180,705 +97,326 @@ export function RiderDispatchModal({
   onDone: () => void;
   onRidersChanged: () => void;
 }) {
-  const isReassign = mode === 'reassign';
-  const [custodyConfirmed, setCustodyConfirmed] = useState(false);
-  const [reason, setReason] = useState('Reassigned at Counter');
-  const [submitting, setSubmitting] = useState(false);
-  const [offDutyConflictRider, setOffDutyConflictRider] = useState<RiderChip | null>(
-    initialOffDutyRider,
-  );
-  const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
+  const change = mode === 'reassign';
+  const [bagBack, setBagBack] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [offDuty, setOffDuty] = useState<RiderChip | null>(initialOffDutyRider);
+  const [error, setError] = useState<string | null>(null);
+  const blocked = busy || (change && !bagBack);
 
-  const assignRider = async (rider: RiderChip, forceMarkOnDuty: boolean) => {
-    if (isReassign && !custodyConfirmed) {
-      setErrorBox({
-        code: 'VALIDATION_ERROR',
-        message: 'Confirm physical bag custody at Counter before reassigning.',
-      });
-      return;
-    }
-
-    const expectedVersion = isReassign
-      ? order.assignment?.version ?? order.version
-      : order.version;
-    const event: StaffTransitionEvent = isReassign
-      ? 'COUNTER_REASSIGN_RIDER'
-      : 'ASSIGN_RIDER_DISPATCH';
-
-    setSubmitting(true);
-    setErrorBox(null);
+  const give = async (rider: RiderChip, putOnDuty: boolean) => {
+    if (blocked) return;
+    setBusy(true);
+    setError(null);
     try {
-      await apiClient.post(
-        `/orders/${order.id}/transition`,
-        {
-          event,
-          expected_version: expectedVersion,
-          rider_id: rider.rider_id,
-          ...(forceMarkOnDuty ? { force_mark_on_duty: true } : {}),
-          ...(isReassign ? { custody_confirmed: true, reason: reason.trim() } : {}),
-        },
-        { idempotent: true, staffAuth: true },
-      );
+      await sendEvent(order, {
+        event: change ? 'COUNTER_REASSIGN_RIDER' : 'ASSIGN_RIDER_DISPATCH',
+        expected_version: change ? (order.assignment?.version ?? order.version) : order.version,
+        rider_id: rider.rider_id,
+        ...(putOnDuty ? { force_mark_on_duty: true } : {}),
+        ...(change ? { custody_confirmed: true, reason: reason.trim() || 'Changed at the counter' } : {}),
+      });
       onDone();
       onClose();
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === 'RIDER_OFF_DUTY') {
-        setOffDutyConflictRider(rider);
-      }
-      setErrorBox(extractCounterError(err));
+      if (err instanceof ApiClientError && err.code === 'RIDER_OFF_DUTY') setOffDuty(rider);
+      else setError(extractCounterError(err).message);
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleToggleDuty = async (rider: RiderChip, nextDuty: boolean) => {
-    setSubmitting(true);
-    setErrorBox(null);
+  const putOnDuty = async (rider: RiderChip) => {
+    setBusy(true);
+    setError(null);
     try {
-      await apiClient.patch(
-        `/riders/${rider.rider_id}/duty`,
-        { is_on_duty: nextDuty },
-        { staffAuth: true },
-      );
+      await apiClient.patch(`/riders/${rider.rider_id}/duty`, { is_on_duty: true }, { staffAuth: true });
       onRidersChanged();
     } catch (err) {
-      setErrorBox(extractCounterError(err));
+      setError(extractCounterError(err).message);
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/45" />
-      <DialogPanel
-        label={`${isReassign ? 'Reassign Order' : 'Assign Rider'} ${order.display_code}`}
-        onClose={onClose}
-        className="relative z-10 w-full max-w-[540px] rounded-[10px] border border-antique-gold/40 border-t-2 border-t-burnt-brown bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-4"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="m-0 text-lg font-extrabold text-dark-espresso tabular-nums">
-              {isReassign
-                ? `Reassign Order ${order.display_code} (E5 Custody Gate)`
-                : `Assign Rider — ${order.display_code}`}
-            </h2>
-            <p className="mt-0.5 mb-0 text-xs text-muted-ink">
-              {order.area_tag} · {order.payment_mode} {formatInr(order.pricing.total_paise)}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="h-8 w-8 rounded text-lg font-bold hover:bg-soft-cream"
-          >
-            ×
-          </button>
-        </div>
+    <Modal
+      title={change ? `Change rider for ${order.display_code}` : `Choose a rider for ${order.display_code}`}
+      subtitle={`${order.area_tag} · ${plain(order.payment_mode)} ${formatInr(order.pricing.total_paise)}`}
+      onClose={onClose}
+    >
+      <div className="space-y-4">
+        {error ? <ErrorBanner message={error} /> : null}
 
-        {errorBox ? <ErrorBanner code={errorBox.code} message={errorBox.message} /> : null}
-
-        {offDutyConflictRider ? (
-          <div className="rounded border-2 border-cod-orange bg-cod-fill p-3 space-y-2">
-            <p className="m-0 text-xs font-bold text-dark-espresso">
-              {offDutyConflictRider.name} just went Off-Duty. Mark them On-Duty &amp; assign anyway?
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setOffDutyConflictRider(null)}
-                className="min-h-9 rounded border border-antique-gold bg-crisp-white px-3 text-xs font-bold"
-              >
-                Pick Another Rider
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void assignRider(offDutyConflictRider, true)}
-                className="min-h-9 rounded bg-burnt-brown px-3 text-xs font-bold text-royal-ivory"
-              >
-                Mark On-Duty &amp; Assign Anyway
-              </button>
+        {offDuty ? (
+          <div className="space-y-2 rounded-lg border-2 border-cod-orange bg-cod-fill p-3">
+            <p className="text-sm font-bold">{offDuty.name} is off duty. Put them on duty and give them this order?</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => void give(offDuty, true)} className={btn.primary}>Yes, give it to {offDuty.name}</button>
+              <button type="button" onClick={() => setOffDuty(null)} className={btn.secondary}>Choose another</button>
             </div>
           </div>
         ) : null}
 
-        {isReassign ? (
-          <div className="space-y-2.5">
-            <label className="flex items-start gap-3 rounded border-2 border-non-veg-red bg-warm-ivory p-3 text-xs font-bold text-dark-espresso">
-              <input
-                type="checkbox"
-                checked={custodyConfirmed}
-                onChange={(e) => setCustodyConfirmed(e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded border-non-veg-red text-non-veg-red"
-              />
-              <span className="tabular-nums">
-                I confirm the food bag for {order.display_code} is physically back at the Counter
-                (Required before reassigning).
-              </span>
-            </label>
-            <input
-              type="text"
-              maxLength={200}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Reason for reassignment"
-              className="h-10 w-full rounded border border-antique-gold/50 px-3 text-xs"
-            />
-          </div>
+        {change ? (
+          <>
+            <MustConfirm checked={bagBack} onChange={setBagBack}>The food bag for {order.display_code} is back at the counter.</MustConfirm>
+            <Field label="Why? (optional)">
+              <input type="text" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass} />
+            </Field>
+          </>
         ) : null}
 
-        {/* On-Duty Riders */}
         <div className="space-y-2">
-          <h3 className="m-0 text-xs font-extrabold uppercase tracking-wide text-muted-ink">
-            On-Duty Riders ({riders.on_duty.length})
-          </h3>
+          <h3 className="font-sans text-sm font-bold">On duty</h3>
           {riders.on_duty.length === 0 ? (
-            <div className="rounded border-l-2 border-l-cod-orange bg-warm-ivory px-3 py-2 text-xs font-bold text-rust-brown">
-              No riders are currently marked On-Duty. Use Off-Duty list below to mark On-Duty
-              &amp; Assign.
-            </div>
+            <p className="text-sm text-muted-ink">No rider is on duty. Choose one below.</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               {riders.on_duty.map((r) => {
+                const same = change && order.assignment?.rider_id === r.rider_id;
                 const full = r.active_bags >= 5;
-                const isSame = isReassign && order.assignment?.rider_id === r.rider_id;
                 return (
-                  <button
-                    key={r.rider_id}
-                    type="button"
-                    disabled={submitting || full || isSame || (isReassign && !custodyConfirmed)}
-                    onClick={() => void assignRider(r, false)}
-                    className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-bold tabular-nums ${
-                      full || isSame
-                        ? 'bg-warm-ivory text-muted-ink cursor-not-allowed'
-                        : 'bg-burnt-brown text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-45'
-                    }`}
-                  >
-                    {r.name} ({r.active_bags}
-                    {full ? ' FULL' : r.active_bags >= 4 ? ' ⚠' : ''})
+                  <button key={r.rider_id} type="button" disabled={blocked || full || same} onClick={() => void give(r, false)} className={btn.primary}>
+                    {`${r.name} (${same ? 'has it now' : full ? 'full' : r.active_bags})`}
                   </button>
                 );
               })}
             </div>
           )}
+          <p className="text-[13px] text-muted-ink">The number is how many orders the rider has now. 5 is the most.</p>
         </div>
 
-        {/* Off-Duty Fallback Riders */}
         {riders.off_duty.length > 0 ? (
-          <div className="space-y-2 border-t border-antique-gold/30 pt-3">
-            <h3 className="m-0 text-xs font-extrabold uppercase tracking-wide text-muted-ink">
-              Off-Duty Riders ({riders.off_duty.length})
-            </h3>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+          <div className="border-t border-antique-gold/30 pt-3">
+            <h3 className="font-sans text-sm font-bold">Off duty</h3>
+            <ul className="list-none p-0">
               {riders.off_duty.map((r) => (
-                <div
-                  key={r.rider_id}
-                  className="flex items-center justify-between gap-2 rounded border border-antique-gold/30 bg-royal-ivory px-3 py-2 text-xs"
-                >
-                  <span className="font-bold text-dark-espresso tabular-nums">
-                    {r.name} ({r.active_bags} bags)
+                <li key={r.rider_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-antique-gold/25 py-2 text-sm last:border-b-0">
+                  <strong>{r.name}</strong>
+                  <span className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => void putOnDuty(r)} className={btn.secondary}>Put on duty</button>
+                    <button type="button" disabled={blocked} onClick={() => void give(r, true)} className={btn.primary}>Give order</button>
                   </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleToggleDuty(r, true)}
-                      className="rounded border border-antique-gold px-2.5 py-1 text-[11px] font-bold hover:bg-soft-cream"
-                    >
-                      Mark On-Duty
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submitting || (isReassign && !custodyConfirmed)}
-                      onClick={() => void assignRider(r, true)}
-                      className="rounded bg-burnt-brown px-2.5 py-1 text-[11px] font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-45"
-                    >
-                      Mark On-Duty &amp; Assign
-                    </button>
-                  </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         ) : null}
-      </DialogPanel>
-    </div>
+      </div>
+    </Modal>
   );
 }
 
-// ============================================================================
-// 3. Voice Override / Confirm Delivery Failed Modal (CT-03)
-// ============================================================================
+// ---- 3. Finish a delivery from the counter after calling the customer, or accept that it failed (CT-03).
 
-export function OverrideOrFailureModal({
-  order,
-  mode,
-  onClose,
-  onDone,
-}: {
+export function OverrideOrFailureModal({ order, mode, onClose, onDone }: {
   order: OrderDetail;
   mode: 'manual-override' | 'record-cash-override' | 'confirm-failed';
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [reason, setReason] = useState(
-    mode === 'record-cash-override' ? 'RIDER_PHONE_DEAD' : 'Voice verified delivery with customer',
-  );
-  const [voiceVerified, setVoiceVerified] = useState(false);
-  const [faultClass, setFaultClass] = useState<FailureFaultClass>('CUSTOMER_FAULT');
-  const [cashReturned, setCashReturned] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
+  const failed = mode === 'confirm-failed';
+  const cod = order.payment_mode === 'COD';
+  const [reason, setReason] = useState('');
+  const [called, setCalled] = useState(false);
+  const [fault, setFault] = useState<FailureFaultClass>('CUSTOMER_FAULT');
+  const [bagBack, setBagBack] = useState(false);
+  const [cashKept, setCashKept] = useState<boolean | null>(null); // both answers are allowed; a kept amount goes to the Admin (BD-02)
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const blocked = busy || !reason.trim() || !called || (failed && (!bagBack || (cod && cashKept === null)));
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setErrorBox(null);
-    if (mode !== 'confirm-failed' && !voiceVerified) {
-      setErrorBox({
-        code: 'VALIDATION_ERROR',
-        message: 'Confirm you called the customer to verify delivery.',
-      });
-      return;
-    }
-
-    setSubmitting(true);
+    if (blocked) return;
+    setBusy(true);
+    setError(null);
     try {
-      if (mode === 'confirm-failed') {
-        await apiClient.post(
-          `/orders/${order.id}/transition`,
-          {
-            event: 'COUNTER_CONFIRM_DELIVERY_FAILED',
-            expected_version: order.version,
-            failure_fault_class: faultClass,
-            reason: reason.trim(),
-            ...(order.payment_mode === 'COD' ? { cash_returned: cashReturned } : {}),
-          },
-          { idempotent: true, staffAuth: true },
-        );
-      } else {
-        const assignmentVersion = order.assignment?.version ?? order.version;
-        const event: StaffTransitionEvent =
-          mode === 'record-cash-override'
-            ? 'COUNTER_RECORD_CASH_AND_OVERRIDE'
-            : 'COUNTER_MANUAL_OVERRIDE';
-        await apiClient.post(
-          `/orders/${order.id}/transition`,
-          {
-            event,
-            expected_version: assignmentVersion,
-            override_reason: reason.trim(),
-            voice_verified: true,
-          },
-          { idempotent: true, staffAuth: true },
-        );
-      }
+      await sendEvent(
+        order,
+        failed
+          ? {
+              event: 'COUNTER_CONFIRM_DELIVERY_FAILED',
+              expected_version: order.version,
+              failure_fault_class: fault,
+              reason: reason.trim(),
+              voice_verified: true, // C1:L295: the customer was called and the food is back, or the server refuses
+              custody_confirmed: true,
+              ...(cod ? { cash_returned: cashKept === false } : {}),
+            }
+          : {
+              event: mode === 'record-cash-override' ? 'COUNTER_RECORD_CASH_AND_OVERRIDE' : 'COUNTER_MANUAL_OVERRIDE',
+              expected_version: order.assignment?.version ?? order.version,
+              override_reason: reason.trim(),
+              voice_verified: true,
+            },
+      );
       onDone();
       onClose();
     } catch (err) {
-      setErrorBox(extractCounterError(err));
+      setError(extractCounterError(err).message);
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/45" />
-      <DialogPanel
-        label={`${mode === 'confirm-failed' ? 'Confirm Delivery Failed' : 'Delivery Override'} ${order.display_code}`}
-        onClose={onClose}
-        className="relative z-10 w-full max-w-[500px] rounded-[10px] border border-antique-gold/40 bg-crisp-white p-5 shadow-[var(--shadow-warm)] space-y-4"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <h2 className="m-0 text-base font-extrabold text-dark-espresso tabular-nums">
-            {mode === 'confirm-failed'
-              ? `Confirm Delivery Failed — ${order.display_code}`
-              : mode === 'record-cash-override'
-                ? `Record Cash & Voice Override — ${order.display_code}`
-                : `Voice-Verified Delivery Override — ${order.display_code}`}
-          </h2>
-          <button type="button" onClick={onClose} className="h-8 w-8 rounded text-lg font-bold">
-            ×
-          </button>
+    <Modal title={`${failed ? 'Not delivered' : 'Mark delivered'}: ${order.display_code}`} subtitle={`${plain(order.payment_mode)} · ${formatInr(order.pricing.total_paise)}`} onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-3">
+        {error ? <ErrorBanner message={error} /> : null}
+        <p className="rounded-lg bg-soft-cream px-3 py-1 text-sm">
+          Customer: <strong>{order.customer.name}</strong> ·{' '}
+          <a href={`tel:${order.customer.phone_e164}`} className="inline-flex min-h-11 items-center font-bold text-burnt-brown tabular-nums">{order.customer.phone_e164}</a>
+        </p>
+        {failed ? (
+          <>
+            <Field label="Why was it not delivered?" hint={cod ? undefined : 'For our mistake the customer gets the money back. For the customer’s side the Admin decides.'}>
+              <select value={fault} onChange={(e) => setFault(e.target.value as FailureFaultClass)} className={inputClass}>
+                <option value="CUSTOMER_FAULT">Customer’s side (not at home, refused, wrong address)</option>
+                <option value="RESTAURANT_OR_RIDER_FAULT">Our mistake (restaurant or rider)</option>
+              </select>
+            </Field>
+            <MustConfirm checked={called} onChange={setCalled}>I called the customer.</MustConfirm>
+            <MustConfirm checked={bagBack} onChange={setBagBack}>The food bag is back at the counter.</MustConfirm>
+            {cod ? (
+              <fieldset className="border-0 p-0">
+                <legend className="pb-1 text-sm font-bold">Does the rider still have this customer’s cash?</legend>
+                <div className="flex flex-wrap gap-x-5">
+                  {([[false, 'No cash'], [true, 'Yes, the rider has it']] as const).map(([value, label]) => (
+                    <label key={label} className="inline-flex min-h-11 items-center gap-2.5 text-sm">
+                      <input type="radio" name="cash-kept" checked={cashKept === value} onChange={() => setCashKept(value)} className="h-5 w-5 accent-burnt-brown" />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+          </>
+        ) : (
+          <MustConfirm checked={called} onChange={setCalled}>
+            I called the customer. They got the food{mode === 'record-cash-override' ? ` and paid ${formatInr(order.pricing.total_paise)} in cash` : ''}.
+          </MustConfirm>
+        )}
+        <Field label={failed ? 'What happened?' : 'Why are you doing it from here?'}>
+          <input
+            type="text"
+            required
+            maxLength={200}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={failed ? 'For example: no one at home, called 3 times' : 'For example: the rider’s phone is dead'}
+            className={inputClass}
+          />
+        </Field>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={onClose} className={btn.secondary}>Go back</button>
+          <button type="submit" disabled={blocked} className={failed ? btn.danger : btn.primary}>{busy ? 'Please wait…' : failed ? 'Yes, not delivered' : 'Yes, delivered'}</button>
         </div>
-
-        <div className="rounded bg-soft-cream px-3 py-2 text-xs font-semibold tabular-nums">
-          {order.payment_mode} {formatInr(order.pricing.total_paise)} · Customer:{' '}
-          {order.customer.name} ({order.customer.phone_e164})
-          {order.assignment ? ` · Rider: ${order.assignment.rider_name}` : ''}
-        </div>
-
-        {errorBox ? <ErrorBanner code={errorBox.code} message={errorBox.message} /> : null}
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-          {mode === 'confirm-failed' ? (
-            <>
-              <div>
-                <label htmlFor="fault-class" className="mb-1 block text-xs font-bold">
-                  Fault Classification *
-                </label>
-                <select
-                  id="fault-class"
-                  value={faultClass}
-                  onChange={(e) => setFaultClass(e.target.value as FailureFaultClass)}
-                  className="h-11 w-full rounded border border-antique-gold/60 bg-crisp-white px-3 text-sm"
-                >
-                  <option value="CUSTOMER_FAULT">CUSTOMER_FAULT (No auto-refund)</option>
-                  <option value="RESTAURANT_OR_RIDER_FAULT">
-                    RESTAURANT_OR_RIDER_FAULT (Auto-refund if prepaid)
-                  </option>
-                </select>
-              </div>
-              {order.payment_mode === 'COD' ? (
-                <label className="flex items-center gap-2 text-xs font-bold">
-                  <input
-                    type="checkbox"
-                    checked={cashReturned}
-                    onChange={(e) => setCashReturned(e.target.checked)}
-                    className="h-4 w-4"
-                  />
-                  <span>Confirmed any collected cash is returned / accounted for (cash_returned)</span>
-                </label>
-              ) : null}
-            </>
-          ) : (
-            <label className="flex items-start gap-2.5 rounded border border-burnt-brown bg-warm-ivory p-3 text-xs font-bold">
-              <input
-                type="checkbox"
-                checked={voiceVerified}
-                onChange={(e) => setVoiceVerified(e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0"
-              />
-              <span>
-                Called customer &amp; confirmed food delivered
-                {mode === 'record-cash-override'
-                  ? ` and ${formatInr(order.pricing.total_paise)} cash paid`
-                  : ''}
-              </span>
-            </label>
-          )}
-
-          <div>
-            <label htmlFor="override-reason" className="mb-1 block text-xs font-bold">
-              Reason / Note *
-            </label>
-            <input
-              id="override-reason"
-              type="text"
-              required
-              maxLength={200}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="h-11 w-full rounded border border-antique-gold/60 px-3 text-sm"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-10 rounded-lg border border-antique-gold px-4 text-xs font-bold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || (mode !== 'confirm-failed' && !voiceVerified)}
-              className="min-h-10 rounded-lg bg-burnt-brown px-4 text-xs font-bold text-royal-ivory disabled:opacity-45"
-            >
-              {submitting ? 'Saving…' : 'Confirm'}
-            </button>
-          </div>
-        </form>
-      </DialogPanel>
-    </div>
+      </form>
+    </Modal>
   );
 }
 
-// ============================================================================
-// 4. Order Detail, Reprint (#30) & Refund Execution (#33/#34) Drawer (#27)
-// ============================================================================
+// ---- 4. Everything about one order (#27), with its prints (#30). Refunds have their own page.
 
-export function OrderDetailDrawer({
-  orderId,
-  onClose,
-  onOrderChanged,
-}: {
-  orderId: string;
-  onClose: () => void;
-  onOrderChanged: () => void;
-}) {
+export function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClose: () => void }) {
   const [order, setOrder] = useState<OrderDetail | null>(null);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [refundArn, setRefundArn] = useState('');
-  const [refundReason, setRefundReason] = useState('Confirmed manually in Cashfree Dashboard');
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
-  const loadDetail = async () => {
-    setLoading(true);
-    setErrorBox(null);
+  const load = useCallback(async () => {
     try {
-      const res = await apiClient.get<OrderDetail>(`/orders/${orderId}`, { staffAuth: true });
-      setOrder(res);
+      setOrder(await apiClient.get<OrderDetail>(`/orders/${orderId}`, { staffAuth: true }));
     } catch (err) {
-      setErrorBox(extractCounterError(err));
-    } finally {
-      setLoading(false);
+      setError(extractCounterError(err).message);
     }
-  };
-
-  useEffect(() => {
-    void loadDetail();
   }, [orderId]);
 
-  const handleReprint = async (
-    jobType: 'REPRINT' | 'KOT_REPRINT',
-    targetRole: 'COUNTER_BILL' | 'KITCHEN_KOT',
-  ) => {
-    if (!order) return;
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const print = async (job: 'REPRINT' | 'KOT_REPRINT', printer: 'COUNTER_BILL' | 'KITCHEN_KOT') => {
     setBusy(true);
-    setErrorBox(null);
-    setNotice(null);
+    setError(null);
+    setDone(null);
     try {
-      const res = await apiClient.post<ReprintResponse>(
-        `/orders/${order.id}/reprint`,
-        { job_type: jobType, target_printer_role: targetRole },
-        { idempotent: true, staffAuth: true },
-      );
-      setNotice(`Queued ${res.job_type} on ${res.printer_role}`);
-      await loadDetail();
+      await apiClient.post(`/orders/${orderId}/reprint`, { job_type: job, target_printer_role: printer }, { idempotent: true, staffAuth: true });
+      setDone(`Sent to the ${plain(printer).toLowerCase()}.`);
+      await load();
     } catch (err) {
-      setErrorBox(extractCounterError(err));
+      setError(extractCounterError(err).message);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleExecuteRefund = async () => {
-    if (!order?.refund) return;
-    setBusy(true);
-    setErrorBox(null);
-    setNotice(null);
-    try {
-      await apiClient.post(
-        `/refunds/${order.refund.id}/execute`,
-        { refund_speed: 'STANDARD' },
-        { idempotent: true, staffAuth: true },
-      );
-      setNotice('Cashfree STANDARD refund initiated.');
-      onOrderChanged();
-      await loadDetail();
-    } catch (err) {
-      setErrorBox(extractCounterError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleManualRefundConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!order?.refund) return;
-    setBusy(true);
-    setErrorBox(null);
-    setNotice(null);
-    try {
-      await apiClient.post(
-        `/refunds/${order.refund.id}/manual-confirm`,
-        { refund_arn: refundArn.trim(), reason: refundReason.trim() },
-        { idempotent: true, staffAuth: true },
-      );
-      setNotice('Manual Cashfree refund confirmed.');
-      onOrderChanged();
-      await loadDetail();
-    } catch (err) {
-      setErrorBox(extractCounterError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const block = 'border-t border-antique-gold/30 pt-3';
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div onClick={onClose} aria-hidden="true" className="absolute inset-0 bg-dark-espresso/40" />
-      <DialogPanel
-        label="Order details"
-        onClose={onClose}
-        className="relative z-10 flex h-full w-full max-w-[520px] flex-col border-l-2 border-antique-gold bg-royal-ivory text-dark-espresso shadow-[var(--shadow-warm)]"
-      >
-        <div className="flex items-center justify-between border-b border-antique-gold/40 bg-dark-espresso px-4 py-3 text-royal-ivory">
-          <h2 className="m-0 font-brand text-lg font-bold text-champagne-gold tabular-nums">
-            {order ? `${order.display_code} · ${order.status}` : 'Order Details'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close drawer"
-            className="h-9 w-9 rounded text-lg font-bold text-royal-ivory hover:bg-white/10"
-          >
-            ×
-          </button>
-        </div>
+    <Modal title={order ? `Order ${order.display_code}` : 'Order'} subtitle={order ? plain(order.status) : undefined} onClose={onClose} maxWidthClass="max-w-xl">
+      <div className="space-y-3 text-sm">
+        {error ? <ErrorBanner message={error} onRetry={order ? undefined : () => void load()} /> : null}
+        {done ? <Done>{done}</Done> : null}
+        {!order ? (
+          error ? null : <SkeletonCard lines={5} />
+        ) : (
+          <>
+            <section>
+              <p className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-base">{order.customer.name}</strong>
+                <a href={`tel:${order.customer.phone_e164}`} className={`${btn.secondary} tabular-nums no-underline`}>Call {order.customer.phone_e164}</a>
+              </p>
+              <p className="mt-1">
+                {[order.customer.address.house_no, order.customer.address.colony_or_street, order.customer.address.landmark, order.area_tag]
+                  .filter((x): x is string => typeof x === 'string' && x.length > 0)
+                  .join(', ')}
+              </p>
+              {order.special_instructions ? <p className="mt-2 rounded-lg bg-soft-cream px-3 py-2 font-bold text-rust-brown">Note: {order.special_instructions}</p> : null}
+            </section>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {errorBox ? <ErrorBanner code={errorBox.code} message={errorBox.message} /> : null}
-          {notice ? (
-            <p className="m-0 rounded bg-prepaid-soft px-3 py-2 text-xs font-bold text-prepaid-green">
-              {notice}
-            </p>
-          ) : null}
-
-          {loading || !order ? (
-            <SkeletonCard lines={5} />
-          ) : (
-            <>
-              <section className="rounded-[10px] border border-antique-gold/35 bg-crisp-white p-3.5 space-y-1.5 text-xs">
-                <div className="flex justify-between font-bold text-sm">
-                  <span>{order.customer.name}</span>
-                  <a href={`tel:${order.customer.phone_e164}`} className="text-burnt-brown tabular-nums">
-                    {order.customer.phone_e164}
-                  </a>
+            <section className={`${block} space-y-1.5 tabular-nums`}>
+              {order.items.map((it, i) => (
+                <div key={i} className="flex justify-between gap-3">
+                  <span>{it.qty} × {it.name}{it.variant_label === 'Standard' ? '' : ` (${it.variant_label})`}</span>
+                  <strong>{formatInr(it.line_total_paise, true)}</strong>
                 </div>
-                <p className="m-0 text-muted-ink">
-                  {order.area_tag} —{' '}
-                  {[
-                    order.customer.address.house_no,
-                    order.customer.address.colony_or_street,
-                    order.customer.address.landmark,
-                  ]
-                    .filter((x): x is string => typeof x === 'string' && x.length > 0)
-                    .join(', ')}
-                </p>
-                {order.special_instructions ? (
-                  <p className="m-0 rounded bg-soft-cream px-2 py-1 font-bold text-rust-brown">
-                    Note: {order.special_instructions}
-                  </p>
-                ) : null}
-              </section>
+              ))}
+              <div className="flex justify-between gap-3 pt-1 text-base font-bold">
+                <span>Total ({plain(order.payment_mode)})</span>
+                <span>{formatInr(order.pricing.total_paise, true)}</span>
+              </div>
+            </section>
 
-              <section className="rounded-[10px] border border-antique-gold/35 bg-crisp-white p-3.5 space-y-2 text-xs">
-                <h3 className="m-0 text-xs font-extrabold uppercase text-muted-ink">Items &amp; Total</h3>
-                {order.items.map((it, i) => (
-                  <div key={i} className="flex justify-between tabular-nums">
-                    <span>
-                      {it.qty}× {it.name} [{it.variant_label}]
-                    </span>
-                    <span className="font-bold">{formatInr(it.line_total_paise, true)}</span>
-                  </div>
-                ))}
-                <div className="border-t border-antique-gold/30 pt-2 flex justify-between text-sm font-extrabold tabular-nums">
-                  <span>Total ({order.payment_mode})</span>
-                  <span>{formatInr(order.pricing.total_paise, true)}</span>
-                </div>
+            {order.refund ? (
+              <section className={`${block} flex flex-wrap items-center justify-between gap-2`}>
+                <p>Refund {formatInr(order.refund.amount_paise)}: <strong>{plain(order.refund.status)}</strong></p>
+                <Link href="/counter/refunds" className={`${btn.secondary} no-underline`}>Open Refunds</Link>
               </section>
+            ) : null}
 
-              <section className="rounded-[10px] border border-antique-gold/35 bg-crisp-white p-3.5 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <h3 className="m-0 text-xs font-extrabold uppercase text-muted-ink">
-                    Print Jobs &amp; E26 Fallback
-                  </h3>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleReprint('REPRINT', 'COUNTER_BILL')}
-                      className="rounded border border-burnt-brown px-2.5 py-1 text-[11px] font-bold text-burnt-brown hover:bg-soft-cream"
-                    >
-                      Reprint Bill
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleReprint('KOT_REPRINT', 'KITCHEN_KOT')}
-                      className="rounded border border-burnt-brown px-2.5 py-1 text-[11px] font-bold text-burnt-brown hover:bg-soft-cream"
-                    >
-                      Reprint KOT
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleReprint('KOT_REPRINT', 'COUNTER_BILL')}
-                      className="rounded bg-champagne-gold px-2.5 py-1 text-[11px] font-extrabold text-dark-espresso"
-                    >
-                      E26 KOT on Counter
-                    </button>
-                  </div>
-                </div>
-                {order.print_jobs.map((pj) => (
-                  <div key={pj.id} className="flex justify-between text-[11px] tabular-nums">
-                    <span>
-                      {pj.job_type} → {pj.printer_role}
-                    </span>
-                    <span className="font-bold">
-                      {pj.status} · {formatIstDateTime(pj.created_at)}
-                    </span>
-                  </div>
-                ))}
-              </section>
-
-              {order.refund ? (
-                <section className="rounded-[10px] border-2 border-non-veg-red bg-crisp-white p-3.5 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <h3 className="m-0 text-xs font-extrabold uppercase text-non-veg-red">
-                      Refund #{order.refund.refund_id}
-                    </h3>
-                    <span className="rounded bg-soft-cream px-2 py-0.5 font-bold tabular-nums">
-                      {order.refund.status} · {formatInr(order.refund.amount_paise)}
-                    </span>
-                  </div>
-                  <p className="m-0 text-muted-ink">
-                    Reason: {order.refund.reason}
-                    {order.refund.failure_reason ? ` (Failed: ${order.refund.failure_reason})` : ''}
-                  </p>
-                  {(order.refund.status === 'REFUND_DUE' || order.refund.status === 'REFUND_FAILED') ? (
-                    <div className="space-y-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleExecuteRefund()}
-                        className="min-h-9 w-full rounded bg-burnt-brown px-3 py-1.5 font-bold text-royal-ivory"
-                      >
-                        Execute Cashfree STANDARD Refund
-                      </button>
-                      <form onSubmit={(e) => void handleManualRefundConfirm(e)} className="space-y-1.5 border-t border-antique-gold/30 pt-2">
-                        <p className="m-0 font-bold text-[11px] text-muted-ink">
-                          Or confirm manual Cashfree Dashboard refund:
-                        </p>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Bank RRN / Refund ARN (4–64 chars)"
-                          value={refundArn}
-                          onChange={(e) => setRefundArn(e.target.value)}
-                          className="h-9 w-full rounded border border-antique-gold/50 px-2.5 text-xs tabular-nums"
-                        />
-                        <input
-                          type="text"
-                          required
-                          placeholder="Reason"
-                          value={refundReason}
-                          onChange={(e) => setRefundReason(e.target.value)}
-                          className="h-9 w-full rounded border border-antique-gold/50 px-2.5 text-xs"
-                        />
-                        <button
-                          type="submit"
-                          disabled={busy}
-                          className="min-h-9 w-full rounded border border-non-veg-red px-3 py-1.5 font-bold text-non-veg-red hover:bg-danger-soft"
-                        >
-                          Confirm Manual Refund
-                        </button>
-                      </form>
-                    </div>
-                  ) : null}
-                </section>
+            <section className={`${block} space-y-2`}>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => void print('REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Print bill</button>
+                <button type="button" disabled={busy} onClick={() => void print('KOT_REPRINT', 'KITCHEN_KOT')} className={btn.secondary}>Print kitchen slip</button>
+                <button type="button" disabled={busy} onClick={() => void print('KOT_REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Kitchen slip on the bill printer</button>
+              </div>
+              {order.print_jobs.length > 0 ? (
+                <ul className="list-none space-y-1 p-0 text-[13px] text-muted-ink tabular-nums">
+                  {order.print_jobs.map((p) => (
+                    <li key={p.id} className="flex justify-between gap-3">
+                      <span>{plain(p.job_type)} · {plain(p.printer_role)}</span>
+                      <span>{plain(p.status)} · {formatIstTime(p.created_at)}</span>
+                    </li>
+                  ))}
+                </ul>
               ) : null}
-            </>
-          )}
-        </div>
-      </DialogPanel>
-    </div>
+            </section>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

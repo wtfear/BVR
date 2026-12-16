@@ -17,14 +17,7 @@ import type {
   StaffProfile,
   StoreAvailabilityResponse,
 } from '../../api/types';
-
-export interface CounterOperationalBanner {
-  id: string;
-  severity: 'RED' | 'AMBER';
-  title: string;
-  detail: string;
-  orderId?: string;
-}
+import { watchStaffNotices } from '../../components/staff/staffNotices';
 
 interface CounterContextValue {
   staff: StaffProfile;
@@ -41,14 +34,12 @@ interface CounterContextValue {
   };
   kotPrintAlerts: Array<SsePayload<'KOT_PRINT_ALERT'>>;
   waBillingBlocked: boolean;
-  operationalBanners: CounterOperationalBanner[];
   orderRevision: number;
   riderRevision: number;
   menuRevision: number;
   quickOosOpen: boolean;
   setQuickOosOpen: (open: boolean) => void;
   dismissKotAlert: (orderId: string) => void;
-  dismissOperationalBanner: (id: string) => void;
   triggerBoardRefresh: () => void;
 }
 
@@ -75,7 +66,6 @@ export function CounterProvider({
   });
   const [kotPrintAlerts, setKotPrintAlerts] = useState<Array<SsePayload<'KOT_PRINT_ALERT'>>>([]);
   const [waBillingBlocked, setWaBillingBlocked] = useState(false);
-  const [operationalBanners, setOperationalBanners] = useState<CounterOperationalBanner[]>([]);
 
   const [orderRevision, setOrderRevision] = useState(0);
   const [riderRevision, setRiderRevision] = useState(0);
@@ -125,20 +115,9 @@ export function CounterProvider({
       setRiderRevision((r) => r + 1);
     });
 
-    const unsubDeactivated = client.subscribe('RIDER_DEACTIVATED_WITH_BAGS', (ev) => {
+    const unsubDeactivated = client.subscribe('RIDER_DEACTIVATED_WITH_BAGS', () => {
       setRiderRevision((r) => r + 1);
       setOrderRevision((r) => r + 1);
-      setOperationalBanners((prev) => [
-        {
-          id: `deact-${ev.rider_id}-${Date.now()}`,
-          severity: 'RED',
-          title: `Rider Deactivated With Active Bags: ${ev.rider_name}`,
-          detail: `${ev.active_order_ids.length} bag(s) affected${
-            ev.requires_admin_dispute ? ' — Admin dispute required' : ''
-          }.`,
-        },
-        ...prev.slice(0, 4),
-      ]);
     });
 
     const unsubWa = client.subscribe('WA_BILLING_BLOCKED', (ev) => {
@@ -162,31 +141,7 @@ export function CounterProvider({
       });
     });
 
-    const unsubPayAlert = client.subscribe('PAYMENT_ALERT', (ev) => {
-      setOperationalBanners((prev) => [
-        {
-          id: `pay-${ev.gateway_order_id}`,
-          severity: 'RED',
-          title: `Payment Alert (${ev.reason}): ${ev.gateway_order_id}`,
-          detail: `Expected ${ev.expected_paise} paise, received ${ev.received_paise ?? 'non-integer'} paise.`,
-        },
-        ...prev.filter((b) => b.id !== `pay-${ev.gateway_order_id}`).slice(0, 4),
-      ]);
-    });
-
-    const unsubStaffAlert = client.subscribe('STAFF_ALERT', (ev) => {
-      const id = `staff-${ev.kind}-${ev.order_id ?? ev.refund_id ?? ev.since}`;
-      setOperationalBanners((prev) => [
-        {
-          id,
-          severity: 'AMBER',
-          title: `Staff Alert: ${ev.kind.replace(/_/g, ' ')}`,
-          detail: `${ev.display_code ? `Order ${ev.display_code}` : 'Action required'} since ${ev.since}`,
-          orderId: ev.order_id ?? undefined,
-        },
-        ...prev.filter((b) => b.id !== id).slice(0, 4),
-      ]);
-    });
+    const unsubNotices = watchStaffNotices(client, 'counter');
 
     const unsubResync = client.subscribe('FULL_RESYNC', () => {
       setOrderRevision((r) => r + 1);
@@ -205,8 +160,7 @@ export function CounterProvider({
       unsubWa();
       unsubPrinters();
       unsubKotAlert();
-      unsubPayAlert();
-      unsubStaffAlert();
+      unsubNotices();
       unsubResync();
       client.close();
       sseRef.current = null;
@@ -221,10 +175,6 @@ export function CounterProvider({
 
   const dismissKotAlert = useCallback((orderId: string) => {
     setKotPrintAlerts((prev) => prev.filter((a) => a.order_id !== orderId));
-  }, []);
-
-  const dismissOperationalBanner = useCallback((id: string) => {
-    setOperationalBanners((prev) => prev.filter((b) => b.id !== id));
   }, []);
 
   const triggerBoardRefresh = useCallback(() => {
@@ -242,14 +192,12 @@ export function CounterProvider({
       printersHealth,
       kotPrintAlerts,
       waBillingBlocked,
-      operationalBanners,
       orderRevision,
       riderRevision,
       menuRevision,
       quickOosOpen,
       setQuickOosOpen,
       dismissKotAlert,
-      dismissOperationalBanner,
       triggerBoardRefresh,
     }),
     [
@@ -261,13 +209,11 @@ export function CounterProvider({
       printersHealth,
       kotPrintAlerts,
       waBillingBlocked,
-      operationalBanners,
       orderRevision,
       riderRevision,
       menuRevision,
       quickOosOpen,
       dismissKotAlert,
-      dismissOperationalBanner,
       triggerBoardRefresh,
     ],
   );

@@ -4,10 +4,9 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CATALOG, ERROR_CODES } from '@bvr/contracts/types';
 import { ApiClientError, apiClient } from '../api/client';
-import { PlainMessage } from '../api/friendlyError';
+import { friendlyError, PlainMessage } from '../api/friendlyError';
 import { ErrorBanner } from '../components/ui/StatePrimitives';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { extractAdminError } from '../portals/admin/adminUtils';
 import { extractCounterError } from '../portals/counter/counterFormat';
 import { formatApiError } from '../portals/customer/format';
 import { extractDeliveryError } from '../portals/delivery/deliveryI18n';
@@ -15,7 +14,7 @@ import { extractKdsError } from '../portals/kds/kdsI18n';
 
 const SCREENS: Record<string, (err: unknown, locale: 'en' | 'te') => { code?: string; message: string }> = {
   customer: formatApiError,
-  admin: (e) => extractAdminError(e),
+  admin: (e) => friendlyError(e),
   counter: (e) => extractCounterError(e),
   rider: extractDeliveryError,
   kitchen: extractKdsError,
@@ -74,10 +73,21 @@ describe('errors people can act on (BD-132)', () => {
   });
 
   it('keeps our own sentences, and the box shows no code but keeps it for support', () => {
-    expect(extractAdminError(new PlainMessage('Please choose a photo.')).message).toBe('Please choose a photo.');
+    expect(friendlyError(new PlainMessage('Please choose a photo.')).message).toBe('Please choose a photo.');
     render(<I18nProvider><ErrorBanner code="VERSION_CONFLICT" message="Someone else just changed this." /></I18nProvider>);
     const box = screen.getByRole('alert');
     expect(box.textContent).not.toMatch(/VERSION_CONFLICT|Error/);
     expect(box.getAttribute('data-error-code')).toBe('VERSION_CONFLICT');
+  });
+});
+
+// BD-132: the owner's staff read plain words. Route numbers, rule codes and database names stay in comments.
+describe('staff screens carry no project codes or jargon', () => {
+  const sources = import.meta.glob<string>(['../portals/{admin,counter,auth}/**/*.{ts,tsx}', '../components/staff/**/*.{ts,tsx}'], { query: '?raw', import: 'default', eager: true });
+  const JARGON = /#\d{2}\b|\bA-\d{1,2}\b|\bST-A?\d+|\(E\d+\)|\bBD-|\bDPDP\b|Crockford|\bidempotent (?!:)|\bMOV\b|\bOOS\b|\bSSE\b|menu_version|\bterminal\b/i;
+  it.each(Object.entries(sources))('%s', (_file, source) => {
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;{(,])\/\/.*$/gm, '$1');
+    const hits = code.split('\n').filter((l) => JARGON.test(l.replace(/#[0-9A-F]{6}\b/gi, '').replace(/QuickOos|quickOos|import .*|content-type.*/g, '')));
+    expect(hits.map((h) => h.trim().slice(0, 140))).toEqual([]);
   });
 });

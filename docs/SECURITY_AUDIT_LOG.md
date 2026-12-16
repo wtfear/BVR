@@ -871,3 +871,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Cache | PASS | The service worker still never stores `/api`, `/order` or `/pay`. It stores a staff page only with that app's own manifest; staff shells are empty HTML with no data (`pwa.test.ts`). |
 | CSP | PASS | No inline script; manifests and icons are same-origin. `caddy:check` ALL PASS with the exact CSP. |
 | Exposure | NOTE | `admin.` is an easy name to guess. The page was already public; the API's login limits and the Admin WhatsApp code are unchanged. A Cloudflare rate rule on the login API is still open (owner). |
+
+## 2026-12-16: Admin and Counter screens, Refunds at the Counter (BD-132)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Auth, RBAC | PASS | Web only: no API, role, cookie or CSRF change. The Counter's Refunds page uses the same calls as Admin; the server checks the role of each one, and the instant choice is shown only to an Admin (BD-R24, `counterPortal.test.tsx`). |
+| Privacy | PASS | The bell keeps order codes, amounts and rider names on the device, never a customer's name, phone or address (`staffNotices.test.tsx`). The sold-out list keeps dish names and prices only. Admin still sees customer phones masked. |
+| Secrets | PASS | A pairing code or print key is shown once, is never stored by the page, and never goes into a pop-up or the bell. |
+| Errors | PASS | Staff pages print no server sentence, code or rule number (`friendlyError.test.tsx`, `tools/e2e/a11y.e2e.test.mjs`). |
+| Cache, CSP | PASS | `/logo.webp` is same-origin and the only new file the service worker stores; `/api` is still never stored (`pwa.test.ts`). |
+| SQL, webhooks, print agent | N/A | Not touched. |

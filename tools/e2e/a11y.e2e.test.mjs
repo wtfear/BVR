@@ -2,7 +2,7 @@
 // Counter and Admin: AA, 2 px focus ring, dialogs by keyboard. Delivery: AAA and 56 px targets. Customer: AA.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BASE, chromium, counterPage, placePrepaidOrder, query, staffPage } from './support/browser.mjs';
-import { dialogKeyboard, lowContrast, smallTargets, unnamed, weakFocus } from './support/a11y.mjs';
+import { dialogKeyboard, lowContrast, outsidePage, projectWords, smallTargets, unnamed, weakFocus } from './support/a11y.mjs';
 
 const PHONE = { width: 390, height: 844 };
 const DESK = { width: 1366, height: 768 };
@@ -45,7 +45,7 @@ describe('accessibility contract (NFR §4)', () => {
     await page.getByRole('button', { name: 'Reject', exact: true }).first().click();
     await page.getByRole('dialog').waitFor();
     found['reject dialog'] = [...await unnamed(page), ...await lowContrast(page, 4.5), ...await dialogKeyboard(page)];
-    for (const path of ['/counter/settlements', '/counter/menu', '/counter/history']) {
+    for (const path of ['/counter/settlements', '/counter/menu', '/counter/refunds', '/counter/history']) {
       await page.goto(`${BASE}${path}`);
       await settle(page);
       found[path] = [...await unnamed(page), ...await lowContrast(page, 4.5), ...await weakFocus(page)];
@@ -79,6 +79,25 @@ describe('accessibility contract (NFR §4)', () => {
     expect(Object.fromEntries(Object.entries(found).filter(([, f]) => f.length))).toEqual({});
   });
 
+  // The owner, 2026-12-16 (BD-132): nothing cut off on a phone or tablet, and no codes a person cannot read.
+  it('every Admin and Counter page fits from 320 to 1366 px and shows no project codes', async () => {
+    const found = {};
+    await placePrepaidOrder('9848000013');
+    const { page } = admin; // an Admin may open the Counter too
+    for (const path of ['/admin', '/admin/menu', '/admin/zones', '/admin/staff', '/admin/refunds', '/admin/customers', '/admin/reports', '/admin/ratings', '/admin/health',
+      '/counter', '/counter/settlements', '/counter/menu', '/counter/refunds', '/counter/history']) {
+      await page.goto(`${BASE}${path}`);
+      await settle(page);
+      for (const width of [320, 360, 768, 1024, 1366]) {
+        await page.setViewportSize({ width, height: 780 });
+        found[`${path} ${width}`] = await outsidePage(page);
+      }
+      found[`${path} words`] = await projectWords(page);
+    }
+    await page.setViewportSize(DESK);
+    expect(Object.fromEntries(Object.entries(found).filter(([, f]) => f.length))).toEqual({});
+  });
+
   it('Admin: names, contrast and focus on all 9 pages; dialogs by keyboard', async () => {
     const found = {};
     const { page } = admin;
@@ -87,7 +106,7 @@ describe('accessibility contract (NFR §4)', () => {
       await settle(page);
       found[path] = [...await unnamed(page), ...await lowContrast(page, 4.5), ...await weakFocus(page)];
     }
-    for (const [path, button] of [['/admin/staff', /Add Staff/], ['/admin/menu', /Bulk Import/]]) {
+    for (const [path, button] of [['/admin/staff', 'Add staff'], ['/admin/menu', 'Import menu file']]) {
       await page.goto(`${BASE}${path}`);
       await page.getByRole('button', { name: button }).first().click();
       await page.getByRole('dialog').waitFor();

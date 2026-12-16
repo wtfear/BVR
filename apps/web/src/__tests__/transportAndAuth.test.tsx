@@ -268,41 +268,41 @@ describe('Sector 1 — Transport, CSRF, Idempotency, Auth & Terminal Pairing', (
     fireEvent.change(screen.getByPlaceholderText('••••••'), { target: { value: '123456' } });
 
     await act(async () => {
-      fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!);
+      fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
     });
 
     // Cooldown locks button and ticks down cleanly
-    expect(screen.getByRole('button', { name: /Locked — Retry in 30s/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Wait 30 seconds, then try again' })).toBeDisabled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
 
     // Submit again -> Admin 2FA OTP challenge
     await act(async () => {
-      fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!);
+      fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
     });
-    expect(screen.getByText('Admin 2-Step Verification')).toBeInTheDocument();
+    expect(screen.getByText('Check it is you')).toBeInTheDocument();
 
     // Resend OTP (A-14)
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Resend WhatsApp OTP' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
     });
     expect(postSpy).toHaveBeenCalledWith(
       '/auth/staff/login/resend',
       { challenge_id: 'chal-77' },
       { staffAuth: false },
     );
-    expect(screen.getByText('A fresh WhatsApp OTP has been sent.')).toBeInTheDocument();
+    expect(screen.getByText('We sent a new code to your WhatsApp.')).toBeInTheDocument();
 
     // Switch to 10-char Crockford Recovery Code mode and submit (strips lowercase / invalid chars -> uppercases)
-    fireEvent.click(screen.getByRole('button', { name: /Recovery Code \(10-char\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Backup code' }));
     const recInput = screen.getByPlaceholderText('ABCD2345EF');
     fireEvent.change(recInput, { target: { value: 'ab8k492mz1' } });
     expect((recInput as HTMLInputElement).value).toBe('AB8K492MZ1');
 
     await act(async () => {
-      fireEvent.submit(screen.getByRole('button', { name: /Verify & Open Admin Console/i }).closest('form')!);
+      fireEvent.submit(screen.getByRole('button', { name: 'Open Admin' }).closest('form')!);
     });
 
     expect(postSpy).toHaveBeenCalledWith(
@@ -350,7 +350,7 @@ describe('Sector 1 — Transport, CSRF, Idempotency, Auth & Terminal Pairing', (
     await user.type(codeInput, '9ki4m2p7q');
     expect(codeInput.value).toBe('9K4M2P7Q');
 
-    await user.click(screen.getByRole('button', { name: 'Pair & Launch Terminal' }));
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith(
         '/auth/device/pair',
@@ -363,7 +363,7 @@ describe('Sector 1 — Transport, CSRF, Idempotency, Auth & Terminal Pairing', (
     // Pair a KOT terminal -> /kds
     await user.clear(codeInput);
     await user.type(codeInput, 'bv7d349x');
-    await user.click(screen.getByRole('button', { name: 'Pair & Launch Terminal' }));
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() => expect(window.location.pathname).toBe('/kot'));
   });
 });

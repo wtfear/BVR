@@ -7,8 +7,15 @@ set up first. Every detail and every error message is in
 **Start only after [COUNTER_SETUP_STEP_BY_STEP.md](COUNTER_SETUP_STEP_BY_STEP.md) is finished**: CounterUser exists,
 the Counter screen is paired, Autologon works.
 
+**Petpooja keeps its own printers.** This guide is only for the **2 new** printers of our app. Change nothing in Petpooja,
+do not add the new printers to Windows, and never type the address of a Petpooja printer here. `CounterUser` means the
+Windows login Petpooja uses (counter guide Step 1).
+
 **Values in this guide are examples.** `192.168.1.50`, `192.168.1.51` and `CounterUser` must be replaced with the real
 values **on the Counter PC only**. Never put a printer token in Git, a chat, WhatsApp or a screenshot.
+
+**The "printer token" is called the print key in Admin** since the plain-words update (BD-132). If your screen shows an
+old button name, see *Names on the screen* at the top of the counter guide.
 
 ---
 
@@ -23,7 +30,7 @@ values **on the Counter PC only**. Never put a printer token in Git, a chat, Wha
 The only program installed on the Counter PC is `agent.exe`. It talks to the printers on the shop network and to the
 server over the internet.
 
-**The printer token is the one Admin task done on the Counter PC** (Step 6), because **Copy Token** puts it on the
+**The printer token is the one Admin task done on the Counter PC** (Step 6), because **Copy key** puts it on the
 clipboard of the device you click it on, and Step 7 reads it from the Counter PC's clipboard. Do it in a **private
 window** (InPrivate / Incognito): an Admin sign-in in the normal window would replace the Counter screen's pairing.
 Admin works on one device at a time, so your phone's Admin is signed out meanwhile; sign in again on the phone after.
@@ -49,7 +56,7 @@ What the two printers do:
 | Printer | Prints | When | Beeps |
 |---|---|---|---|
 | **Counter Bill** | The customer bill (tax invoice) | Counter assigns a rider (**Assign Rider & Print Bill**) | No |
-| **Kitchen KOT** | The kitchen order ticket (items only, no customer phone) | Counter accepts the order (**Accept & Print KOT**) | 3 beeps |
+| **Kitchen KOT** | The kitchen order ticket (items only, no customer phone) | Counter accepts the order (**Accept and print**) | 3 beeps |
 
 ## What you need
 
@@ -94,7 +101,8 @@ https://github.com/wtfear/BVR/releases/latest and renamed `nagaraju-print-agent.
 
 1. Plug each printer into the router (or switch) with a LAN cable and switch it on.
 2. Load paper in both.
-3. Stick a label on each: **COUNTER BILL** and **KITCHEN KOT**. Keep the kitchen one in the kitchen.
+3. Stick a label on each: **COUNTER BILL** and **KITCHEN KOT**. Keep the kitchen one in the kitchen, with bright tape on
+   it, so nobody mixes its slips with Petpooja's.
 
 ## Step 2. Find each printer's IP address
 
@@ -119,7 +127,8 @@ Why: after a power cut the router may give a printer a different address, and pr
 1. In the browser open the router's admin page (often `http://192.168.1.1` or `http://192.168.0.1`; it is printed
    under the router) and sign in with the router password.
 2. Find **DHCP** → **Address Reservation** (also called **Static Lease** or **IP & MAC Binding**).
-3. Add both printers (choose them from the connected-devices list) with their current IPs. Save.
+3. Add both **new** printers (choose them from the connected-devices list) with their current IPs. Save. If Petpooja has
+   network printers too, no two printers may have the same IP.
 
 The printer IPs must start with `192.168.`, `10.` or `172.16.`–`172.31.`; the agent refuses any other address.
 
@@ -149,7 +158,7 @@ Get-FileHash C:\Setup\nagaraju-print-agent.exe
 **Where:** Counter PC, signed in to Windows with the **owner's administrator account**.
 
 Open **PowerShell as administrator** (Start → type PowerShell → right-click → **Run as administrator**). Replace
-`CounterUser` if you chose another name:
+`CounterUser` with the login name from counter guide Step 1 (in "double quotes" if it has a space):
 
 ```powershell
 cd C:\Setup
@@ -170,7 +179,7 @@ It does, and prints a line for each:
 
 It ends with `Installed print agent … for CounterUser.` Running it again is safe. Close the window and **sign out**.
 
-## Step 6. Mint and copy the printer token (private window on the Counter PC)
+## Step 6. Make and copy the printer token (private window on the Counter PC)
 
 **Where:** the **Counter PC**, signed in to Windows as **CounterUser**. Not your phone (see "The three places").
 
@@ -178,9 +187,9 @@ It ends with `Installed print agent … for CounterUser.` Running it again is sa
    a minute because it has no settings yet; that is expected until Step 7. Leave the Counter screen tab alone.
 2. Open a **private window**: Edge `Ctrl+Shift+N` (InPrivate) or Chrome `Ctrl+Shift+N` (Incognito).
 3. In the private window: https://order.bangaruvakili.in/admin → Admin mobile + PIN → WhatsApp code.
-4. Go to **Staff** (`/admin/staff`) → tab **Print-Agent Machine Tokens (#78/#79)**.
-5. In **Print-Agent Host Label** type a name for this PC, for example `Counter PC 1`. Click **Mint Token (#78)**.
-6. Click **Copy Token**. The token is shown **only once**. Do not paste it anywhere. Go straight to Step 7 (copying
+4. Go to **Staff & devices** (`/admin/staff`) → **Print program**.
+5. In **Name of the PC** type a name for this PC, for example `Counter PC 1`. Press **Make a key**.
+6. Press **Copy key**. The key (this is the printer token) is shown **only once**. Do not paste it anywhere. Go straight to Step 7 (copying
    anything else in between replaces it on the clipboard).
 
 ## Step 7. Save the token and the printer IPs
@@ -219,7 +228,8 @@ Then **close the private window** (that signs Admin out of the Counter PC) and s
    **the same in production**: `127.0.0.1` always means "this PC". It opens only on the Counter PC (other devices
    cannot reach it, on purpose), and only while the agent is running.
 3. If you did not find the IPs in Step 2: click **Scan the LAN for printers**, wait up to a minute, and note the IPs
-   it lists. Then under the printer addresses choose **Counter Bill** or **Kitchen KOT**, type the IP, port `9100`,
+   it lists. **The list can also show Petpooja's network printers: do not choose those.** Compare with the self-test page
+   (Step 2), or switch our printer off and scan again to see which one is missing. Then under the printer addresses choose **Counter Bill** or **Kitchen KOT**, type the IP, port `9100`,
    and click **Save address** for each.
 4. With one person standing at each printer:
    - Click **Test Print (Counter Bill)**. Paper must come out of the **COUNTER BILL** printer only, with no beep.
@@ -233,9 +243,9 @@ Only one agent runs at a time: if you start `agent.exe` by hand while it is alre
 ## Step 9. One real order end to end
 
 1. Place a test order (cash on delivery is easiest) from your phone at https://order.bangaruvakili.in.
-2. On the Counter screen click **Accept & Print KOT**: the KOT prints in the **kitchen** with 3 beeps and **no**
+2. On the Counter screen press **Accept and print**: the KOT prints in the **kitchen** with 3 beeps and **no**
    customer phone or address.
-3. Click a rider under **Assign Rider & Print Bill**: the bill prints at the **counter**, headed
+3. Press a rider under **Give to a rider (the bill prints)**: the bill prints at the **counter**, headed
    `DIRECT DELIVERY - TAX INVOICE`.
 
 ## Step 10. Power-cut drill (AT-06, RT-06)
@@ -272,6 +282,7 @@ If the PC stays off or stops at the sign-in screen, redo counter guide Step 6.
 - [ ] Counter test print: counter printer only, no beep
 - [ ] Kitchen test print: kitchen printer only, 3 beeps
 - [ ] A real order prints the KOT in the kitchen and the bill at the counter (Step 9)
+- [ ] Petpooja still prints on its own printers, and nothing of ours comes out there
 - [ ] Power-cut drill passed with nobody at the keyboard (Step 10, drill M5)
 
 ## If something goes wrong
@@ -280,16 +291,17 @@ If the PC stays off or stops at the sign-in screen, redo counter guide Step 6.
 |---|---|
 | `TcpTestSucceeded : False` | Printer off, cable loose, or wrong IP. Print the self-test page again |
 | `Run -Machine in an administrator PowerShell.` | Step 5 was run in a normal window. Right-click PowerShell → **Run as administrator** |
-| `No token: in Admin click Copy Token first.` | The clipboard was empty or the token was copied on another device. Redo Step 6 **on the Counter PC**, then Step 7 |
-| `agent.exe --protect-token refused the token` | Something else was copied after **Copy Token**. Mint a new token (Step 6) and run Step 7 at once |
+| `No token: in Admin click Copy Token first.` | (The button is now called **Copy key**.) The clipboard was empty or the token was copied on another device. Redo Step 6 **on the Counter PC**, then Step 7 |
+| `agent.exe --protect-token refused the token` | Something else was copied after **Copy key**. Make a new key (Step 6) and run Step 7 at once |
 | `… exists. Add -Force to replace it.` | Settings already saved. To change them, add `-Force` at the end of the Step 7 command |
 | The Counter screen jumped to the pairing page | Admin was signed in in the normal window instead of a private one. Pair again (counter guide Step 4) |
 | `refusing to start: acl: …` | Redo Step 5 as administrator |
 | `device token: … run --protect-token as the Counter user` | Step 7 was done as another Windows user. Redo Steps 6 and 7 signed in as CounterUser |
-| Agent stops with `device token rejected; pair the agent again` | The token was revoked or is from another server. Mint a new one (Step 6) and redo Step 7 with `-Force` |
+| Agent stops with `device token rejected; pair the agent again` | The key was removed in Admin or is from another server. Make a new one (Step 6) and redo Step 7 with `-Force` |
 | http://127.0.0.1:9191 does not open | The agent is not running: sign out and in as CounterUser, or check its window for an error |
 | 9191 page shows 403 | Use exactly http://127.0.0.1:9191 on the Counter PC itself |
+| Our slip comes out of a Petpooja printer | Its address was saved by mistake. Put the right address on http://127.0.0.1:9191 |
 | Bill prints in the kitchen / KOT at the counter | Addresses swapped. Swap them on http://127.0.0.1:9191 |
-| Counter shows a red KOT print alert | Kitchen printer out of paper, cover open or off. Fix it, then **Test Print (Kitchen KOT + Buzzer)**. Bills keep printing meanwhile |
+| Counter shows a red alert that a kitchen slip did not print | Kitchen printer out of paper, cover open or off. Fix it, then **Test Print (Kitchen KOT + Buzzer)**. Bills keep printing meanwhile |
 
 More causes and fixes: [PRINTER_SETUP_AND_VERIFICATION.md](PRINTER_SETUP_AND_VERIFICATION.md), Part C.

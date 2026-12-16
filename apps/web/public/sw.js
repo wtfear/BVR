@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/favicon.svg',
+  '/logo.webp',
 ];
 
 function isCacheableBasicResponse(response) {
@@ -121,6 +122,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/icons/') ||
     /^\/manifest(-[a-z]+)?\.webmanifest$/.test(url.pathname) ||
+    url.pathname === '/logo.webp' ||
     url.pathname === '/favicon.svg';
 
   if (isStaticAsset) {

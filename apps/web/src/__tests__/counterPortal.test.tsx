@@ -123,6 +123,7 @@ function mockCounterSession() {
 describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/counter');
+    window.localStorage.clear();
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
   });
 
@@ -223,9 +224,9 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
       });
     });
 
-    expect(screen.getByText(/WA_BILLING_BLOCKED \(Error 131042\)/i)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Reprint KOT' }).length).toBeGreaterThanOrEqual(2);
-    await user.click(screen.getByRole('button', { name: /Fallback Print KOT on Counter Printer \(E26\)/i }));
+    expect(screen.getByText(/WhatsApp has stopped sending messages/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Print again in the kitchen' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Print on the bill printer' }));
 
     expect(postSpy).toHaveBeenCalledWith(
       '/orders/ord-prep/reprint',
@@ -234,10 +235,11 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     );
 
     // COUNTER_CANCEL_OVERRIDE modal locks Confirm until verbal_kitchen_stop_confirmed checked
-    await user.click(screen.getByRole('button', { name: 'Cancel Override' }));
-    const confirmCancel = screen.getByRole('button', { name: /Confirm Cancel & Print Stop Slip/i });
+    await user.click(screen.getByRole('button', { name: 'Cancel order' }));
+    const confirmCancel = screen.getByRole('button', { name: 'Yes, cancel it' });
+    await user.click(screen.getByRole('button', { name: 'Customer asked to cancel' }));
     expect(confirmCancel).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', { name: /I have verbally confirmed with Kitchen to STOP COOKING/i }));
+    await user.click(screen.getByRole('checkbox', { name: /I told the kitchen to stop cooking NLG-PREP-1/ }));
     expect(confirmCancel).toBeEnabled();
     await user.click(confirmCancel);
     await waitFor(() =>
@@ -246,6 +248,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
         expect.objectContaining({
           event: 'COUNTER_CANCEL_OVERRIDE',
           expected_version: 3,
+          reason: 'Customer asked to cancel',
           verbal_kitchen_stop_confirmed: true,
         }),
         { idempotent: true, staffAuth: true },
@@ -254,7 +257,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
 
     // 1-Tap dispatch hits 409 RIDER_OFF_DUTY -> opens RiderDispatchModal with Mark On-Duty & Assign Anyway
     await user.click(screen.getByRole('button', { name: /Kiran \(0\)/i }));
-    const forceBtn = await screen.findByRole('button', { name: /Mark On-Duty & Assign Anyway/i });
+    const forceBtn = await screen.findByRole('button', { name: 'Yes, give it to Kiran' });
     await user.click(forceBtn);
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
@@ -276,13 +279,13 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     expect(getSpy).toHaveBeenCalled();
 
     // E5 Custody Gate on Dispatched order: Reassign requires custody_confirmed and uses order.assignment.version (7)
-    await user.click(screen.getByRole('button', { name: /Reassign \(E5\)/i }));
+    await user.click(screen.getByRole('button', { name: 'Change rider' }));
     const reassignDialog = screen.getByRole('dialog');
     const reassignTargetBtn = within(reassignDialog).getByRole('button', { name: /Kiran \(0\)/i });
     expect(reassignTargetBtn).toBeDisabled();
     await user.click(
       within(reassignDialog).getByRole('checkbox', {
-        name: /I confirm the food bag for NLG-DISP-2 is physically back at the Counter/i,
+        name: /The food bag for NLG-DISP-2 is back at the counter/,
       }),
     );
     expect(reassignTargetBtn).toBeEnabled();
@@ -377,16 +380,17 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
       </I18nProvider>,
     );
 
-    await screen.findByText(/Settle Shift Cash — Ravi/i);
-    const actualInput = screen.getByLabelText(/Actual Cash Counted/i);
+    await screen.findByText('Cash from Ravi');
+    const actualInput = screen.getByLabelText('Cash you counted (₹)');
     await waitFor(() => expect(actualInput).toHaveValue(540));
     fireEvent.change(actualInput, { target: { value: '500' } });
 
     // Variance (-₹40) requires discrepancy_note >= 5 chars before Submit unlocks
-    const submitAckBtn = screen.getByRole('button', { name: /Acknowledge ₹500 \(-₹40 variance\)/i });
+    const submitAckBtn = screen.getByRole('button', { name: 'I got ₹500 from Ravi' });
     expect(submitAckBtn).toBeDisabled();
 
-    const noteArea = screen.getByPlaceholderText(/Enter exact reason for shortage or excess/i);
+    expect(screen.getByText('₹40 is missing.')).toBeInTheDocument();
+    const noteArea = screen.getByLabelText('Why is it different?');
     await user.type(noteArea, 'Coin');
     expect(submitAckBtn).toBeDisabled();
 
@@ -404,12 +408,12 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
           actual_collected_paise: 50000,
           discrepancy_note: 'Short ₹40 change lost',
         },
-        { idempotent: true, staffAuth: true },
+        { idempotent: true, staffAuth: true, idempotencyKey: expect.any(String) },
       ),
     );
 
     // Quick OOS drawer toggles Category (#39), Item (#37), and Variant (#38)
-    await user.click(screen.getByRole('button', { name: 'Quick OOS' }));
+    await user.click(screen.getByRole('button', { name: 'Mark sold out' }));
     await screen.findByText('Mutton Biryani');
 
     const switches = screen.getAllByRole('switch');
@@ -434,23 +438,115 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     try {
       render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
       const pills = (bill: string, kot: string) => {
-        expect(screen.getByText(`BILL: ${bill}`)).toBeInTheDocument();
-        expect(screen.getByText(`KOT: ${kot}`)).toBeInTheDocument();
+        expect(screen.getByText(`Bill printer: ${bill}`)).toBeInTheDocument();
+        expect(screen.getByText(`Kitchen printer: ${kot}`)).toBeInTheDocument();
       };
       const report = () => act(() => sse.emit('PRINTER_HEALTH', {
         device_name: 'ST-13', printers: { COUNTER_BILL: 'ONLINE', KITCHEN_KOT: 'PAPER_OUT' }, audio_muted: false, last_seen_at: new Date().toISOString(),
       }));
-      pills('OFFLINE', 'OFFLINE');
+      pills('Not connected', 'Not connected');
       report();
-      pills('ONLINE', 'PAPER_OUT');
+      pills('Ready', 'Out of paper');
       act(() => vi.advanceTimersByTime(40_000));
       report(); // each report starts the 45 s again
       act(() => vi.advanceTimersByTime(40_000));
-      pills('ONLINE', 'PAPER_OUT');
+      pills('Ready', 'Out of paper');
       act(() => vi.advanceTimersByTime(5_000));
-      pills('OFFLINE', 'OFFLINE');
+      pills('Not connected', 'Not connected');
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const ready = (path: string, rest: Record<string, unknown>) => {
+    if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+    const hit = Object.keys(rest).find((k) => path.startsWith(k));
+    return hit ? Promise.resolve(rest[hit]) : Promise.reject(new Error(`Unexpected GET ${path}`));
+  };
+
+  // C1:L295. Until 2026-12-16 the dialog left out voice_verified and custody_confirmed, so the server refused every one.
+  it('“Not delivered” asks for the call, the bag and the cash, and sends all three answers', async () => {
+    mockCounterSession();
+    createControllableSse();
+    const failing = makeOrder({
+      id: 'ord-f', display_code: 'NLG-F', status: 'DISPATCHED', version: 5, payment_mode: 'COD',
+      assignment: { id: 'a', status: 'FAILURE_REQUESTED', version: 2, rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0 },
+    });
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/orders?': { data: [failing], pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] },
+    }) as never);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+
+    await user.click(await screen.findByRole('button', { name: 'Not delivered' }));
+    const send = screen.getByRole('button', { name: 'Yes, not delivered' });
+    await user.type(screen.getByLabelText('What happened?'), 'No one at home');
+    await user.click(screen.getByRole('checkbox', { name: 'I called the customer.' }));
+    await user.click(screen.getByRole('checkbox', { name: 'The food bag is back at the counter.' }));
+    expect(send).toBeDisabled(); // the cash question has no default answer
+    await user.click(screen.getByRole('radio', { name: 'Yes, the rider has it' }));
+    await user.click(send);
+    expect(post).toHaveBeenCalledWith('/orders/ord-f/transition', {
+      event: 'COUNTER_CONFIRM_DELIVERY_FAILED', expected_version: 5, failure_fault_class: 'CUSTOMER_FAULT', reason: 'No one at home',
+      voice_verified: true, custody_confirmed: true, cash_returned: false,
+    }, { idempotent: true, staffAuth: true });
+  });
+
+  it('a dish marked sold out can be switched back on after a reload, although the menu no longer lists it', async () => {
+    mockCounterSession();
+    createControllableSse();
+    const dish = (id: string, name: string) => ({ id, name, diet_type: 'VEG', variants: [{ id: `${id}-v`, label: 'Standard', price_paise: 10000 }] });
+    let items = [dish('i1', 'Dal Fry'), dish('i2', 'Curd Rice')];
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, { '/menu': { menu_version: 1, categories: items.length ? [{ id: 'c1', name: 'Rice', items }] : [] } }) as never);
+    const patch = vi.spyOn(apiClient, 'patch').mockImplementation((_p, b) => Promise.resolve({ id: 'x', menu_version: 2, ...(b as object) }) as never);
+    const user = userEvent.setup();
+    const first = render(<I18nProvider><CounterPortal view="menu" /></I18nProvider>);
+    await user.click(await screen.findByRole('switch', { name: 'Dal Fry in stock' }));
+    await user.click(screen.getByRole('switch', { name: 'Curd Rice in stock' }));
+    first.unmount();
+
+    items = []; // everything in the group is sold out: the server drops the group too
+    render(<I18nProvider><CounterPortal view="menu" /></I18nProvider>);
+    await user.click(await screen.findByRole('button', { name: 'Sold out (2)' }));
+    const dal = screen.getByRole('switch', { name: 'Dal Fry in stock' });
+    expect(dal).not.toBeChecked();
+    await user.click(dal);
+    expect(patch).toHaveBeenLastCalledWith('/menu/items/i1/availability', { is_available: true }, { staffAuth: true });
+    expect(await screen.findByRole('button', { name: 'Sold out (1)' })).toBeInTheDocument();
+  });
+
+  it.each([['COUNTER', false], ['ADMIN', true]] as const)('Refunds for %s: plain words, one safe key per try, Instant only for the Admin (BD-R24)', async (role, admin) => {
+    mockCounterSession();
+    vi.mocked(staffSessionModule.useStaffSession).mockReturnValue({
+      ...staffSessionModule.useStaffSession(['COUNTER']), user: { id: 's', name: 'Asha', role, is_on_duty: true, phone_e164: '+910000000013', pin_change_required: false },
+    });
+    createControllableSse();
+    const refund = {
+      id: 'rid-1', refund_id: 'rf_1', order_id: 'o1', display_code: 'NLG-9', gateway_order_id: 'g', amount_paise: 31500, status: 'REFUND_DUE', refund_speed: 'STANDARD',
+      reason: 'CANCELLED_BY_COUNTER', failure_reason: null, cf_refund_id: null, refund_arn: null, created_at: '2026-12-16T10:00:00Z', initiated_at: null, confirmed_at: null,
+    };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/refunds': { data: [refund], pagination: { limit: 50, next_cursor: null, has_more: false } },
+      '/orders?status=DELIVERY_FAILED': { data: [makeOrder({ id: 'o2', display_code: 'NLG-8', refund_eligibility: 'ADMIN_DISCRETION' })], pagination: { has_more: false, next_cursor: null } },
+    }) as never);
+    const post = vi.spyOn(apiClient, 'post').mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ refund_id: 'rf_1', cf_refund_id: 'c', status: 'REFUND_INITIATED' } as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="refunds" /></I18nProvider>);
+
+    await user.click(await screen.findByRole('button', { name: 'Send refund' }));
+    expect(document.body.textContent).not.toMatch(/[A-Z]{2,}_[A-Z]|#\d{2}|A-\d/);
+    expect(screen.queryByRole('link', { name: 'Back to Admin' }) !== null).toBe(admin);
+    expect(screen.queryByRole('button', { name: 'Give a refund' }) !== null).toBe(admin);
+    expect(screen.queryByRole('radio', { name: /Instant/ }) !== null).toBe(admin);
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Send refund' }));
+    await within(dialog).findByText(/could not connect/); // no answer: the second press must not pay twice
+    await user.click(within(dialog).getByRole('button', { name: 'Send refund' }));
+    expect(await screen.findByText(/The refund of ₹315 for NLG-9 was sent/)).toBeInTheDocument();
+    const keys = post.mock.calls.map((c) => (c[2] as { idempotencyKey: string }).idempotencyKey);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(post.mock.calls[1]!.slice(0, 2)).toEqual(['/refunds/rid-1/execute', { refund_speed: 'STANDARD' }]);
   });
 });

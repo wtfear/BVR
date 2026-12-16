@@ -179,7 +179,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     }
   });
 
-  it('Menu enforces 1 default variant on #57 create, omits variants on #58 patch, uploads FormData via #63, and runs idempotent #64 bulk import', async () => {
+  it('Menu: a changed dish sends only what changed (#58), a photo goes up as a file (#63), a new dish has one main size (#57), and a menu file is sent with one safe key (#64)', async () => {
     vi.spyOn(apiClient, 'get').mockImplementation((path) => {
       if (path === '/admin/menu') return Promise.resolve(makeAdminMenu());
       throw new Error(`Unexpected GET ${path}`);
@@ -227,20 +227,19 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       </I18nProvider>,
     );
 
-    await screen.findByText(/menu_version: v18/i);
-
-    // #58 PATCH item omits variants key strictly
-    const nameInput = screen.getByLabelText('Name (EN)');
-    await waitFor(() => expect(nameInput).toHaveValue('Chicken Dum Biryani'));
-    fireEvent.change(nameInput, { target: { value: 'Royal Chicken Biryani' } });
-    await user.click(screen.getByRole('button', { name: /Save Dish Changes \(#58\)/i }));
+    await user.click(await screen.findByRole('button', { name: 'Change Chicken Dum Biryani' }));
+    const dialog = () => within(screen.getByRole('dialog'));
+    expect(dialog().getByLabelText('Dish name')).toHaveValue('Chicken Dum Biryani');
+    fireEvent.change(dialog().getByLabelText('Dish name'), { target: { value: 'Royal Chicken Biryani' } });
+    await user.click(dialog().getByRole('button', { name: 'Save dish' }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalled());
     const patchBody = patchSpy.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(patchBody).toEqual({ name: 'Royal Chicken Biryani' });
     expect('variants' in patchBody).toBe(false);
 
     // #63 FormData image upload
-    const fileInput = screen.getByLabelText(/Upload Dish Photo/i);
+    fireEvent.change(dialog().getByLabelText('About this dish'), { target: { value: 'Typed before the photo' } });
+    const fileInput = dialog().getByLabelText('Add photo');
     const webpFile = new File(['RIFF....WEBP'], 'biryani.webp', { type: 'image/webp' });
     await user.upload(fileInput, webpFile);
     await waitFor(() =>
@@ -251,13 +250,18 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       ),
     );
 
-    // #57 Create Dish always passes strictly 1 is_default: true variant
-    await user.click(screen.getByRole('button', { name: '+ Add Dish' }));
-    await user.type(screen.getByLabelText('Dish Name (EN)'), 'Paneer Dum Biryani');
-    await user.click(screen.getByRole('button', { name: '+ Variant' }));
-    const labelInputs = screen.getAllByPlaceholderText('Label');
-    await user.type(labelInputs[1]!, 'Half');
-    await user.click(screen.getByRole('button', { name: 'Create Dish' }));
+    expect(await dialog().findByText('The photo is saved.')).toBeInTheDocument();
+    expect(dialog().getByLabelText('About this dish')).toHaveValue('Typed before the photo'); // reading the menu again keeps it
+    await user.click(dialog().getByRole('button', { name: 'Close' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add dish' }));
+    await user.type(dialog().getByLabelText('Dish name'), 'Paneer Dum Biryani');
+    await user.type(dialog().getByLabelText('Size 1 price'), '290');
+    await user.type(dialog().getByLabelText('Cooking time (minutes)'), '20');
+    await user.click(dialog().getByRole('button', { name: 'Add another size' }));
+    await user.type(dialog().getByLabelText('Size 2 name'), 'Half');
+    await user.type(dialog().getByLabelText('Size 2 price'), '160.50');
+    await user.click(dialog().getByRole('button', { name: 'Add to menu' }));
 
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
@@ -267,16 +271,18 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       ),
     );
     const createdPayload = postSpy.mock.calls.find(([p]) => p === '/admin/menu/items')?.[1] as {
-      variants: Array<{ is_default: boolean }>;
+      variants: Array<{ label: string; price_paise: number; is_default: boolean }>;
     };
-    expect(createdPayload.variants.filter((v) => v.is_default)).toHaveLength(1);
+    expect(createdPayload.variants).toMatchObject([{ label: 'Full', price_paise: 29000, is_default: true }, { label: 'Half', price_paise: 16050, is_default: false }]);
 
-    // #64 Bulk Import JSON sends idempotent: true
-    await user.click(screen.getByRole('button', { name: /Bulk Import JSON \(#64\)/i }));
-    fireEvent.change(screen.getByPlaceholderText(/\{ "categories": \[\.\.\.\], "items": \[\.\.\.\] \}/i), {
-      target: { value: '{"categories":[],"items":[]}' },
-    });
-    await user.click(screen.getByRole('button', { name: 'Run Idempotent Import' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Import menu file' }));
+    const paste = dialog().getByLabelText('Or paste its text here');
+    fireEvent.change(paste, { target: { value: 'not a menu' } });
+    await user.click(dialog().getByRole('button', { name: 'Import the menu' }));
+    expect(await dialog().findByText(/This is not a menu file/)).toBeInTheDocument();
+    fireEvent.change(paste, { target: { value: '{"categories":[],"items":[]}' } });
+    await user.click(dialog().getByRole('button', { name: 'Import the menu' }));
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
         '/admin/menu/bulk-import',
@@ -323,21 +329,29 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       </I18nProvider>,
     );
 
-    await screen.findByText(/Create Radius Zone \(#65\)/i);
-    const radiusInput = screen.getByLabelText(/Radius \(100–25,000 m\)/i);
-    fireEvent.change(radiusInput, { target: { value: '50' } });
-    fireEvent.submit(radiusInput.closest('form')!);
-    expect(screen.getByText(/Radius must be an integer between 100m and 25,000m\./i)).toBeInTheDocument();
+    const distance = await screen.findByLabelText('Kilometres');
+    expect(screen.getByLabelText('Delivery charge (₹)')).toHaveValue(null); // no invented price (BD-103)
+    expect(screen.queryByText(/latitude|longitude|17\.05/i)).toBeNull();
+    fireEvent.change(distance, { target: { value: '0.05' } });
+    fireEvent.submit(distance.closest('form')!);
+    expect(screen.getByText('Choose a distance from 0.1 km to 25 km.')).toBeInTheDocument();
 
-    fireEvent.change(radiusInput, { target: { value: '5000' } });
-    fireEvent.submit(radiusInput.closest('form')!);
+    fireEvent.change(distance, { target: { value: '5' } });
+    await user.click(screen.getByRole('button', { name: 'Clock Tower' }));
+    await user.type(screen.getByLabelText('Name of this area'), 'Nalgonda town');
+    await user.type(screen.getByLabelText('Delivery charge (₹)'), '30');
+    await user.type(screen.getByLabelText('Smallest order (₹)'), '149');
+    await user.type(screen.getByLabelText('Delivery time (minutes)'), '35');
+    await user.click(screen.getByRole('button', { name: 'Add this area' }));
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
         '/admin/zones',
         expect.objectContaining({
           zone_type: 'RADIUS',
+          delivery_fee_paise: 3000,
+          free_delivery_above_paise: null, // a new area never starts with free delivery
           geojson: expect.objectContaining({
-            geometry: expect.objectContaining({ type: 'Point' }),
+            geometry: { type: 'Point', coordinates: [79.2667, 17.0542] },
             properties: { radius_m: 5000 },
           }),
         }),
@@ -356,10 +370,9 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     );
 
     await screen.findByText('NLG-REF-1');
-    const execBtns = screen.getAllByRole('button', { name: /Execute PG \(#33\)/i });
-    await user.click(execBtns[0]!);
-    await user.click(screen.getByRole('radio', { name: /INSTANT/i }));
-    await user.click(screen.getByRole('button', { name: /Execute INSTANT Refund/i }));
+    await user.click(screen.getByRole('button', { name: 'Send refund' }));
+    await user.click(screen.getByRole('radio', { name: /Instant/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send refund' }));
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
         '/refunds/ref-1/execute',
@@ -368,10 +381,11 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       ),
     );
 
-    const manualBtns = screen.getAllByRole('button', { name: /Manual ARN \(#34\)/i });
-    await user.click(manualBtns[1]!);
-    await user.type(await screen.findByPlaceholderText(/ARN6344019/), 'ARN8899001');
-    await user.click(screen.getByRole('button', { name: /Mark MANUAL_DASHBOARD_CONFIRMED/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getAllByRole('button', { name: 'Already refunded' })[1]!);
+    const paid = within(screen.getByRole('dialog'));
+    await user.type(paid.getAllByRole('textbox')[0]!, 'ARN8899001');
+    await user.click(paid.getAllByRole('button').at(-1)!);
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
         '/refunds/ref-2/manual-confirm',
@@ -381,167 +395,90 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     );
   });
 
-  it('Customers uses A-8 lookup (phone & NLG display_code), A-26 PATCH block/unblock, open_orders #76 hint & ANONYMIZE gate; Health handles 404/501 and OTP recovery codes', async () => {
+  it('Customers: recent orders first; find, block, unblock and delete details, and the number never goes into an address (A-8, A-26, #76)', async () => {
+    mockAdminSse();
+    const order = { id: 'o1', display_code: 'NLG-261216-003', status: 'DELIVERED', created_at: '2026-12-16T08:00:00Z', area_tag: 'Ramagiri', pricing: { total_paise: 31500 }, customer: { name: 'Venkat Rao', phone_e164: '+919848012345' } };
     const getSpy = vi.spyOn(apiClient, 'get').mockImplementation((path) => {
-      if (path === '/admin/health') {
-        return Promise.reject(new ApiClientError(501, 'NOT_IMPLEMENTED', 'Health route pending'));
-      }
-      throw new Error(`Unexpected GET ${path}`);
+      if (path.startsWith('/orders?')) return Promise.resolve({ data: [order], pagination: {} });
+      return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
     });
-
+    let openOrders = 1;
     const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path, body) => {
       if (path === '/admin/customers/lookup') {
-        const req = body as { phone?: string; display_code?: string };
-        if (req.display_code === 'NLG-261213-101') {
-          return Promise.resolve({ customer: null });
-        }
-        return Promise.resolve({
-          customer: {
-            id: 'cust-42',
-            name: 'Venkat Rao',
-            phone_masked: '+91******2345',
-            delivered_orders_count: 5,
-            open_orders: req.phone === '9848012345' ? 1 : 0,
-            is_blocked: false,
-            created_at: '2026-10-01T10:00:00Z',
-            last_order_at: '2026-12-12T12:00:00Z',
-          },
-        });
+        if ((body as { display_code?: string }).display_code === 'NLG-261213-101') return Promise.resolve({ customer: null });
+        return Promise.resolve({ customer: { id: 'cust-42', name: 'Venkat Rao', phone_masked: '+91******2345', delivered_orders_count: 5, open_orders: openOrders, is_blocked: false, created_at: '2026-10-01T10:00:00Z', last_order_at: '2026-12-12T12:00:00Z' } });
       }
-      if (path === '/admin/customers/cust-42/anonymize') {
-        return Promise.resolve({
-          customer_id: 'cust-42',
-          anonymized_at: '2026-12-12T12:30:00Z',
-          orders_scrubbed: 5,
-        });
-      }
-      if (path === '/admin/security/recovery-codes') {
-        return Promise.resolve({ challenge_id: 'sec-chal-1' });
-      }
-      if (path === '/admin/security/recovery-codes/confirm') {
-        return Promise.resolve({
-          codes: ['BV8K-492M', 'BV3P-718Q'],
-        });
-      }
+      if (path === '/admin/customers/cust-42/anonymize') return Promise.resolve({ customer_id: 'cust-42', anonymized_at: '2026-12-12T12:30:00Z', orders_scrubbed: 5 });
       throw new Error(`Unexpected POST ${path}`);
     });
-
-    const patchSpy = vi.spyOn(apiClient, 'patch').mockImplementation((path, body) => {
-      if (path === '/admin/customers/cust-42') {
-        const b = body as { is_blocked: boolean; reason: string };
-        return Promise.resolve({ id: 'cust-42', is_blocked: b.is_blocked });
-      }
-      throw new Error(`Unexpected PATCH ${path}`);
-    });
-
+    const patchSpy = vi.spyOn(apiClient, 'patch').mockImplementation((_path, body) => Promise.resolve({ id: 'cust-42', is_blocked: (body as { is_blocked: boolean }).is_blocked }));
     const user = userEvent.setup();
-    const { unmount } = render(
-      <I18nProvider>
-        <AdminCustomersPage />
-      </I18nProvider>,
-    );
+    render(<I18nProvider><AdminProvider staff={ADMIN_STAFF} logout={vi.fn()}><AdminCustomersPage /></AdminProvider></I18nProvider>);
+    const dialog = () => within(screen.getByRole('dialog'));
+    const lookup = (body: object) => expect(postSpy).toHaveBeenLastCalledWith('/admin/customers/lookup', body, { staffAuth: true });
 
-    const searchInput = screen.getByPlaceholderText(/Exact mobile \(\+91XXXXXXXXXX\) or order code/i);
-    await user.type(searchInput, '9848012345');
-    await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
+    await user.click(await screen.findByRole('button', { name: 'Open Venkat Rao, NLG-261216-003' }));
+    lookup({ display_code: 'NLG-261216-003' });
 
-    await waitFor(() =>
-      expect(postSpy).toHaveBeenCalledWith(
-        '/admin/customers/lookup',
-        { phone: '9848012345' },
-        { staffAuth: true },
-      ),
-    );
-    expect(getSpy).not.toHaveBeenCalled();
+    expect(dialog().getByRole('button', { name: 'Block customer' })).toBeDisabled(); // a reason first
+    await user.type(dialog().getByLabelText('Why block?'), 'Refused 3 orders');
+    await user.click(dialog().getByRole('button', { name: 'Block customer' }));
+    expect(patchSpy).toHaveBeenLastCalledWith('/admin/customers/cust-42', { is_blocked: true, reason: 'Refused 3 orders' }, { staffAuth: true });
+    await user.type(await dialog().findByLabelText('Why unblock?'), 'Spoke to them');
+    await user.click(dialog().getByRole('button', { name: 'Unblock customer' }));
+    expect(patchSpy).toHaveBeenLastCalledWith('/admin/customers/cust-42', { is_blocked: false, reason: 'Spoke to them' }, { staffAuth: true });
 
-    expect(await screen.findByText(/Mobile: \+91\*{6}2345/i)).toBeInTheDocument();
-    expect(screen.getByText(/Open orders detected \(1\):/i)).toBeInTheDocument();
-    expect(screen.getByText(/Created:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Last Order:/i)).toBeInTheDocument();
+    // An open order stops the deletion, whatever is typed.
+    await user.click(dialog().getByRole('button', { name: 'Delete this customer’s details' }));
+    await user.type(dialog().getByLabelText('Type DELETE to confirm'), 'DELETE');
+    expect(dialog().getByRole('button', { name: 'Delete for ever' })).toBeDisabled();
+    await user.click(dialog().getByRole('button', { name: 'Close' }));
 
-    // A-26 Block Customer -> Unblock Customer via PATCH /admin/customers/:id
-    const reasonInput = screen.getByLabelText(/Block \/ Unblock Customer Audit Reason/i);
-    await user.type(reasonInput, 'Repeated COD rejections');
-    await user.click(screen.getByRole('button', { name: /Block Customer \(A-26\)/i }));
+    const box = screen.getByLabelText('Mobile number or order number');
+    const find = async (typed: string) => {
+      fireEvent.change(box, { target: { value: typed } });
+      await user.click(screen.getByRole('button', { name: 'Find' }));
+    };
+    const calls = postSpy.mock.calls.length;
+    await find('hello');
+    expect(screen.getByText(/Type a 10-digit mobile number/)).toBeInTheDocument();
+    expect(postSpy.mock.calls).toHaveLength(calls); // nothing sent
+    await find('nlg-261213-101');
+    lookup({ display_code: 'NLG-261213-101' });
+    expect(await screen.findByText(/No customer found/)).toBeInTheDocument();
+    openOrders = 0;
+    await find('+91 98480 12345');
+    lookup({ phone: '9848012345' });
 
-    await waitFor(() =>
-      expect(patchSpy).toHaveBeenCalledWith(
-        '/admin/customers/cust-42',
-        { is_blocked: true, reason: 'Repeated COD rejections' },
-        { staffAuth: true },
-      ),
-    );
-    expect(await screen.findByRole('button', { name: /Unblock Customer \(A-26\)/i })).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'Delete this customer’s details' }));
+    const erase = dialog().getByRole('button', { name: 'Delete for ever' });
+    expect(erase).toBeDisabled();
+    await user.type(dialog().getByLabelText('Type DELETE to confirm'), 'DELETE');
+    await user.click(erase);
+    expect(await screen.findByText(/deleted from 5 order/)).toBeInTheDocument();
+    expect(postSpy).toHaveBeenLastCalledWith('/admin/customers/cust-42/anonymize', { reason: expect.any(String) }, expect.objectContaining({ idempotent: true, idempotencyKey: expect.any(String) }));
+    expect(getSpy.mock.calls.map(([p]) => p).join()).not.toContain('98480');
+  });
 
-    await user.type(reasonInput, 'Manager review cleared');
-    await user.click(screen.getByRole('button', { name: /Unblock Customer \(A-26\)/i }));
-    await waitFor(() =>
-      expect(patchSpy).toHaveBeenCalledWith(
-        '/admin/customers/cust-42',
-        { is_blocked: false, reason: 'Manager review cleared' },
-        { staffAuth: true },
-      ),
-    );
-    expect(await screen.findByRole('button', { name: /Block Customer \(A-26\)/i })).toBeInTheDocument();
+  it('System check says what is wrong in plain words, and the backup codes need the WhatsApp code and show once (#77, A-21, A-22)', async () => {
+    mockAdminSse();
+    const health = { db_ok: true, boss_ok: false, st13_printers_health: { COUNTER_BILL: 'PAPER_OUT', KITCHEN_KOT: 'ONLINE' }, st13_last_seen_at: '2026-12-16T08:00:00Z', kitchen_mode: 'PRINTER_KOT', wa_billing_blocked: true, lru_keys: 1, rss_mb: 90, digest: null };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => Promise.resolve(path === '/admin/health' ? health : { state: 'OPEN', checkout_allowed: true }));
+    const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) =>
+      path === '/admin/security/recovery-codes' ? Promise.resolve({ challenge_id: 'sec-chal-1' })
+        : path === '/admin/security/recovery-codes/confirm' ? Promise.resolve({ codes: ['BV8K-492M', 'BV3P-718Q'] }) : Promise.reject(new Error(path)));
+    const user = userEvent.setup();
+    render(<I18nProvider><AdminProvider staff={ADMIN_STAFF} logout={vi.fn()}><AdminHealthSecurityPage /></AdminProvider></I18nProvider>);
 
-    // A-8 Display code lookup (normalized uppercase) returning customer: null shows clean empty state without ErrorBanner
-    fireEvent.change(searchInput, { target: { value: 'nlg-261213-101' } });
-    await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
+    expect(await screen.findByText('Out of paper')).toBeInTheDocument();
+    expect(screen.getByText('Not working')).toBeInTheDocument();
+    expect(screen.getByText(/Stopped: the bill is not paid/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/[A-Z]{2,}_[A-Z]|#\d{2}|A-\d|rss|lru/i);
 
-    await waitFor(() =>
-      expect(postSpy).toHaveBeenCalledWith(
-        '/admin/customers/lookup',
-        { display_code: 'NLG-261213-101' },
-        { staffAuth: true },
-      ),
-    );
-    expect(await screen.findByText(/No matching customer found/i)).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-
-    // Re-lookup customer without open orders -> #76 DPDP Anonymize requires ANONYMIZE
-    fireEvent.change(searchInput, { target: { value: '+919848012345' } });
-    await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
-    await screen.findByText(/Mobile: \+91\*{6}2345/i);
-
-    await user.click(screen.getByRole('button', { name: /Anonymize Customer PII \(#76\)/i }));
-
-    const confirmAnon = screen.getByRole('button', { name: 'Confirm Irreversible Erasure' });
-    expect(confirmAnon).toBeDisabled();
-    await user.type(screen.getByPlaceholderText('ANONYMIZE'), 'anonymize');
-    expect(confirmAnon).toBeDisabled();
-    await user.clear(screen.getByPlaceholderText('ANONYMIZE'));
-    await user.type(screen.getByPlaceholderText('ANONYMIZE'), 'ANONYMIZE');
-    expect(confirmAnon).toBeEnabled();
-    await user.click(confirmAnon);
-
-    await waitFor(() =>
-      expect(postSpy).toHaveBeenCalledWith(
-        '/admin/customers/cust-42/anonymize',
-        expect.objectContaining({ reason: expect.any(String) }),
-        expect.objectContaining({ idempotent: true, staffAuth: true }),
-      ),
-    );
-    unmount();
-
-    // 501 Health renders PendingEndpointNotice & Recovery Codes require 6-digit OTP step-up
-    render(
-      <I18nProvider>
-        <AdminHealthSecurityPage />
-      </I18nProvider>,
-    );
-
-    await screen.findByText(/Backend endpoint pending sync \(GET \/api\/admin\/health \(#77\)\)/i);
-    await user.click(screen.getByRole('button', { name: /Generate New 10 Codes \(Requires WA OTP\)/i }));
-
-    const otpInput = await screen.findByPlaceholderText('6-digit OTP');
-    await user.type(otpInput, '123456');
-    await user.click(screen.getByRole('button', { name: /Reveal 10 Recovery Codes \(A-22\)/i }));
-
-    expect(postSpy).toHaveBeenCalledWith(
-      '/admin/security/recovery-codes/confirm',
-      { challenge_id: 'sec-chal-1', otp: '123456' },
-      { staffAuth: true },
-    );
+    await user.click(screen.getByRole('button', { name: 'Make 10 new codes' }));
+    await user.type(await screen.findByLabelText(/Code from WhatsApp/), '123456');
+    await user.click(screen.getByRole('button', { name: 'Show my backup codes' }));
+    expect(postSpy).toHaveBeenLastCalledWith('/admin/security/recovery-codes/confirm', { challenge_id: 'sec-chal-1', otp: '123456' }, { staffAuth: true });
     expect(await screen.findByText('BV8K-492M')).toBeInTheDocument();
   });
 
@@ -589,7 +526,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       </I18nProvider>,
     );
 
-    const exportBtn = await screen.findByRole('button', { name: /Export GST CSV for CA \(#74\)/i });
+    const exportBtn = await screen.findByRole('button', { name: 'Download GST file' });
     await user.click(exportBtn);
 
     await waitFor(() => {
@@ -628,7 +565,7 @@ describe("AdminMenuPage loads the menu once and never lets an older reply win (4
     return m;
   }
 
-  it("fetches #56 once on open and not again when another dish is selected", async () => {
+  it("fetches #56 once on open and not again when a dish is opened", async () => {
     const getSpy = vi.spyOn(apiClient, "get").mockImplementation((path) => {
       if (path === "/admin/menu") return Promise.resolve(twoItemMenu(18));
       throw new Error(`Unexpected GET ${path}`);
@@ -639,13 +576,12 @@ describe("AdminMenuPage loads the menu once and never lets an older reply win (4
         <AdminMenuPage />
       </I18nProvider>,
     );
-    await screen.findByText(/menu_version: v18/i);
-    await waitFor(() => expect(screen.getByLabelText("Name (EN)")).toHaveValue("Chicken Dum Biryani"));
+    await screen.findByText("Chicken Dum Biryani");
     await new Promise((r) => setTimeout(r, 50));
     expect(getSpy.mock.calls.filter(([p]) => p === "/admin/menu")).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: /Mutton Biryani/ }));
-    await waitFor(() => expect(screen.getByLabelText("Name (EN)")).toHaveValue("Mutton Biryani"));
+    await user.click(screen.getByRole("button", { name: "Change Mutton Biryani" }));
+    expect(screen.getByLabelText("Dish name")).toHaveValue("Mutton Biryani");
     await new Promise((r) => setTimeout(r, 50));
     expect(getSpy.mock.calls.filter(([p]) => p === "/admin/menu")).toHaveLength(1);
   });
@@ -666,12 +602,13 @@ describe("AdminMenuPage loads the menu once and never lets an older reply win (4
       </StrictMode>,
     );
     await waitFor(() => expect(replies).toHaveLength(2));
-    await act(async () => { replies[1]!(twoItemMenu(20)); });
-    await screen.findByText(/menu_version: v20/i);
-    await act(async () => { replies[0]!(twoItemMenu(19)); });
+    const named = (name: string) => { const m = twoItemMenu(20); m.categories[0]!.items[0]!.name = name; return m; };
+    await act(async () => { replies[1]!(named("Newer name")); });
+    await screen.findByText("Newer name");
+    await act(async () => { replies[0]!(named("Older name")); });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByText(/menu_version: v20/i)).toBeInTheDocument();
-    expect(screen.queryByText(/menu_version: v19/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Newer name")).toBeInTheDocument();
+    expect(screen.queryByText("Older name")).not.toBeInTheDocument();
   });
 });
 
@@ -683,21 +620,21 @@ describe('AdminStaffDevicesPage says in the form why an account is refused (#68)
     const post = vi.spyOn(apiClient, 'post').mockRejectedValueOnce(refused('WEAK_PIN')).mockRejectedValueOnce(refused('PHONE_IN_USE')).mockResolvedValue({});
     const user = userEvent.setup();
     render(<I18nProvider><AdminStaffDevicesPage /></I18nProvider>);
-    await user.click(await screen.findByRole('button', { name: /Add Staff/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add staff' }));
     const dialog = () => screen.getByRole('dialog');
-    await user.type(within(dialog()).getByLabelText('Full Name'), 'Second Admin');
+    await user.type(within(dialog()).getByLabelText('Full name'), 'Second Admin');
     await user.type(within(dialog()).getByLabelText(/^Mobile/), '9812300010');
-    await user.selectOptions(within(dialog()).getByLabelText('Role'), 'ADMIN');
+    await user.selectOptions(within(dialog()).getByLabelText('Job'), 'ADMIN');
     await user.type(within(dialog()).getByLabelText(/PIN/), '123456');
-    await user.click(within(dialog()).getByRole('button', { name: 'Create Staff' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Add this person' }));
     expect(await within(dialog()).findByText(/too easy to guess/)).toBeTruthy();
     expect(screen.getAllByText(/too easy to guess/)).toHaveLength(1); // not a second copy behind the dialog
-    await user.click(within(dialog()).getByRole('button', { name: 'Create Staff' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Add this person' }));
     expect(await within(dialog()).findByText(/already has an account/)).toBeTruthy();
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
-    await user.click(screen.getByRole('button', { name: /Add Staff/ }));
+    await user.click(screen.getByRole('button', { name: 'Add staff' }));
     expect(within(dialog()).queryByText(/already has an account/)).toBeNull();
-    await user.click(within(dialog()).getByRole('button', { name: 'Create Staff' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Add this person' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(post).toHaveBeenLastCalledWith('/admin/staff', { name: 'Second Admin', phone: '9812300010', role: 'ADMIN', pin: '123456' }, { staffAuth: true });
   });

@@ -1,343 +1,125 @@
+// Admin frame: menu, shop status, bell (owner's wording, BD-132).
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
-import { AlertTriangleIcon, ShieldCheckIcon } from '../../components/ui/Icons';
+import { ChartIcon, DishIcon, ExitIcon, MenuIcon, OrdersIcon, PeopleIcon, PersonIcon, PinIcon, PulseIcon, RefundIcon, StarIcon, StoreIcon } from '../../components/staff/icons';
+import { NotificationBell } from '../../components/staff/NotificationBell';
+import { plain, shopStateWords } from '../../components/staff/words';
+import { AlertTriangleIcon, CloseIcon } from '../../components/ui/Icons';
+import { PopupMessages } from '../../components/ui/PopupMessages';
 import { OfflineBanner, SseStatusBanner } from '../../components/ui/StatePrimitives';
 import { useAdmin } from './AdminContext';
 import type { AdminRouteView } from './adminUtils';
-import type { StoreAvailabilityResponse } from '../../api/types';
-import { formatIstTime } from './adminUtils';
 
-function formatStoreBadge(avail: StoreAvailabilityResponse): string {
-  switch (avail.state) {
-    case 'OPEN':
-      return 'Store Open';
-    case 'CLOSING_SOON':
-      return 'Closing Soon';
-    case 'FORCE_OPEN':
-      return 'Force Open';
-    case 'FORCE_CLOSED':
-      return 'Force Closed';
-    case 'CLOSED_HOLIDAY':
-      return 'Closed (Holiday)';
-    case 'CLOSED_SCHEDULED':
-      return 'Closed (Scheduled)';
-    default:
-      return avail.checkout_allowed ? 'Store Open' : 'Store Closed';
-  }
-}
-
-interface NavEntry {
-  view: AdminRouteView;
-  href: string;
-  label: string;
-  badge?: string;
-}
-
-const NAV_ITEMS: NavEntry[] = [
-  { view: 'dashboard', href: '/admin', label: 'Dashboard & Store Hours' },
-  { view: 'menu', href: '/admin/menu', label: 'Menu & Portions' },
-  { view: 'zones', href: '/admin/zones', label: 'Delivery Zones' },
-  { view: 'staff', href: '/admin/staff', label: 'Staff & Devices' },
-  { view: 'refunds', href: '/admin/refunds', label: 'Refunds Queue' },
-  { view: 'customers', href: '/admin/customers', label: 'Customers & DPDP' },
-  { view: 'reports', href: '/admin/reports', label: 'GST & Reports' },
-  { view: 'ratings', href: '/admin/ratings', label: 'Ratings' },
-  { view: 'health', href: '/admin/health', label: 'Health & Security' },
+const PAGES: ReadonlyArray<{ view: AdminRouteView; href: string; label: string; Icon: typeof StoreIcon }> = [
+  { view: 'dashboard', href: '/admin', label: 'Shop & hours', Icon: StoreIcon },
+  { view: 'menu', href: '/admin/menu', label: 'Menu', Icon: DishIcon },
+  { view: 'zones', href: '/admin/zones', label: 'Delivery area', Icon: PinIcon },
+  { view: 'staff', href: '/admin/staff', label: 'Staff & devices', Icon: PeopleIcon },
+  { view: 'refunds', href: '/admin/refunds', label: 'Refunds', Icon: RefundIcon },
+  { view: 'customers', href: '/admin/customers', label: 'Customers', Icon: PersonIcon },
+  { view: 'reports', href: '/admin/reports', label: 'Sales & GST', Icon: ChartIcon },
+  { view: 'ratings', href: '/admin/ratings', label: 'Ratings', Icon: StarIcon },
+  { view: 'health', href: '/admin/health', label: 'System check', Icon: PulseIcon },
 ];
 
-const VIEW_META: Record<AdminRouteView, { title: string; subtitle: string; path: string }> = {
-  dashboard: {
-    title: 'Executive Store Operations & Settings',
-    subtitle: 'Weekly IST shifts, emergency pause overrides, kitchen mode, and thermal slip config',
-    path: '/admin',
-  },
-  menu: {
-    title: 'Menu & Portion Variants',
-    subtitle: 'Categories, dishes, required default variant, WebP image upload & bulk JSON import',
-    path: '/admin/menu',
-  },
-  zones: {
-    title: 'Nalgonda Radius Delivery Zones',
-    subtitle: 'Circular radius pricing, MOV thresholds, free delivery caps & ETA targets',
-    path: '/admin/zones',
-  },
-  staff: {
-    title: 'Staff PINs, Paired Terminals & Print-Agent Tokens',
-    subtitle: 'Rider/Admin PIN accounts, 8-char Crockford browser pairing & Go print-agent tokens',
-    path: '/admin/staff',
-  },
-  refunds: {
-    title: 'Refunds Execution & Manual ARN Queue',
-    subtitle: 'Cashfree Standard/Instant PG refunds (#33) and manual dashboard closure (#34)',
-    path: '/admin/refunds',
-  },
-  customers: {
-    title: 'Customer Directory & DPDP Erasure',
-    subtitle: 'Exact-match customer lookup, COD abuse control & irreversible DPDP anonymization',
-    path: '/admin/customers',
-  },
-  reports: {
-    title: 'Daily Financial Ledger & GST Export',
-    subtitle: 'Reconciled prepaid, COD cash, doorstep UPI, shift discrepancies & CA CSV export',
-    path: '/admin/reports',
-  },
-  ratings: {
-    title: 'Customer Ratings & Follow-Up Queue',
-    subtitle: '30-day delivery ratings, selectable quality tags & low-rating recovery callbacks',
-    path: '/admin/ratings',
-  },
-  health: {
-    title: 'System Health & Owner Recovery Codes',
-    subtitle: 'Postgres, pg-boss, ST-13 printers, Meta WhatsApp 131042 monitor & backup codes',
-    path: '/admin/health',
-  },
-};
-
-export function AdminShell({
-  activeView,
-  children,
-}: {
-  activeView: AdminRouteView;
-  children: ReactNode;
-}) {
-  const {
-    staff,
-    logout,
-    sseState,
-    reconnectSse,
-    storeAvailability,
-    waBillingBlocked,
-    printersHealth,
-    alerts,
-    dismissAlert,
-  } = useAdmin();
-
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [browserOffline, setBrowserOffline] = useState(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false,
-  );
-  const [istClock, setIstClock] = useState(() => formatIstTime(new Date().toISOString()));
+export function AdminShell({ activeView, children }: { activeView: AdminRouteView; children: ReactNode }) {
+  const { staff, logout, sseState, reconnectSse, storeAvailability, waBillingBlocked, printersHealth } = useAdmin();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [browserOffline, setBrowserOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
   useEffect(() => {
     const onOnline = () => setBrowserOffline(false);
     const onOffline = () => setBrowserOffline(true);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    const timer = window.setInterval(() => {
-      setIstClock(formatIstTime(new Date().toISOString()));
-    }, 30_000);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      window.clearInterval(timer);
     };
   }, []);
 
-  const meta = VIEW_META[activeView];
+  const page = PAGES.find((p) => p.view === activeView)!;
+  const printerProblems = (['COUNTER_BILL', 'KITCHEN_KOT'] as const).filter((p) => printersHealth[p] !== 'ONLINE');
 
-  const renderSidebarBody = () => (
+  const menu = (
     <div className="flex h-full flex-col justify-between">
-      <div>
-        <div className="border-b border-antique-gold/25 px-4 py-4">
-          <p className="m-0 font-brand text-lg font-bold tracking-wide text-champagne-gold">
-            BANGARU VAKILI
-          </p>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-royal-ivory/75">
-              ADMIN CONSOLE
-            </span>
-            <span className="rounded-full bg-champagne-gold/15 px-2 py-0.5 text-[10px] font-bold text-champagne-gold tabular-nums">
-              v2.1
-            </span>
-          </div>
-        </div>
-
-        <nav aria-label="Admin Navigation" className="space-y-1 p-2.5">
-          {NAV_ITEMS.map((item) => {
-            const active = item.view === activeView;
-            return (
-              <Link
-                key={item.view}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className={`flex min-h-10 items-center justify-between rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
-                  active
-                    ? 'bg-burnt-brown text-champagne-gold ring-1 ring-antique-gold/60'
-                    : 'text-royal-ivory/85 hover:bg-royal-ivory/10 hover:text-royal-ivory'
-                }`}
-              >
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-
-      <div className="space-y-2.5 border-t border-antique-gold/25 p-3 text-xs text-royal-ivory/85">
-        <div className="rounded-lg bg-royal-ivory/10 p-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-champagne-gold">
-            <ShieldCheckIcon size={14} />
-            <span className="truncate">{staff.name}</span>
-          </div>
-          <p className="m-0 mt-0.5 text-[11px] text-royal-ivory/70 tabular-nums">
-            {staff.phone_e164} · ADMIN
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-[11px]">
+      <nav aria-label="Admin menu" className="space-y-1 p-2.5">
+        {PAGES.map(({ view, href, label, Icon }) => (
           <Link
-            href="/counter"
-            className="rounded px-2 py-1 font-semibold text-champagne-gold hover:bg-royal-ivory/10"
+            key={view}
+            href={href}
+            aria-current={view === activeView ? 'page' : undefined}
+            onClick={() => setMenuOpen(false)}
+            className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-bold no-underline ${
+              view === activeView ? 'bg-burnt-brown text-champagne-gold' : 'text-royal-ivory hover:bg-royal-ivory/10'
+            }`}
           >
-            Counter Board →
+            <Icon size={20} className="shrink-0" />
+            {label}
           </Link>
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="rounded border border-antique-gold/40 px-2.5 py-1 font-bold text-royal-ivory hover:bg-non-veg-red/80"
-          >
-            Logout
-          </button>
-        </div>
+        ))}
+      </nav>
+      <div className="space-y-1 border-t border-antique-gold/25 p-2.5">
+        <Link href="/counter" className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-bold text-champagne-gold no-underline hover:bg-royal-ivory/10">
+          <OrdersIcon size={20} className="shrink-0" />
+          Go to Counter
+        </Link>
+        <button type="button" onClick={() => void logout()} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-bold text-royal-ivory hover:bg-royal-ivory/10">
+          <ExitIcon size={20} className="shrink-0" />
+          Sign out
+        </button>
+        <p className="truncate px-3 pt-1 text-xs text-royal-ivory/80">Signed in as {staff.name}</p>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso flex flex-col lg:flex-row">
-      {/* Desktop 228px Dark Espresso Left Rail */}
-      <aside className="hidden lg:flex lg:w-[228px] lg:shrink-0 lg:flex-col bg-dark-espresso text-royal-ivory border-r border-antique-gold/40">
-        {renderSidebarBody()}
+    <div className="flex min-h-screen w-full flex-col bg-royal-ivory text-dark-espresso lg:flex-row">
+      <PopupMessages scope="admin" />
+      <aside className="hidden border-r border-antique-gold/40 bg-dark-espresso lg:flex lg:w-[224px] lg:shrink-0 lg:flex-col">
+        <p className="border-b border-antique-gold/25 px-5 py-3"><img src="/logo.webp" alt="Bangaru Vakili" width={81} height={48} className="h-12 w-auto" /></p>
+        <div className="sticky top-0 flex-1 lg:max-h-screen">{menu}</div>
       </aside>
 
-      {/* Mobile / Tablet Compact Top Bar + Slide Drawer */}
-      <div className="lg:hidden bg-dark-espresso text-royal-ivory px-4 py-2.5 flex items-center justify-between border-b border-antique-gold/40">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-2 border-b border-antique-gold/40 bg-dark-espresso px-2 py-1.5 sm:px-4">
           <button
             type="button"
-            onClick={() => setMobileNavOpen((v) => !v)}
-            className="min-h-10 rounded-lg border border-antique-gold/50 px-3 text-xs font-bold text-champagne-gold"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-champagne-gold hover:bg-white/10 lg:hidden"
           >
-            {mobileNavOpen ? 'Close Menu' : 'Menu'}
+            {menuOpen ? <CloseIcon size={22} /> : <MenuIcon size={22} />}
           </button>
-          <span className="font-brand text-base font-bold text-champagne-gold">
-            Bangaru Vakili · Admin
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="min-h-9 rounded-lg border border-antique-gold/40 px-2.5 text-xs font-bold text-royal-ivory"
-        >
-          Logout
-        </button>
-      </div>
-      {mobileNavOpen ? (
-        <div className="lg:hidden bg-dark-espresso text-royal-ivory border-b border-antique-gold">
-          {renderSidebarBody()}
-        </div>
-      ) : null}
+          <h1 className="min-w-0 flex-1 truncate font-brand text-lg font-bold text-champagne-gold sm:text-xl">{page.label}</h1>
+          <Link
+            href="/admin"
+            className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-xs font-bold no-underline ${
+              storeAvailability?.checkout_allowed === false ? 'bg-non-veg-red text-crisp-white' : 'bg-prepaid-soft text-prepaid-green'
+            }`}
+          >
+            Shop: {storeAvailability?.checkout_allowed === false ? 'Closed' : shopStateWords(storeAvailability?.state, storeAvailability?.checkout_allowed)}
+          </Link>
+          <NotificationBell scope="admin" />
+        </header>
+        {menuOpen ? <div className="border-b border-antique-gold bg-dark-espresso lg:hidden">{menu}</div> : null}
 
-      {/* Main Ivory Workspace */}
-      <div className="flex-1 min-w-0 flex flex-col">
         {browserOffline ? <OfflineBanner /> : null}
         <SseStatusBanner state={sseState} onRefresh={reconnectSse} />
-
         {waBillingBlocked ? (
-          <div
-            role="alert"
-            className="bg-non-veg-red text-crisp-white px-4 py-2.5 text-sm font-bold flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangleIcon size={18} />
-              <span>
-                Meta WhatsApp API Error 131042 — Business billing blocked. COD OTP and customer tracking messages may fail until Meta billing is topped up.
-              </span>
-            </div>
-            <Link
-              href="/admin/health"
-              className="shrink-0 rounded-lg bg-crisp-white px-3 py-1 text-xs font-extrabold text-non-veg-red"
-            >
-              Inspect Health
-            </Link>
+          <div role="alert" className="flex items-start gap-2 bg-non-veg-red px-4 py-3 text-sm font-bold text-crisp-white">
+            <AlertTriangleIcon size={18} className="mt-0.5 shrink-0" />
+            WhatsApp has stopped sending messages because its bill is not paid. Customers do not get their codes. Please pay the bill in Meta Business.
           </div>
         ) : null}
-
-        {alerts.length > 0 ? (
-          <div className="border-b border-antique-gold/40 bg-cod-fill px-4 py-2 space-y-1.5">
-            {alerts.map((al) => (
-              <div
-                key={al.id}
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-2 text-xs text-dark-espresso"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold text-crisp-white ${
-                      al.severity === 'HIGH' ? 'bg-non-veg-red' : 'bg-cod-orange'
-                    }`}
-                  >
-                    {al.kind}
-                  </span>
-                  <span className="font-bold">{al.title}:</span>
-                  <span>{al.detail}</span>
-                  <span className="text-muted-ink tabular-nums">({al.timeIst} IST)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => dismissAlert(al.id)}
-                  className="rounded border border-antique-gold/50 bg-crisp-white px-2 py-0.5 font-bold hover:bg-soft-cream"
-                >
-                  Dismiss
-                </button>
-              </div>
-            ))}
-          </div>
+        {printerProblems.length > 0 ? (
+          <p role="status" className="bg-cod-fill px-4 py-2 text-[13px] font-semibold text-rust-brown">
+            {printerProblems.map((p) => `${plain(p)}: ${plain(printersHealth[p]).toLowerCase()}`).join(' · ')}
+          </p>
         ) : null}
 
-        {/* Workspace Top Context Bar */}
-        <header className="border-b border-antique-gold/30 bg-warm-ivory/75 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-muted-ink">
-              <span>Nagaraju Restaurant · Nalgonda</span>
-              <span>·</span>
-              <span className="font-mono text-burnt-brown">{meta.path}</span>
-            </div>
-            <h1 className="m-0 mt-0.5 font-brand text-2xl font-bold text-dark-espresso">
-              {meta.title}
-            </h1>
-            <p className="m-0 mt-0.5 text-xs text-muted-ink">{meta.subtitle}</p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-full border border-antique-gold/40 bg-crisp-white px-3 py-1 font-bold text-dark-espresso tabular-nums">
-              {istClock} IST
-            </span>
-            <span
-              className={`rounded-full px-3 py-1 font-extrabold ${
-                storeAvailability?.checkout_allowed
-                  ? 'bg-prepaid-soft text-prepaid-green border border-veg-green/40'
-                  : 'bg-danger-soft text-non-veg-red border border-non-veg-red/40'
-              }`}
-            >
-              {storeAvailability
-                ? formatStoreBadge(storeAvailability)
-                : 'Checking Store…'}
-            </span>
-            <span
-              className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                printersHealth.COUNTER_BILL === 'ONLINE' &&
-                printersHealth.KITCHEN_KOT === 'ONLINE'
-                  ? 'bg-prepaid-soft text-prepaid-green'
-                  : 'bg-champagne-gold text-dark-espresso'
-              }`}
-            >
-              ST-13: {printersHealth.COUNTER_BILL} / {printersHealth.KITCHEN_KOT}
-            </span>
-          </div>
-        </header>
-
-        <main className="flex-1 p-5 max-w-[1400px] w-full mx-auto">{children}</main>
+        <main className="mx-auto w-full max-w-[1200px] flex-1 p-3 sm:p-5">{children}</main>
       </div>
     </div>
   );

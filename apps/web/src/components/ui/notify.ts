@@ -13,6 +13,8 @@ export interface Notice {
   href?: string;
   at: number;
   read: boolean;
+  /** The pop-up waits for a person to close it. */
+  stay?: boolean;
 }
 interface State {
   history: readonly Notice[];
@@ -68,6 +70,16 @@ export interface NotifyInput {
   href?: string;
   /** false: a pop-up only, not kept in the bell. */
   keep?: boolean;
+  /** true: the pop-up waits for a person to close it (a problem somebody must act on). */
+  stay?: boolean;
+}
+
+/** At most three at once; ordinary news never pushes out one that waits for a person. */
+function fit(list: readonly Notice[]): Notice[] {
+  const staying = list.filter((n) => n.stay).slice(0, MAX_POPUPS);
+  const room = MAX_POPUPS - staying.length;
+  const passing = list.filter((n) => !n.stay).slice(0, room);
+  return list.filter((n) => staying.includes(n) || passing.includes(n));
 }
 
 export function notify(scope: NoticeScope, { keep = true, ...input }: NotifyInput): void {
@@ -75,9 +87,9 @@ export function notify(scope: NoticeScope, { keep = true, ...input }: NotifyInpu
   const n: Notice = { ...input, at: Date.now(), read: false };
   write(scope, {
     history: keep ? [n, ...s.history.filter((x) => x.id !== n.id)].slice(0, MAX_KEPT) : s.history,
-    popups: [n, ...s.popups.filter((x) => x.id !== n.id)].slice(0, MAX_POPUPS),
+    popups: fit([n, ...s.popups.filter((x) => x.id !== n.id)]),
   });
-  window.setTimeout(() => closePopup(scope, n), SHOW_MS[n.tone]);
+  if (!n.stay) window.setTimeout(() => closePopup(scope, n), SHOW_MS[n.tone]);
 }
 
 /** Closes this pop-up only: a newer one with the same id stays. */

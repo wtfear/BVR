@@ -1,288 +1,153 @@
-import { useCallback, useEffect, useState } from 'react';
+// Is everything working? Plus the paper backup codes for signing in without WhatsApp (#77, A-21, A-22).
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
 import type { AdminHealthResponse, RecoveryCodes } from '../../api/types';
+import { formatInr, formatIstDateTime } from '../../components/staff/format';
+import { btn, CopyButton, Field, inputClass, Row, Section } from '../../components/staff/ui';
+import { plain } from '../../components/staff/words';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
-import { AdminSectionCard, CopyButton, PendingEndpointNotice } from './AdminUi';
-import {
-  extractAdminError,
-  formatIstDateTime,
-  isPendingEndpointError,
-} from './adminUtils';
+import { useAdmin } from './AdminContext';
+
+function Light({ name, ok, text, help }: { name: string; ok: boolean; text: string; help?: string | undefined }) {
+  return (
+    <li className="flex items-start gap-3 border-t border-antique-gold/25 py-3 first:border-t-0">
+      <span aria-hidden="true" className={`mt-1 h-3.5 w-3.5 shrink-0 rounded-full ${ok ? 'bg-veg-green' : 'bg-non-veg-red'}`} />
+      <p className="min-w-0 text-sm">
+        <strong>{name}:</strong> <span className={`font-bold ${ok ? 'text-prepaid-green' : 'text-non-veg-red'}`}>{text}</span>
+        {help ? <span className="block text-[13px] text-muted-ink">{help}</span> : null}
+      </p>
+    </li>
+  );
+}
 
 export function AdminHealthSecurityPage() {
+  const { printersHealth } = useAdmin();
   const [health, setHealth] = useState<AdminHealthResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [pendingHealth, setPendingHealth] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Owner Recovery Codes (A-21 -> OTP step-up -> A-22)
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [codesError, setCodesError] = useState<string | null>(null);
   const [challengeId, setChallengeId] = useState<string | null>(null);
-  const [otpInput, setOtpInput] = useState('');
-  const [recoveryBusy, setRecoveryBusy] = useState(false);
-  const [issuedCodes, setIssuedCodes] = useState<string[] | null>(null);
+  const [otp, setOtp] = useState('');
+  const [codes, setCodes] = useState<string[] | null>(null);
 
-  const loadHealth = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    setPendingHealth(false);
+  const load = useCallback(async () => {
     try {
-      const res = await apiClient.get<AdminHealthResponse>('/admin/health', {
-        staffAuth: true,
-      });
-      setHealth(res);
+      setHealth(await apiClient.get<AdminHealthResponse>('/admin/health', { staffAuth: true }));
+      setError(null);
     } catch (err) {
-      if (isPendingEndpointError(err)) {
-        setPendingHealth(true);
-      } else {
-        setErrorMsg(extractAdminError(err).message);
-      }
-    } finally {
-      setLoading(false);
+      setError(friendlyError(err).message);
     }
   }, []);
 
   useEffect(() => {
-    void loadHealth();
-  }, [loadHealth]);
+    void load();
+  }, [load, printersHealth]);
 
-  const handleStartRecoveryChallenge = async () => {
-    setRecoveryBusy(true);
-    setErrorMsg(null);
-    setIssuedCodes(null);
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setCodesError(null);
     try {
-      const res = await apiClient.post<{ challenge_id: string }>(
-        '/admin/security/recovery-codes',
-        {},
-        { staffAuth: true },
-      );
+      await work();
+    } catch (err) {
+      setCodesError(friendlyError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const start = () =>
+    run(async () => {
+      setCodes(null);
+      const res = await apiClient.post<{ challenge_id: string }>('/admin/security/recovery-codes', {}, { staffAuth: true });
+      setOtp('');
       setChallengeId(res.challenge_id);
-      setOtpInput('');
-    } catch (err) {
-      setErrorMsg(extractAdminError(err).message);
-    } finally {
-      setRecoveryBusy(false);
-    }
-  };
-
-  const handleConfirmRecoveryCodes = async (e: React.FormEvent) => {
+    });
+  const confirm = (e: FormEvent) => {
     e.preventDefault();
-    if (!challengeId || !/^\d{6}$/.test(otpInput.trim())) {
-      setErrorMsg('Enter the 6-digit WhatsApp verification OTP.');
-      return;
-    }
-    setRecoveryBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await apiClient.post<RecoveryCodes>(
-        '/admin/security/recovery-codes/confirm',
-        { challenge_id: challengeId, otp: otpInput.trim() },
-        { staffAuth: true },
-      );
-      setIssuedCodes(res.codes);
+    void run(async () => {
+      const res = await apiClient.post<RecoveryCodes>('/admin/security/recovery-codes/confirm', { challenge_id: challengeId, otp }, { staffAuth: true });
+      setCodes(res.codes);
       setChallengeId(null);
-      setOtpInput('');
-    } catch (err) {
-      setErrorMsg(extractAdminError(err).message);
-    } finally {
-      setRecoveryBusy(false);
-    }
+    });
   };
 
-  if (loading && !health && !pendingHealth) {
-    return (
-      <div className="space-y-4">
-        <SkeletonCard lines={4} />
-      </div>
-    );
-  }
+  const d = health?.digest;
+  const waiting = d
+    ? [
+        ...d.otp_locked.map((x) => ({ key: x.assignment_id, text: `${x.display_code}: wrong delivery code too many times`, href: '/counter' })),
+        ...d.failure_requested.map((x) => ({ key: x.assignment_id, text: `${x.display_code}: the rider could not deliver`, href: '/counter' })),
+        ...d.refund_failed.map((x) => ({ key: x.id, text: `${x.display_code ?? 'A payment'}: refund of ${formatInr(x.amount_paise)} did not go through`, href: '/admin/refunds' })),
+      ]
+    : [];
 
   return (
-    <div className="space-y-5">
-      {pendingHealth ? (
-        <PendingEndpointNotice endpoint="GET /api/admin/health (#77)" />
+    <div className="space-y-4">
+      {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+      {health ? (
+        <Section title="Is everything working?" right={<button type="button" onClick={() => void load()} className={btn.secondary}>Check again</button>}>
+          <ul className="list-none p-0">
+            <Light name="Orders and menu" ok={health.db_ok} text={health.db_ok ? 'Working' : 'Not working'} help={health.db_ok ? undefined : 'Orders cannot come in. Call your technical person now.'} />
+            <Light name="Messages and refunds in the background" ok={health.boss_ok} text={health.boss_ok ? 'Working' : 'Not working'} help={health.boss_ok ? undefined : 'Messages and refunds may be late. Call your technical person.'} />
+            <Light name="WhatsApp" ok={!health.wa_billing_blocked} text={health.wa_billing_blocked ? 'Stopped: the bill is not paid' : 'Working'} help={health.wa_billing_blocked ? 'Pay the WhatsApp bill in Meta Business. Until then customers get no codes.' : undefined} />
+            {(['COUNTER_BILL', 'KITCHEN_KOT'] as const).map((p) => {
+              const status = health.st13_printers_health[p];
+              return (
+                <Light
+                  key={p}
+                  name={plain(p)}
+                  ok={status === 'ONLINE'}
+                  text={plain(status)}
+                  help={status === 'ONLINE' ? undefined : health.st13_last_seen_at ? `The Counter PC last reported at ${formatIstDateTime(health.st13_last_seen_at)}.` : 'The print program on the Counter PC has not connected yet.'}
+                />
+              );
+            })}
+          </ul>
+        </Section>
+      ) : error ? null : (
+        <SkeletonCard lines={4} />
+      )}
+
+      {waiting.length > 0 && d ? (
+        <Section title="Left open last night" subtitle={`Checked ${formatIstDateTime(d.generated_at)}. Please finish these.`}>
+          <ul className="list-none p-0">
+            {waiting.map((w) => <Row key={w.key} actions={<Link href={w.href} className={`${btn.secondary} no-underline`}>Open</Link>}>{w.text}</Row>)}
+          </ul>
+        </Section>
       ) : null}
-      {errorMsg ? <ErrorBanner message={errorMsg} /> : null}
 
-      {/* Infrastructure & Dual Printer Telemetry */}
-      <AdminSectionCard
-        title="Live System & Dual LAN :9100 Health (#77)"
-        subtitle="Database, pg-boss worker queues, ST-13 thermal printers & Meta WhatsApp status."
-        right={
-          <button
-            type="button"
-            onClick={() => void loadHealth()}
-            className="min-h-9 rounded-lg border border-antique-gold bg-soft-cream px-3 text-xs font-bold text-dark-espresso"
-          >
-            Refresh Telemetry
-          </button>
-        }
-      >
-        {health ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
-            <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3.5">
-              <p className="m-0 font-bold text-muted-ink">PostgreSQL Database</p>
-              <p
-                className={`m-0 mt-1 text-base font-extrabold ${
-                  health.db_ok ? 'text-prepaid-green' : 'text-non-veg-red'
-                }`}
-              >
-                {health.db_ok ? 'HEALTHY (OK)' : 'ERROR'}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3.5">
-              <p className="m-0 font-bold text-muted-ink">pg-boss Background Queues</p>
-              <p
-                className={`m-0 mt-1 text-base font-extrabold ${
-                  health.boss_ok ? 'text-prepaid-green' : 'text-non-veg-red'
-                }`}
-              >
-                {health.boss_ok ? 'ACTIVE (OK)' : 'DEGRADED'}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3.5">
-              <p className="m-0 font-bold text-muted-ink">Meta WABA Billing (131042 Check)</p>
-              <p
-                className={`m-0 mt-1 text-base font-extrabold ${
-                  health.wa_billing_blocked ? 'text-non-veg-red' : 'text-prepaid-green'
-                }`}
-              >
-                {health.wa_billing_blocked ? 'BLOCKED (ERROR 131042)' : 'ACTIVE (Clear)'}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3.5">
-              <p className="m-0 font-bold text-muted-ink">ST-13 Bill Printer (.200:9100)</p>
-              <p className="m-0 mt-1 text-base font-extrabold text-dark-espresso">
-                {health.st13_printers_health.COUNTER_BILL}
-              </p>
-              <p className="m-0 mt-0.5 text-[11px] text-muted-ink tabular-nums">
-                Last seen: {formatIstDateTime(health.st13_last_seen_at)}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3.5">
-              <p className="m-0 font-bold text-muted-ink">ST-13 KOT Printer (.201:9100)</p>
-              <p className="m-0 mt-1 text-base font-extrabold text-dark-espresso">
-                {health.st13_printers_health.KITCHEN_KOT}
-              </p>
-              <p className="m-0 mt-0.5 text-[11px] text-muted-ink">
-                Active Mode: <strong>{health.kitchen_mode}</strong>
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3.5">
-              <p className="m-0 font-bold text-muted-ink">API Memory & LRU Idempotency</p>
-              <p className="m-0 mt-1 text-base font-extrabold text-dark-espresso tabular-nums">
-                {health.rss_mb} MB RSS · {health.lru_keys} LRU keys
-              </p>
+      <Section title="Backup codes for signing in" subtitle="If WhatsApp does not work, one of these codes lets you sign in. Keep them on paper, in a safe place.">
+        {codesError ? <ErrorBanner message={codesError} className="mb-3" /> : null}
+        {codes ? (
+          <div className="space-y-3 rounded-[12px] border-2 border-burnt-brown bg-soft-cream p-4">
+            <p className="text-sm"><strong className="text-non-veg-red">You can see these only once.</strong> Write them down or print them now. Each code works one time.</p>
+            <ol className="grid list-none grid-cols-1 gap-2 p-0 min-[400px]:grid-cols-2 md:grid-cols-5">
+              {codes.map((code) => (
+                <li key={code} className="rounded-lg border border-antique-gold/50 bg-crisp-white px-3 py-2 text-center font-mono text-sm font-bold tabular-nums">{code}</li>
+              ))}
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => window.print()} className={btn.primary}>Print</button>
+              <CopyButton value={codes.join('\n')} label="Copy all" />
             </div>
           </div>
+        ) : challengeId ? (
+          <form onSubmit={confirm} className="flex flex-col gap-3 sm:max-w-md">
+            <Field label="Code from WhatsApp" hint="We sent a 6-digit code to your phone.">
+              <input type="text" inputMode="numeric" autoComplete="one-time-code" required pattern="\d{6}" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} className={`${inputClass} font-mono tracking-widest`} />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={busy || otp.length !== 6} className={btn.primary}>{busy ? 'Please wait…' : 'Show my backup codes'}</button>
+              <button type="button" onClick={() => setChallengeId(null)} className={btn.secondary}>Cancel</button>
+            </div>
+          </form>
         ) : (
-          <p className="m-0 text-xs text-muted-ink">No health telemetry loaded yet.</p>
+          <div className="space-y-2">
+            <p className="text-sm">New codes cancel the old ones. We first send a code to your WhatsApp.</p>
+            <button type="button" disabled={busy} onClick={() => void start()} className={btn.primary}>{busy ? 'Please wait…' : 'Make 10 new codes'}</button>
+          </div>
         )}
-      </AdminSectionCard>
-
-      {/* Owner Single-Use Recovery Codes (A-21 / A-22) */}
-      <AdminSectionCard
-        title="Owner Single-Use Recovery Codes (A-21 / A-22)"
-        subtitle="Emergency offline 2FA bypass codes if WhatsApp delivery is interrupted during login."
-      >
-        <div className="space-y-4 text-xs">
-          {!challengeId && !issuedCodes ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-antique-gold/35 bg-warm-ivory/60 p-4">
-              <p className="m-0 text-muted-ink">
-                Regenerating immediately invalidates any prior backup codes and requires a fresh 6-digit WhatsApp OTP verification.
-              </p>
-              <button
-                type="button"
-                disabled={recoveryBusy}
-                onClick={() => void handleStartRecoveryChallenge()}
-                className="min-h-10 rounded-lg bg-burnt-brown px-4 font-bold text-royal-ivory hover:bg-burnt-brown-hover"
-              >
-                {recoveryBusy ? 'Sending WA OTP…' : 'Generate New 10 Codes (Requires WA OTP)'}
-              </button>
-            </div>
-          ) : null}
-
-          {challengeId ? (
-            <form
-              onSubmit={(e) => void handleConfirmRecoveryCodes(e)}
-              className="rounded-lg border border-antique-gold bg-cod-fill p-4 space-y-3"
-            >
-              <p className="m-0 font-bold text-dark-espresso">
-                Step 2: Enter the 6-digit WhatsApp OTP sent to your Admin phone
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  maxLength={6}
-                  value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="6-digit OTP"
-                  className="min-h-10 w-40 rounded-lg border border-antique-gold/50 bg-crisp-white px-3 font-mono text-base font-bold tracking-widest tabular-nums"
-                />
-                <button
-                  type="submit"
-                  disabled={recoveryBusy}
-                  className="min-h-10 rounded-lg bg-burnt-brown px-4 font-bold text-royal-ivory"
-                >
-                  {recoveryBusy ? 'Verifying…' : 'Reveal 10 Recovery Codes (A-22)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChallengeId(null)}
-                  className="min-h-10 rounded-lg border border-antique-gold/50 bg-crisp-white px-3 font-bold"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : null}
-
-          {issuedCodes ? (
-            <div className="rounded-[10px] border-2 border-burnt-brown bg-soft-cream p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="m-0 font-extrabold text-non-veg-red">
-                    Shown Once Only — Print or store safely in restaurant safe!
-                  </p>
-                  <p className="m-0 text-[11px] text-muted-ink">
-                    Each Crockford code can be redeemed once at `/staff/login` instead of WhatsApp 2FA.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CopyButton value={issuedCodes.join('\n')} label="Copy All 10 Codes" />
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="min-h-9 rounded-lg bg-dark-espresso px-3 text-xs font-bold text-champagne-gold"
-                  >
-                    Print Safe Copy
-                  </button>
-                </div>
-              </div>
-
-              <ol className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-5">
-                {issuedCodes.map((code, idx) => (
-                  <li
-                    key={code}
-                    className="rounded-lg border border-antique-gold/50 bg-crisp-white px-3 py-2 font-mono text-sm font-bold text-dark-espresso tabular-nums"
-                  >
-                    <span className="mr-1.5 text-[10px] text-muted-ink">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    {code}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ) : null}
-        </div>
-      </AdminSectionCard>
+      </Section>
     </div>
   );
 }

@@ -181,9 +181,9 @@ export function LanguageToggle({ className = '', size = 'compact' }: LanguageTog
 export function BrandWordmark() {
   const { t } = useI18n();
   return (
-    <>
-      <span className="sm:hidden">BVR</span>
+    <span className="inline-flex items-center gap-2.5">
+      <img src="/logo.webp" alt="BVR" width={54} height={32} className="h-8 w-auto" />
       <span className="hidden sm:inline">{t('brandName')}</span>
-    </>
+    </span>
   );
 }

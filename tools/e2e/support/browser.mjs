@@ -78,10 +78,10 @@ export async function staffPage(browser, phone, home, viewport) {
   await page.goto(`${BASE}/staff/login`);
   await page.locator('#staff-phone').fill(phone);
   await page.locator('#staff-pin').fill('123456');
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
   if (home === '/admin') {
     await page.locator('#admin-otp').fill(await whatsappCode(phone));
-    await page.getByRole('button', { name: 'Verify & Open Admin Console' }).click();
+    await page.getByRole('button', { name: 'Open Admin' }).click();
   }
   await page.locator('#cur-pin').fill('123456');
   const pin = `27${randomInt(1000, 9999)}`;
@@ -104,7 +104,7 @@ export async function counterPage(browser, adminPage, viewport) {
   page.setDefaultTimeout(15_000);
   await page.goto(`${BASE}/pair`);
   await page.getByLabel(/code/i).first().fill(code);
-  await page.getByRole('button', { name: 'Pair & Launch Terminal' }).click();
+  await page.getByRole('button', { name: 'Connect' }).click();
   await page.waitForURL((u) => u.pathname === '/counter');
   return { context, page };
 }

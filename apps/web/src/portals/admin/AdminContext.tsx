@@ -15,16 +15,7 @@ import type {
   StaffProfile,
   StoreAvailabilityResponse,
 } from '../../api/types';
-import { formatIstTime } from './adminUtils';
-
-export interface AdminAlertItem {
-  id: string;
-  kind: 'PAYMENT_ALERT' | 'STAFF_ALERT' | 'KOT_PRINT_ALERT';
-  title: string;
-  detail: string;
-  severity: 'HIGH' | 'WARN' | 'INFO';
-  timeIst: string;
-}
+import { watchStaffNotices } from '../../components/staff/staffNotices';
 
 interface AdminContextValue {
   staff: StaffProfile;
@@ -35,8 +26,6 @@ interface AdminContextValue {
   refreshStoreAvailability: () => Promise<void>;
   waBillingBlocked: boolean;
   printersHealth: { COUNTER_BILL: PrinterStatus; KITCHEN_KOT: PrinterStatus };
-  alerts: AdminAlertItem[];
-  dismissAlert: (id: string) => void;
   liveEventSeq: number;
   lastOrderSignal: number;
 }
@@ -60,22 +49,9 @@ export function AdminProvider({
     COUNTER_BILL: PrinterStatus;
     KITCHEN_KOT: PrinterStatus;
   }>({ COUNTER_BILL: 'OFFLINE', KITCHEN_KOT: 'OFFLINE' });
-  const [alerts, setAlerts] = useState<AdminAlertItem[]>([]);
   const [liveEventSeq, setLiveEventSeq] = useState(0);
   const [lastOrderSignal, setLastOrderSignal] = useState(0);
   const sseRef = useRef<ReturnType<typeof createSseClient> | null>(null);
-
-  const pushAlert = useCallback((item: Omit<AdminAlertItem, 'timeIst'>) => {
-    const entry: AdminAlertItem = {
-      ...item,
-      timeIst: formatIstTime(new Date().toISOString()),
-    };
-    setAlerts((prev) => [entry, ...prev.filter((a) => a.id !== item.id)].slice(0, 6));
-  }, []);
-
-  const dismissAlert = useCallback((id: string) => {
-    setAlerts((prev) => prev.filter((a) => a.id !== id));
-  }, []);
 
   const refreshStoreAvailability = useCallback(async () => {
     try {
@@ -100,43 +76,10 @@ export function AdminProvider({
       setSseState(snap.state);
     });
 
-    const unsubPaymentAlert = client.subscribe('PAYMENT_ALERT', (payload) => {
-      setLiveEventSeq((n) => n + 1);
-      pushAlert({
-        id: `pay-${payload.gateway_order_id}-${payload.reason}`,
-        kind: 'PAYMENT_ALERT',
-        title: `Payment Alert (${payload.reason})`,
-        detail: `Gateway order ${payload.gateway_order_id}: expected ${payload.expected_paise}p, got ${payload.received_paise ?? 'null'}p`,
-        severity: 'HIGH',
-      });
-    });
-
-    const unsubStaffAlert = client.subscribe('STAFF_ALERT', (payload) => {
-      setLiveEventSeq((n) => n + 1);
-      pushAlert({
-        id: `staff-${payload.kind}-${payload.order_id ?? payload.refund_id ?? 'x'}`,
-        kind: 'STAFF_ALERT',
-        title: payload.kind,
-        detail: payload.display_code
-          ? `Order ${payload.display_code} flagged (${payload.kind}) since ${payload.since}`
-          : `${payload.kind} flagged since ${payload.since}`,
-        severity:
-          payload.kind === 'REFUND_FAILED' || payload.kind === 'OTP_DELIVERY_FAILED'
-            ? 'HIGH'
-            : 'WARN',
-      });
-    });
-
-    const unsubRiderDeactivated = client.subscribe('RIDER_DEACTIVATED_WITH_BAGS', (payload) => {
-      setLiveEventSeq((n) => n + 1);
-      pushAlert({
-        id: `rider-deact-${payload.rider_id}`,
-        kind: 'STAFF_ALERT',
-        title: 'Rider Deactivated With Active Bags',
-        detail: `${payload.rider_name} deactivated with ${payload.active_order_ids.length} active bag(s).`,
-        severity: 'HIGH',
-      });
-    });
+    const unsubNotices = watchStaffNotices(client, 'admin');
+    const bumps = (['PAYMENT_ALERT', 'STAFF_ALERT', 'RIDER_DEACTIVATED_WITH_BAGS'] as const).map((type) =>
+      client.subscribe(type, () => setLiveEventSeq((n) => n + 1)),
+    );
 
     const unsubWaBilling = client.subscribe('WA_BILLING_BLOCKED', (payload) => {
       setWaBillingBlocked(payload.blocked);
@@ -149,16 +92,6 @@ export function AdminProvider({
         KITCHEN_KOT: payload.printers.KITCHEN_KOT,
       });
     }, () => setPrintersHealth((prev) => ({ ...prev, COUNTER_BILL: 'OFFLINE', KITCHEN_KOT: 'OFFLINE' })));
-
-    const unsubKotAlert = client.subscribe('KOT_PRINT_ALERT', (payload) => {
-      pushAlert({
-        id: `kot-${payload.order_id}`,
-        kind: 'KOT_PRINT_ALERT',
-        title: 'KOT Print Alert (>90s)',
-        detail: `Order ${payload.display_code} delayed ${payload.elapsed_sec}s without KOT acknowledgement.`,
-        severity: 'WARN',
-      });
-    });
 
     const bumpOrders = () => {
       setLastOrderSignal((n) => n + 1);
@@ -175,19 +108,17 @@ export function AdminProvider({
 
     return () => {
       unsubState();
-      unsubPaymentAlert();
-      unsubStaffAlert();
-      unsubRiderDeactivated();
+      unsubNotices();
+      bumps.forEach((stop) => stop());
       unsubWaBilling();
       unsubPrinter();
-      unsubKotAlert();
       unsubOrderEvent();
       unsubStoreUpdated();
       unsubResync();
       client.close();
       sseRef.current = null;
     };
-  }, [pushAlert, refreshStoreAvailability]);
+  }, [refreshStoreAvailability]);
 
   const reconnectSse = useCallback(() => {
     sseRef.current?.reconnect();
@@ -204,8 +135,6 @@ export function AdminProvider({
         refreshStoreAvailability,
         waBillingBlocked,
         printersHealth,
-        alerts,
-        dismissAlert,
         liveEventSeq,
         lastOrderSignal,
       }}

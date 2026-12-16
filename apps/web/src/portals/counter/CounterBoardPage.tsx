@@ -1,218 +1,175 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// The order board: new orders, the kitchen, and what is out for delivery. Side by side on the Counter PC, one under the
+// other on a phone, new orders first.
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ApiClientError, apiClient } from '../../api/client';
-import type {
-  DispatchableResponse,
-  OrderDetail,
-  PaginatedResponse,
-  RiderChip,
-} from '../../api/types';
+import type { DispatchableResponse, OrderDetail, PaginatedResponse, RiderChip } from '../../api/types';
+import { btn, Done, Pill } from '../../components/staff/ui';
+import { plain } from '../../components/staff/words';
 import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { useCounter } from './CounterContext';
-import {
-  elapsedSecondsSince,
-  extractCounterError,
-  formatInr,
-  formatIstTime,
-  formatMmSs,
-} from './counterFormat';
-import {
-  CancelOrRejectModal,
-  OrderDetailDrawer,
-  OverrideOrFailureModal,
-  RiderDispatchModal,
-} from './CounterModals';
+import { elapsedSecondsSince, extractCounterError, formatInr, formatIstTime, formatMmSs } from './counterFormat';
+import { CancelOrRejectModal, OrderDetailDrawer, OverrideOrFailureModal, RiderDispatchModal, type CancelEvent } from './CounterModals';
 
-const ACTIVE_BOARD_STATUSES = [
-  'ORDER_PLACED',
-  'EXCEPTION_REVIEW',
-  'KOT_SENT',
-  'KOT_REJECT_REQUESTED',
-  'KOT_ACCEPTED',
-  'KOT_PREPARING',
-  'KOT_PACKED',
-  'DISPATCHED',
-].join(',');
+const NEW_STATUSES = ['ORDER_PLACED', 'EXCEPTION_REVIEW', 'KOT_REJECT_REQUESTED'];
+const KITCHEN_STATUSES = ['KOT_SENT', 'KOT_ACCEPTED', 'KOT_PREPARING', 'KOT_PACKED'];
+const BOARD = [...NEW_STATUSES, ...KITCHEN_STATUSES, 'DISPATCHED'].join(',');
+
+type BoardEvent = 'COUNTER_ACCEPT' | 'COUNTER_APPROVE_EXCEPTION' | 'COUNTER_RESEND_KOT' | 'ASSIGN_RIDER_DISPATCH' | 'COUNTER_RESEND_OTP';
+const DONE_WORDS: Record<BoardEvent, string> = {
+  COUNTER_ACCEPT: 'accepted and sent to the kitchen.',
+  COUNTER_APPROVE_EXCEPTION: 'approved and sent to the kitchen.',
+  COUNTER_RESEND_KOT: 'sent to the kitchen again.',
+  ASSIGN_RIDER_DISPATCH: 'given to the rider. The bill is printing.',
+  COUNTER_RESEND_OTP: 'delivery code sent to the customer again.',
+};
+
+/** Riders carry at most 5 orders (C1 dispatch guard); from 4 on the board warns. */
+export function riderLabel(r: RiderChip): string {
+  return r.active_bags >= 5 ? `${r.name} (full)` : `${r.name} (${r.active_bags})`;
+}
+
+export const itemsLine = (order: OrderDetail) =>
+  order.items.map((it) => `${it.qty} × ${it.name}${it.variant_label === 'Standard' ? '' : ` (${it.variant_label})`}`).join(', ');
+
+function OrderCard({ order, right, urgent, pills, onOpen, children }: {
+  order: OrderDetail;
+  right: ReactNode;
+  urgent?: 'red' | 'amber' | undefined;
+  pills?: ReactNode;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <article
+      className={`space-y-2.5 rounded-[12px] border border-antique-gold/40 bg-crisp-white p-3 ${
+        urgent === 'red' ? 'border-t-4 border-t-non-veg-red' : urgent === 'amber' ? 'border-t-4 border-t-cod-orange' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" onClick={onOpen} className="min-h-11 min-w-0 text-left text-base font-bold break-words underline decoration-antique-gold/60 tabular-nums">
+          {order.display_code} · {order.area_tag}
+        </button>
+        <span className="shrink-0 text-sm font-bold tabular-nums">{right}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span
+          className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+            order.payment_mode === 'PREPAID' ? 'bg-veg-green text-crisp-white' : 'border border-rust-brown bg-cod-fill text-dark-espresso'
+          }`}
+        >
+          {plain(order.payment_mode)} {formatInr(order.pricing.total_paise)}
+        </span>
+        {pills}
+      </div>
+      <p className="text-sm">{itemsLine(order)}</p>
+      {order.special_instructions ? <p className="rounded-lg bg-warm-ivory px-2.5 py-1.5 text-sm font-semibold text-rust-brown">Note: {order.special_instructions}</p> : null}
+      {children}
+    </article>
+  );
+}
+
+function Column({ title, count, empty, children }: { title: string; count: number; empty: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0 space-y-2.5">
+      <h2 className="rounded-lg border border-antique-gold/35 bg-soft-cream px-3 py-2 font-sans text-base font-bold tabular-nums">
+        {title} ({count})
+      </h2>
+      {count === 0 ? <p className="px-3 text-[13px] text-muted-ink">{empty}</p> : children}
+    </section>
+  );
+}
 
 export function CounterBoardPage() {
   const { orderRevision, riderRevision, storeStatus, triggerBoardRefresh } = useCounter();
-
   const [orders, setOrders] = useState<OrderDetail[]>([]);
   const [riders, setRiders] = useState<DispatchableResponse>({ on_duty: [], off_duty: [] });
   const [loading, setLoading] = useState(true);
-  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
-  const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Modal states
-  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
-  const [cancelModal, setCancelModal] = useState<{
-    order: OrderDetail;
-    event: 'COUNTER_REJECT' | 'COUNTER_REJECT_EXCEPTION' | 'COUNTER_VERIFY_REJECT' | 'COUNTER_CANCEL_OVERRIDE';
-  } | null>(null);
-  const [dispatchModal, setDispatchModal] = useState<{
-    order: OrderDetail;
-    mode: 'dispatch' | 'reassign';
-    initialOffDutyRider?: RiderChip | null;
-  } | null>(null);
-  const [overrideModal, setOverrideModal] = useState<{
-    order: OrderDetail;
-    mode: 'manual-override' | 'record-cash-override' | 'confirm-failed';
-  } | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [cancel, setCancel] = useState<{ order: OrderDetail; event: CancelEvent } | null>(null);
+  const [dispatch, setDispatch] = useState<{ order: OrderDetail; mode: 'dispatch' | 'reassign'; offDuty?: RiderChip | null } | null>(null);
+  const [override, setOverride] = useState<{ order: OrderDetail; mode: 'manual-override' | 'record-cash-override' | 'confirm-failed' } | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const loadBoard = useCallback(async (isInitial = false) => {
-    if (isInitial) setLoading(true);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [done]);
+
+  const load = useCallback(async () => {
     try {
       const [ordersRes, ridersRes] = await Promise.all([
-        apiClient.get<PaginatedResponse<OrderDetail>>(
-          `/orders?status=${encodeURIComponent(ACTIVE_BOARD_STATUSES)}&limit=100`,
-          { staffAuth: true },
-        ),
+        apiClient.get<PaginatedResponse<OrderDetail>>(`/orders?status=${encodeURIComponent(BOARD)}&limit=100`, { staffAuth: true }),
         apiClient.get<DispatchableResponse>('/riders/dispatchable', { staffAuth: true }),
       ]);
       setOrders(ordersRes.data);
       setRiders(ridersRes);
-      setErrorBox(null);
+      setError(null);
     } catch (err) {
-      setErrorBox(extractCounterError(err));
+      setError(extractCounterError(err).message);
     } finally {
-      if (isInitial) setLoading(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadBoard(true);
-  }, [loadBoard]);
+    void load();
+  }, [load, orderRevision, riderRevision]);
 
-  useEffect(() => {
-    if (orderRevision > 0 || riderRevision > 0) {
-      void loadBoard(false);
-    }
-  }, [orderRevision, riderRevision, loadBoard]);
-
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    window.setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 3500);
-  };
-
-  const runOrderTransition = async (
-    order: OrderDetail,
-    event:
-      | 'COUNTER_ACCEPT'
-      | 'COUNTER_APPROVE_EXCEPTION'
-      | 'COUNTER_RESEND_KOT'
-      | 'ASSIGN_RIDER_DISPATCH'
-      | 'COUNTER_RESEND_OTP',
-    extra?: { rider_id?: string },
-  ) => {
-    setActionBusyId(order.id);
-    setErrorBox(null);
+  const send = async (order: OrderDetail, event: BoardEvent, rider?: RiderChip) => {
+    setBusyId(order.id);
+    setError(null);
     try {
-      const isAssignmentEvent = event === 'COUNTER_RESEND_OTP';
-      const expectedVersion = isAssignmentEvent
-        ? (order.assignment?.version ?? order.version)
-        : order.version;
-
       await apiClient.post(
         `/orders/${order.id}/transition`,
         {
           event,
-          expected_version: expectedVersion,
-          ...extra,
+          expected_version: event === 'COUNTER_RESEND_OTP' ? (order.assignment?.version ?? order.version) : order.version,
+          ...(rider ? { rider_id: rider.rider_id } : {}),
         },
         { idempotent: true, staffAuth: true },
       );
-      showToast(`${order.display_code}: ${event.replace(/_/g, ' ')}`);
-      await loadBoard(false);
+      setDone(`${order.display_code}: ${DONE_WORDS[event]}`);
+      await load();
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === 'VERSION_CONFLICT') {
-        await loadBoard(false);
-      }
-      if (err instanceof ApiClientError && err.code === 'RIDER_OFF_DUTY') {
-        const conflictRider =
-          [...riders.on_duty, ...riders.off_duty].find((r) => r.rider_id === extra?.rider_id) ??
-          null;
-        setDispatchModal({
-          order,
-          mode: 'dispatch',
-          initialOffDutyRider: conflictRider,
-        });
-      }
-      setErrorBox(extractCounterError(err));
+      if (err instanceof ApiClientError && err.code === 'VERSION_CONFLICT') await load();
+      if (err instanceof ApiClientError && err.code === 'RIDER_OFF_DUTY') setDispatch({ order, mode: 'dispatch', offDuty: rider ?? null });
+      setError(extractCounterError(err).message);
     } finally {
-      setActionBusyId(null);
+      setBusyId(null);
     }
   };
 
-  const handleQuickReprint = async (
-    order: OrderDetail,
-    jobType: 'REPRINT' | 'KOT_REPRINT',
-    targetRole: 'COUNTER_BILL' | 'KITCHEN_KOT',
-  ) => {
-    setActionBusyId(order.id);
-    setErrorBox(null);
+  const print = async (order: OrderDetail, job: 'REPRINT' | 'KOT_REPRINT', printer: 'COUNTER_BILL' | 'KITCHEN_KOT') => {
+    setBusyId(order.id);
+    setError(null);
     try {
-      await apiClient.post(
-        `/orders/${order.id}/reprint`,
-        { job_type: jobType, target_printer_role: targetRole },
-        { idempotent: true, staffAuth: true },
-      );
-      showToast(`${order.display_code}: ${jobType} sent to ${targetRole}`);
+      await apiClient.post(`/orders/${order.id}/reprint`, { job_type: job, target_printer_role: printer }, { idempotent: true, staffAuth: true });
+      setDone(`${order.display_code}: ${job === 'REPRINT' ? 'bill' : 'kitchen slip'} sent to the ${plain(printer).toLowerCase()}.`);
     } catch (err) {
-      setErrorBox(extractCounterError(err));
+      setError(extractCounterError(err).message);
     } finally {
-      setActionBusyId(null);
+      setBusyId(null);
     }
   };
 
-  const handleQuickAssignChip = (order: OrderDetail, rider: RiderChip) => {
-    void runOrderTransition(order, 'ASSIGN_RIDER_DISPATCH', { rider_id: rider.rider_id });
-  };
-
-  const incomingOrders = useMemo(
-    () =>
-      orders.filter((o) =>
-        ['ORDER_PLACED', 'EXCEPTION_REVIEW', 'KOT_REJECT_REQUESTED'].includes(o.status),
-      ),
-    [orders],
-  );
-
-  const kitchenOrders = useMemo(
-    () =>
-      orders.filter((o) =>
-        ['KOT_SENT', 'KOT_ACCEPTED', 'KOT_PREPARING', 'KOT_PACKED'].includes(o.status),
-      ),
-    [orders],
-  );
-
-  const dispatchedOrders = useMemo(
-    () => orders.filter((o) => o.status === 'DISPATCHED'),
-    [orders],
-  );
+  const fresh = orders.filter((o) => NEW_STATUSES.includes(o.status));
+  const kitchen = orders.filter((o) => KITCHEN_STATUSES.includes(o.status));
+  const out = orders.filter((o) => o.status === 'DISPATCHED');
 
   return (
     <div className="space-y-3">
-      {toastMsg ? (
-        <div
-          role="status"
-          className="rounded bg-dark-espresso px-3 py-2 text-xs font-bold text-champagne-gold"
-        >
-          {toastMsg}
-        </div>
-      ) : null}
-
-      {errorBox ? (
-        <ErrorBanner
-          code={errorBox.code}
-          message={errorBox.message}
-          onRetry={() => void loadBoard(false)}
-        />
-      ) : null}
+      {done ? <div className="sticky top-2 z-20"><Done>{done}</Done></div> : null}
+      {error ? <div className="sticky top-2 z-20"><ErrorBanner message={error} onRetry={() => void load()} /></div> : null}
 
       {loading ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -221,460 +178,148 @@ export function CounterBoardPage() {
           <SkeletonCard lines={4} />
         </div>
       ) : orders.length === 0 ? (
-        <EmptyState
-          title="No active orders — Ready for rush"
-          description={
-            storeStatus && !storeStatus.checkout_allowed
-              ? `Store is currently ${storeStatus.state}.`
-              : 'New incoming online orders will chime and appear automatically via SSE.'
-          }
-          actionLabel="Refresh Board"
-          onAction={() => void loadBoard(false)}
-        />
+        error ? null : (
+          <EmptyState
+            title="No orders right now"
+            description={storeStatus && !storeStatus.checkout_allowed ? 'The shop is closed. Orders show here when it opens.' : 'New orders show here by themselves.'}
+            actionLabel="Refresh"
+            onAction={() => void load()}
+          />
+        )
       ) : (
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
-          {/* COL 1: Incoming & Exceptions */}
-          <section className="space-y-2.5">
-            <header className="flex items-center justify-between rounded border border-antique-gold/30 bg-soft-cream px-3 py-2">
-              <h2 className="m-0 text-sm font-extrabold text-dark-espresso tabular-nums">
-                Incoming Queue ({incomingOrders.length})
-              </h2>
-              <span className="text-[11px] font-bold text-muted-ink">ACCEPT / REVIEW</span>
-            </header>
-
-            {incomingOrders.map((order) => {
-              const ageSec = elapsedSecondsSince(order.created_at, nowMs);
-              const isRed = ageSec >= 300;
-              const isAmber = ageSec >= 180 && !isRed;
-              const isException = order.status === 'EXCEPTION_REVIEW';
-              const isKotRejectReq = order.status === 'KOT_REJECT_REQUESTED';
-
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3 lg:gap-3">
+          <Column title="New orders" count={fresh.length} empty="No new orders.">
+            {fresh.map((o) => {
+              const age = elapsedSecondsSince(o.created_at, nowMs);
+              const toCheck = o.status !== 'ORDER_PLACED';
+              const urgent = age >= 300 || o.status === 'EXCEPTION_REVIEW' ? 'red' : age >= 180 ? 'amber' : undefined;
+              const busy = busyId === o.id;
               return (
-                <article
-                  key={order.id}
-                  className={`rounded-[10px] border border-antique-gold/35 bg-crisp-white p-3 space-y-2.5 ${
-                    isRed || isException
-                      ? 'border-t-[3px] border-t-non-veg-red'
-                      : isAmber
-                        ? 'border-t-[3px] border-t-cod-orange'
-                        : ''
-                  }`}
+                <OrderCard
+                  key={o.id}
+                  order={o}
+                  urgent={urgent}
+                  right={<span title="Waiting time" className={urgent === 'red' ? 'text-non-veg-red' : 'text-dark-espresso'}>{formatMmSs(age)}</span>}
+                  pills={toCheck ? <Pill tone="bad">{plain(o.status)}</Pill> : null}
+                  onOpen={() => setDetailId(o.id)}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDetailOrderId(order.id)}
-                      className="text-left text-sm font-extrabold text-dark-espresso underline decoration-antique-gold/50 tabular-nums"
-                    >
-                      {order.display_code} · {order.area_tag}
-                    </button>
-                    <span
-                      className={`text-xs font-extrabold tabular-nums ${
-                        isRed ? 'text-non-veg-red' : isAmber ? 'text-cod-orange' : 'text-muted-ink'
-                      }`}
-                    >
-                      {formatMmSs(ageSec)}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                        order.payment_mode === 'PREPAID'
-                          ? 'bg-veg-green text-crisp-white'
-                          : 'cod-hatch border border-rust-brown bg-cod-fill text-dark-espresso'
-                      }`}
-                    >
-                      {order.payment_mode} {formatInr(order.pricing.total_paise)}
-                    </span>
-                    {isException ? (
-                      <span className="rounded bg-non-veg-red px-2 py-0.5 text-[11px] font-extrabold text-crisp-white">
-                        EXCEPTION_REVIEW
-                      </span>
-                    ) : null}
-                    {isKotRejectReq ? (
-                      <span className="rounded bg-cod-orange px-2 py-0.5 text-[11px] font-extrabold text-crisp-white">
-                        KOT_REJECT_REQUESTED
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {order.exception_reasons.length > 0 ? (
-                    <p className="m-0 rounded bg-danger-soft px-2 py-1 text-[11px] font-bold text-non-veg-red">
-                      {order.exception_reasons.join(', ')}
-                    </p>
+                  {o.exception_reasons.length > 0 ? (
+                    <p className="rounded-lg bg-danger-soft px-2.5 py-1.5 text-sm font-bold text-non-veg-red">{o.exception_reasons.map(plain).join(' · ')}</p>
                   ) : null}
-
-                  <p className="m-0 text-xs font-medium text-dark-espresso">
-                    {order.items
-                      .map(
-                        (it) =>
-                          `${it.qty}× ${it.name}${
-                            it.variant_label !== 'Standard' ? ` [${it.variant_label}]` : ''
-                          }`,
-                      )
-                      .join(', ')}
-                  </p>
-
-                  {order.special_instructions ? (
-                    <p className="m-0 rounded bg-warm-ivory px-2 py-1 text-[11px] font-semibold text-rust-brown">
-                      Note: {order.special_instructions}
-                    </p>
-                  ) : null}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {order.status === 'ORDER_PLACED' ? (
+                  <div className="flex flex-wrap gap-2">
+                    {o.status === 'ORDER_PLACED' ? (
                       <>
-                        <button
-                          type="button"
-                          disabled={actionBusyId === order.id}
-                          onClick={() => void runOrderTransition(order, 'COUNTER_ACCEPT')}
-                          className="min-h-9 flex-1 rounded bg-burnt-brown px-3 py-1.5 text-xs font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-50"
-                        >
-                          Accept &amp; Print KOT
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actionBusyId === order.id}
-                          onClick={() => setCancelModal({ order, event: 'COUNTER_REJECT' })}
-                          className="min-h-9 rounded border border-antique-gold/60 px-3 py-1.5 text-xs font-bold text-dark-espresso hover:bg-soft-cream"
-                        >
-                          Reject
-                        </button>
+                        <button type="button" disabled={busy} onClick={() => void send(o, 'COUNTER_ACCEPT')} className={`${btn.primary} flex-1`}>Accept and print</button>
+                        <button type="button" disabled={busy} onClick={() => setCancel({ order: o, event: 'COUNTER_REJECT' })} className={btn.softDanger}>Reject</button>
                       </>
-                    ) : isException ? (
+                    ) : o.status === 'EXCEPTION_REVIEW' ? (
                       <>
-                        <button
-                          type="button"
-                          disabled={actionBusyId === order.id}
-                          onClick={() => void runOrderTransition(order, 'COUNTER_APPROVE_EXCEPTION')}
-                          className="min-h-9 flex-1 rounded bg-burnt-brown px-3 py-1.5 text-xs font-bold text-royal-ivory hover:bg-burnt-brown-hover"
-                        >
-                          Approve &amp; Print KOT
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actionBusyId === order.id}
-                          onClick={() =>
-                            setCancelModal({ order, event: 'COUNTER_REJECT_EXCEPTION' })
-                          }
-                          className="min-h-9 rounded bg-non-veg-red px-3 py-1.5 text-xs font-bold text-crisp-white"
-                        >
-                          Reject &amp; Refund
-                        </button>
+                        <button type="button" disabled={busy} onClick={() => void send(o, 'COUNTER_APPROVE_EXCEPTION')} className={`${btn.primary} flex-1`}>Approve and print</button>
+                        <button type="button" disabled={busy} onClick={() => setCancel({ order: o, event: 'COUNTER_REJECT_EXCEPTION' })} className={btn.softDanger}>Reject and refund</button>
                       </>
                     ) : (
                       <>
-                        <button
-                          type="button"
-                          disabled={actionBusyId === order.id}
-                          onClick={() => void runOrderTransition(order, 'COUNTER_RESEND_KOT')}
-                          className="min-h-9 flex-1 rounded bg-burnt-brown px-3 py-1.5 text-xs font-bold text-royal-ivory"
-                        >
-                          Resend to Kitchen
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actionBusyId === order.id}
-                          onClick={() => setCancelModal({ order, event: 'COUNTER_VERIFY_REJECT' })}
-                          className="min-h-9 rounded bg-non-veg-red px-3 py-1.5 text-xs font-bold text-crisp-white"
-                        >
-                          Verify Reject
-                        </button>
+                        <button type="button" disabled={busy} onClick={() => void send(o, 'COUNTER_RESEND_KOT')} className={`${btn.primary} flex-1`}>Send to kitchen again</button>
+                        <button type="button" disabled={busy} onClick={() => setCancel({ order: o, event: 'COUNTER_VERIFY_REJECT' })} className={btn.softDanger}>Cancel order</button>
                       </>
                     )}
                   </div>
-                </article>
+                </OrderCard>
               );
             })}
-          </section>
+          </Column>
 
-          {/* COL 2: Kitchen / Preparing + Direct 1-Tap Dispatch (Decision 3A) */}
-          <section className="space-y-2.5">
-            <header className="flex items-center justify-between rounded border border-antique-gold/30 bg-soft-cream px-3 py-2">
-              <h2 className="m-0 text-sm font-extrabold text-dark-espresso tabular-nums">
-                Kitchen / Preparing ({kitchenOrders.length})
-              </h2>
-              <span className="text-[11px] font-bold text-muted-ink">1-TAP DISPATCH</span>
-            </header>
-
-            {kitchenOrders.map((order) => {
-              const canDispatch =
-                order.status === 'KOT_PREPARING' || order.status === 'KOT_PACKED';
-
+          <Column title="In the kitchen" count={kitchen.length} empty="Nothing in the kitchen.">
+            {kitchen.map((o) => {
+              const busy = busyId === o.id;
               return (
-                <article
-                  key={order.id}
-                  className={`rounded-[10px] border border-antique-gold/35 bg-crisp-white p-3 space-y-2.5 ${
-                    order.kot_emergency_flagged ? 'border-t-[3px] border-t-non-veg-red' : ''
-                  }`}
+                <OrderCard
+                  key={o.id}
+                  order={o}
+                  urgent={o.kot_emergency_flagged ? 'red' : undefined}
+                  right={<span className="text-[13px] text-muted-ink">{o.kot_printed_at ? `Printed ${formatIstTime(o.kot_printed_at)}` : plain(o.status)}</span>}
+                  pills={o.kot_emergency_flagged ? <Pill tone="bad">Urgent: call the kitchen</Pill> : null}
+                  onOpen={() => setDetailId(o.id)}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDetailOrderId(order.id)}
-                      className="text-left text-sm font-extrabold text-dark-espresso underline decoration-antique-gold/50 tabular-nums"
-                    >
-                      {order.display_code} · {order.area_tag}
-                    </button>
-                    <span className="rounded bg-warm-ivory px-2 py-0.5 text-[11px] font-bold text-dark-espresso tabular-nums">
-                      {order.kot_printed_at
-                        ? `KOT ${formatIstTime(order.kot_printed_at)} ✓`
-                        : order.status}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                        order.payment_mode === 'PREPAID'
-                          ? 'bg-veg-green text-crisp-white'
-                          : 'cod-hatch border border-rust-brown bg-cod-fill text-dark-espresso'
-                      }`}
-                    >
-                      {order.payment_mode} {formatInr(order.pricing.total_paise)}
-                    </span>
-                    {order.kot_emergency_flagged ? (
-                      <span className="rounded bg-non-veg-red px-2 py-0.5 text-[11px] font-extrabold text-crisp-white">
-                        KOT_EMERGENCY_FLAGGED
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <p className="m-0 text-xs font-medium text-dark-espresso">
-                    {order.items
-                      .map(
-                        (it) =>
-                          `${it.qty}× ${it.name}${
-                            it.variant_label !== 'Standard' ? ` [${it.variant_label}]` : ''
-                          }`,
-                      )
-                      .join(', ')}
-                  </p>
-
-                  {/* 1-Tap On-Duty Rider Dispatch Chips */}
-                  {canDispatch ? (
-                    <div className="rounded border border-antique-gold/30 bg-royal-ivory p-2 space-y-1.5">
-                      <span className="block text-[11px] font-bold text-muted-ink">
-                        Assign Rider &amp; Print Bill:
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {riders.on_duty.map((r) => {
-                          const full = r.active_bags >= 5;
-                          return (
-                            <button
-                              key={r.rider_id}
-                              type="button"
-                              disabled={full || actionBusyId === order.id}
-                              onClick={() => handleQuickAssignChip(order, r)}
-                              className={`min-h-8 rounded px-2.5 py-1 text-[11px] font-bold tabular-nums ${
-                                full
-                                  ? 'bg-warm-ivory text-muted-ink cursor-not-allowed'
-                                  : 'bg-burnt-brown text-royal-ivory hover:bg-burnt-brown-hover'
-                              }`}
-                            >
-                              {r.name} ({r.active_bags}
-                              {full ? ' FULL' : r.active_bags >= 4 ? ' ⚠' : ''})
-                            </button>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          onClick={() => setDispatchModal({ order, mode: 'dispatch' })}
-                          className="min-h-8 rounded border border-burnt-brown bg-crisp-white px-2.5 py-1 text-[11px] font-bold text-burnt-brown hover:bg-soft-cream"
-                        >
-                          {riders.on_duty.length === 0 ? '0 On-Duty — Pick Rider' : 'All Riders…'}
+                  {o.status === 'KOT_PREPARING' || o.status === 'KOT_PACKED' ? (
+                    <div className="space-y-2 rounded-lg border border-antique-gold/35 bg-royal-ivory p-2.5">
+                      <p className="text-[13px] font-bold">
+                        {riders.on_duty.length === 0 ? 'No rider is on duty.' : 'Give to a rider (the bill prints):'}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {riders.on_duty.map((r) => (
+                          <button key={r.rider_id} type="button" disabled={r.active_bags >= 5 || busy} onClick={() => void send(o, 'ASSIGN_RIDER_DISPATCH', r)} className={btn.primary}>
+                            {riderLabel(r)}
+                          </button>
+                        ))}
+                        <button type="button" onClick={() => setDispatch({ order: o, mode: 'dispatch' })} className={btn.secondary}>
+                          {riders.on_duty.length === 0 ? 'Choose a rider' : 'More riders'}
                         </button>
                       </div>
                     </div>
                   ) : null}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-antique-gold/25 pt-2 text-[11px]">
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={actionBusyId === order.id}
-                        onClick={() => void handleQuickReprint(order, 'KOT_REPRINT', 'KITCHEN_KOT')}
-                        className="font-bold text-burnt-brown underline"
-                      >
-                        Reprint KOT
-                      </button>
-                      <button
-                        type="button"
-                        disabled={actionBusyId === order.id}
-                        onClick={() => void handleQuickReprint(order, 'KOT_REPRINT', 'COUNTER_BILL')}
-                        className="font-bold text-rust-brown underline"
-                      >
-                        E26 Counter KOT
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCancelModal({ order, event: 'COUNTER_CANCEL_OVERRIDE' })}
-                      className="font-bold text-non-veg-red underline"
-                    >
-                      Cancel Override
-                    </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => void print(o, 'KOT_REPRINT', 'KITCHEN_KOT')} className={btn.secondary}>Print kitchen slip</button>
+                    <button type="button" onClick={() => setCancel({ order: o, event: 'COUNTER_CANCEL_OVERRIDE' })} className={btn.softDanger}>Cancel order</button>
                   </div>
-                </article>
+                </OrderCard>
               );
             })}
-          </section>
+          </Column>
 
-          {/* COL 3: Out for Delivery (DISPATCHED) */}
-          <section className="space-y-2.5">
-            <header className="flex items-center justify-between rounded border border-antique-gold/30 bg-soft-cream px-3 py-2">
-              <h2 className="m-0 text-sm font-extrabold text-dark-espresso tabular-nums">
-                Out for Delivery ({dispatchedOrders.length})
-              </h2>
-              <span className="text-[11px] font-bold text-muted-ink">DISPATCHED</span>
-            </header>
-
-            {dispatchedOrders.map((order) => {
-              const assignStatus = order.assignment?.status ?? 'ASSIGNED';
-              const isFailureReq = assignStatus === 'FAILURE_REQUESTED';
-              const isOtpLocked = assignStatus === 'OTP_LOCKED';
-
+          <Column title="Out for delivery" count={out.length} empty="No order is on the way.">
+            {out.map((o) => {
+              const busy = busyId === o.id;
+              const at = o.assignment?.status ?? 'ASSIGNED';
+              const failing = at === 'FAILURE_REQUESTED';
+              const problem = failing || at === 'OTP_LOCKED';
               return (
-                <article
-                  key={order.id}
-                  className={`rounded-[10px] border border-antique-gold/35 bg-crisp-white p-3 space-y-2.5 ${
-                    isFailureReq || isOtpLocked ? 'border-t-[3px] border-t-non-veg-red' : ''
-                  }`}
+                <OrderCard
+                  key={o.id}
+                  order={o}
+                  urgent={problem ? 'red' : undefined}
+                  right={<span className="text-[13px] text-muted-ink">{formatIstTime(o.updated_at)}</span>}
+                  pills={<Pill tone={problem ? 'bad' : 'quiet'}>{plain(at)}</Pill>}
+                  onOpen={() => setDetailId(o.id)}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDetailOrderId(order.id)}
-                      className="text-left text-sm font-extrabold text-dark-espresso underline decoration-antique-gold/50 tabular-nums"
-                    >
-                      {order.display_code} · {order.area_tag}
-                    </button>
-                    <span className="text-[11px] font-bold text-muted-ink tabular-nums">
-                      {formatIstTime(order.updated_at)}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                        order.payment_mode === 'PREPAID'
-                          ? 'bg-veg-green text-crisp-white'
-                          : 'cod-hatch border border-rust-brown bg-cod-fill text-dark-espresso'
-                      }`}
-                    >
-                      {order.payment_mode} {formatInr(order.pricing.total_paise)}
-                    </span>
-                    <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-bold ${
-                        isFailureReq || isOtpLocked
-                          ? 'bg-non-veg-red text-crisp-white'
-                          : 'bg-soft-cream text-dark-espresso'
-                      }`}
-                    >
-                      {assignStatus}
-                    </span>
-                  </div>
-
-                  {order.assignment ? (
-                    <p className="m-0 text-xs font-bold text-dark-espresso tabular-nums">
-                      Rider: {order.assignment.rider_name} ({order.assignment.rider_phone_e164})
+                  {o.assignment ? (
+                    <p className="text-sm">
+                      Rider: <strong>{o.assignment.rider_name}</strong> ·{' '}
+                      <a href={`tel:${o.assignment.rider_phone_e164}`} className="inline-flex min-h-11 items-center font-bold text-burnt-brown tabular-nums">{o.assignment.rider_phone_e164}</a>
                     </p>
                   ) : null}
-
-                  <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setDispatchModal({ order, mode: 'reassign' })}
-                      className="min-h-8 rounded border border-antique-gold px-2.5 py-1 font-bold hover:bg-soft-cream"
-                    >
-                      Reassign (E5)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusyId === order.id}
-                      onClick={() => void runOrderTransition(order, 'COUNTER_RESEND_OTP')}
-                      className="min-h-8 rounded border border-antique-gold px-2.5 py-1 font-bold hover:bg-soft-cream"
-                    >
-                      Resend PIN
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusyId === order.id}
-                      onClick={() => void handleQuickReprint(order, 'REPRINT', 'COUNTER_BILL')}
-                      className="min-h-8 rounded border border-antique-gold px-2.5 py-1 font-bold hover:bg-soft-cream"
-                    >
-                      Reprint Bill
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOverrideModal({
-                          order,
-                          mode:
-                            order.payment_mode === 'COD'
-                              ? 'record-cash-override'
-                              : 'manual-override',
-                        })
-                      }
-                      className="min-h-8 rounded bg-burnt-brown px-2.5 py-1 font-bold text-royal-ivory"
-                    >
-                      Voice Override
-                    </button>
-                    {isFailureReq ? (
-                      <button
-                        type="button"
-                        onClick={() => setOverrideModal({ order, mode: 'confirm-failed' })}
-                        className="min-h-8 rounded bg-non-veg-red px-2.5 py-1 font-bold text-crisp-white"
-                      >
-                        Confirm Delivery Failed
-                      </button>
+                  <div className="flex flex-wrap gap-2">
+                    {failing ? (
+                      <button type="button" onClick={() => setOverride({ order: o, mode: 'confirm-failed' })} className={btn.danger}>Not delivered</button>
                     ) : null}
+                    <button type="button" onClick={() => setOverride({ order: o, mode: o.payment_mode === 'COD' ? 'record-cash-override' : 'manual-override' })} className={btn.primary}>
+                      Mark delivered
+                    </button>
+                    <button type="button" onClick={() => setDispatch({ order: o, mode: 'reassign' })} className={btn.secondary}>Change rider</button>
+                    <button type="button" disabled={busy} onClick={() => void send(o, 'COUNTER_RESEND_OTP')} className={btn.secondary}>Send code again</button>
+                    <button type="button" disabled={busy} onClick={() => void print(o, 'REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Print bill</button>
                   </div>
-                </article>
+                </OrderCard>
               );
             })}
-          </section>
+          </Column>
         </div>
       )}
 
-      {detailOrderId ? (
-        <OrderDetailDrawer
-          orderId={detailOrderId}
-          onClose={() => setDetailOrderId(null)}
-          onOrderChanged={() => void loadBoard(false)}
-        />
-      ) : null}
-
-      {cancelModal ? (
-        <CancelOrRejectModal
-          order={cancelModal.order}
-          event={cancelModal.event}
-          onClose={() => setCancelModal(null)}
-          onDone={() => void loadBoard(false)}
-        />
-      ) : null}
-
-      {dispatchModal ? (
+      {detailId ? <OrderDetailDrawer orderId={detailId} onClose={() => setDetailId(null)} /> : null}
+      {cancel ? <CancelOrRejectModal order={cancel.order} event={cancel.event} onClose={() => setCancel(null)} onDone={() => void load()} /> : null}
+      {dispatch ? (
         <RiderDispatchModal
-          order={dispatchModal.order}
-          mode={dispatchModal.mode}
+          order={dispatch.order}
+          mode={dispatch.mode}
           riders={riders}
-          initialOffDutyRider={dispatchModal.initialOffDutyRider}
-          onClose={() => setDispatchModal(null)}
-          onDone={() => void loadBoard(false)}
+          initialOffDutyRider={dispatch.offDuty ?? null}
+          onClose={() => setDispatch(null)}
+          onDone={() => void load()}
           onRidersChanged={triggerBoardRefresh}
         />
       ) : null}
-
-      {overrideModal ? (
-        <OverrideOrFailureModal
-          order={overrideModal.order}
-          mode={overrideModal.mode}
-          onClose={() => setOverrideModal(null)}
-          onDone={() => void loadBoard(false)}
-        />
-      ) : null}
+      {override ? <OverrideOrFailureModal order={override.order} mode={override.mode} onClose={() => setOverride(null)} onDone={() => void load()} /> : null}
     </div>
   );
 }

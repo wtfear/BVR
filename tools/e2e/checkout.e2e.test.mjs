@@ -36,7 +36,7 @@ async function toPayment(phone) {
   // The seeded zone takes no address without a GPS pin (allow_manual_verify = false): the page must ask for the pin,
   // not tell a customer who may live next door that they are outside the delivery area.
   await next.click();
-  await page.getByText('tap “Use My GPS Pin”').waitFor();
+  await page.getByRole('alert').getByText('tap “Use My GPS Pin”').waitFor(); // it also pops up, because the box is above the screen (BD-132)
   await page.getByRole('button', { name: 'Use My GPS Pin (Optional)' }).click();
   await page.getByRole('button', { name: /17\.0575, 79\.2684/ }).waitFor();
   await next.click();

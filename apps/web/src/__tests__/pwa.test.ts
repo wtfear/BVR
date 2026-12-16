@@ -180,6 +180,7 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
       '/icons/icon-192.png',
       '/icons/icon-512.png',
       '/favicon.svg',
+      '/logo.webp',
     ]);
 
     waitPromises.length = 0;

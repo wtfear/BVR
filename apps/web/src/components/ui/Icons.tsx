@@ -90,7 +90,7 @@ export function ShieldCheckIcon({ size = 20, ...rest }: IconProps) {
 }
 
 /** Every icon below is a line drawing on the same 24 px grid: one path per shape. */
-function line(paths: readonly string[]) {
+export function line(paths: readonly string[]) {
   return function LineIcon({ size = 20, ...rest }: IconProps) {
     return (
       <svg {...baseProps(size, rest)}>
@@ -102,11 +102,11 @@ function line(paths: readonly string[]) {
   };
 }
 
-export const CartIcon = line([
+export const CartIcon = /*#__PURE__*/ line([
   'M2.5 3.5h2.2l2.4 11.2a1.8 1.8 0 0 0 1.8 1.4h8.3a1.8 1.8 0 0 0 1.8-1.4l1.5-7.2H5.6',
   'M9 20.2h.01',
   'M17.5 20.2h.01',
 ]);
-export const BellIcon = line(['M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9', 'M10 20a2.2 2.2 0 0 0 4 0']);
-export const CheckIcon = line(['m5 12.5 4.5 4.5L19 7']);
-export const CloseIcon = line(['M6 6l12 12', 'M18 6 6 18']);
+export const BellIcon = /*#__PURE__*/ line(['M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9', 'M10 20a2.2 2.2 0 0 0 4 0']);
+export const CheckIcon = /*#__PURE__*/ line(['m5 12.5 4.5 4.5L19 7']);
+export const CloseIcon = /*#__PURE__*/ line(['M6 6l12 12', 'M18 6 6 18']);

@@ -98,3 +98,16 @@ export async function dialogKeyboard(page) {
   if (await page.getByRole('dialog').count()) out.push('Esc does not close the dialog');
   return out;
 }
+
+/** Whatever sticks out of the page sideways, unless it sits in a box that scrolls inside the page. */
+export const outsidePage = (page) => page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => {
+  const r = e.getBoundingClientRect();
+  if (!r.width || !r.height || r.right <= window.innerWidth + 1) return false;
+  for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (getComputedStyle(p).overflowX !== 'visible' && p.getBoundingClientRect().right <= window.innerWidth + 1) return false;
+  }
+  return true;
+}).slice(0, 5).map((e) => `sticks out: <${e.tagName.toLowerCase()}> ${(e.textContent ?? '').trim().slice(0, 40)}`));
+
+/** Server words and rule numbers in the text a person reads. */
+export const projectWords = async (page) => (await page.locator('body').innerText()).match(/\b[A-Z]{2,}_[A-Z_]+\b|#\d{2}\b|\bA-\d{1,2}\b|\bST-A?\d+|\bmenu_version\b/g) ?? [];

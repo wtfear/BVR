@@ -1,63 +1,41 @@
+// Counter frame: pages, printers, shop status, bell (owner's wording, BD-132).
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
-import type { PrinterStatus } from '../../api/types';
+import { BackIcon, CashIcon, DishIcon, ExitIcon, HistoryIcon, OrdersIcon, PrinterIcon, RefundIcon } from '../../components/staff/icons';
+import { NotificationBell } from '../../components/staff/NotificationBell';
+import { btn } from '../../components/staff/ui';
+import { plain, shopStateWords } from '../../components/staff/words';
 import { AlertTriangleIcon } from '../../components/ui/Icons';
-import { SseStatusBanner } from '../../components/ui/StatePrimitives';
-import { useI18n } from '../../i18n/I18nProvider';
+import { PopupMessages } from '../../components/ui/PopupMessages';
+import { ErrorBanner, SseStatusBanner } from '../../components/ui/StatePrimitives';
 import { useCounter } from './CounterContext';
 import { extractCounterError } from './counterFormat';
 import { QuickOosDrawer } from './QuickOosDrawer';
 
-export type CounterTab = 'board' | 'settlements' | 'menu' | 'history';
+export type CounterTab = 'board' | 'settlements' | 'menu' | 'refunds' | 'history';
 
-function printerPillClass(status: PrinterStatus): string {
-  if (status === 'ONLINE') return 'bg-veg-green text-crisp-white';
-  if (status === 'PAPER_OUT' || status === 'COVER_OPEN') {
-    return 'bg-champagne-gold text-dark-espresso';
-  }
-  return 'bg-non-veg-red text-crisp-white';
-}
+const PAGES: ReadonlyArray<{ tab: CounterTab; href: string; label: string; Icon: typeof OrdersIcon }> = [
+  { tab: 'board', href: '/counter', label: 'Orders', Icon: OrdersIcon },
+  { tab: 'settlements', href: '/counter/settlements', label: 'Rider cash', Icon: CashIcon },
+  { tab: 'menu', href: '/counter/menu', label: 'Menu', Icon: DishIcon },
+  { tab: 'refunds', href: '/counter/refunds', label: 'Refunds', Icon: RefundIcon },
+  { tab: 'history', href: '/counter/history', label: 'Past orders', Icon: HistoryIcon },
+];
 
-export function CounterShell({
-  activeTab,
-  children,
-}: {
-  activeTab: CounterTab;
-  children: ReactNode;
-}) {
-  const { t } = useI18n();
-  const {
-    staff,
-    logout,
-    sseState,
-    reconnectSse,
-    storeStatus,
-    printersHealth,
-    kotPrintAlerts,
-    waBillingBlocked,
-    operationalBanners,
-    quickOosOpen,
-    setQuickOosOpen,
-    dismissKotAlert,
-    dismissOperationalBanner,
-  } = useCounter();
+const QUIET = 'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-bold no-underline hover:bg-white/10 ';
 
+export function CounterShell({ activeTab, children }: { activeTab: CounterTab; children: ReactNode }) {
+  const { staff, logout, sseState, reconnectSse, storeStatus, printersHealth, kotPrintAlerts, waBillingBlocked, quickOosOpen, setQuickOosOpen, dismissKotAlert } =
+    useCounter();
   const [reprintBusyOrder, setReprintBusyOrder] = useState<string | null>(null);
   const [alertError, setAlertError] = useState<string | null>(null);
 
-  const handleKotAlertAction = async (
-    orderId: string,
-    targetRole: 'KITCHEN_KOT' | 'COUNTER_BILL',
-  ) => {
+  const printAgain = async (orderId: string, printer: 'KITCHEN_KOT' | 'COUNTER_BILL') => {
     setReprintBusyOrder(orderId);
     setAlertError(null);
     try {
-      await apiClient.post(
-        `/orders/${orderId}/reprint`,
-        { job_type: 'KOT_REPRINT', target_printer_role: targetRole },
-        { idempotent: true, staffAuth: true },
-      );
+      await apiClient.post(`/orders/${orderId}/reprint`, { job_type: 'KOT_REPRINT', target_printer_role: printer }, { idempotent: true, staffAuth: true });
       dismissKotAlert(orderId);
     } catch (err) {
       setAlertError(extractCounterError(err).message);
@@ -67,198 +45,111 @@ export function CounterShell({
   };
 
   return (
-    <div className="min-h-screen w-full bg-warm-ivory text-dark-espresso flex flex-col">
-      {/* Compact 52px Dark Espresso Top Operations Bar (1366x768 ST-13) */}
-      <header className="min-h-[52px] shrink-0 border-b border-antique-gold bg-dark-espresso px-3 py-1.5 text-royal-ivory flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="flex items-baseline gap-1.5">
-            <span className="font-brand text-base font-bold tracking-wide text-champagne-gold">
-              {t('brandName')}
+    <div className="flex min-h-screen w-full flex-col bg-warm-ivory text-dark-espresso">
+      <PopupMessages scope="counter" />
+      <header className="shrink-0 border-b border-antique-gold bg-dark-espresso px-2 sm:px-3">
+        <div className="flex items-center gap-1 pt-1 sm:gap-2">
+          {staff.role === 'ADMIN' ? (
+            <Link href="/admin" aria-label="Back to Admin" className={`${QUIET}text-champagne-gold`}>
+              <BackIcon size={18} />
+              <span className="whitespace-nowrap"><span className="hidden min-[360px]:inline">Back to </span>Admin</span>
+            </Link>
+          ) : (
+            <span className="inline-flex min-h-11 items-center gap-2 px-1 font-brand text-lg font-bold text-champagne-gold">
+              <img src="/logo.webp" alt="Bangaru Vakili" width={54} height={32} className="h-8 w-auto" />
+              Counter
             </span>
-            <span className="text-[11px] font-bold tracking-wider text-royal-ivory/90">
-              · COUNTER
-            </span>
-          </div>
-
-          <span
-            role="status"
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${printerPillClass(
-              printersHealth.COUNTER_BILL,
-            )}`}
-          >
-            BILL: {printersHealth.COUNTER_BILL}
-          </span>
-          <span
-            role="status"
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${printerPillClass(
-              printersHealth.KITCHEN_KOT,
-            )}`}
-          >
-            KOT: {printersHealth.KITCHEN_KOT}
-          </span>
-
+          )}
+          <span className="flex-1" />
           {storeStatus ? (
             <span
-              className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-bold ${
-                storeStatus.checkout_allowed
-                  ? 'border-veg-green/60 text-royal-ivory'
-                  : 'border-non-veg-red bg-non-veg-red text-crisp-white'
+              className={`inline-flex min-h-8 shrink-0 items-center rounded-full px-2.5 text-xs font-bold ${
+                storeStatus.checkout_allowed ? 'bg-prepaid-soft text-prepaid-green' : 'bg-non-veg-red text-crisp-white'
               }`}
             >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  storeStatus.checkout_allowed ? 'bg-veg-green' : 'bg-crisp-white'
-                }`}
-              />
-              {storeStatus.checkout_allowed ? 'Store Open' : storeStatus.state}
+              <span className="sr-only sm:not-sr-only sm:whitespace-pre">Shop: </span>
+              {storeStatus.checkout_allowed ? shopStateWords(storeStatus.state, true) : 'Closed'}
             </span>
           ) : null}
+          <NotificationBell scope="counter" />
+          <button type="button" aria-label="Sign out" title={`Signed in as ${staff.name}`} onClick={() => void logout()} className={`${QUIET}text-royal-ivory`}>
+            <ExitIcon size={20} />
+          </button>
         </div>
 
-        <nav aria-label="Counter navigation" className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setQuickOosOpen(!quickOosOpen)}
-            aria-expanded={quickOosOpen}
-            className="min-h-9 rounded bg-golden-champagne px-3 py-1 text-xs font-extrabold text-dark-espresso hover:bg-champagne-gold"
-          >
-            Quick OOS
-          </button>
-
-          <Link
-            href="/counter"
-            className={`rounded px-2.5 py-1.5 text-xs font-bold no-underline ${
-              activeTab === 'board'
-                ? 'bg-burnt-brown text-champagne-gold'
-                : 'text-royal-ivory hover:text-champagne-gold'
-            }`}
-          >
-            Orders
-          </Link>
-          <Link
-            href="/counter/settlements"
-            className={`rounded px-2.5 py-1.5 text-xs font-bold no-underline ${
-              activeTab === 'settlements'
-                ? 'bg-burnt-brown text-champagne-gold'
-                : 'text-royal-ivory hover:text-champagne-gold'
-            }`}
-          >
-            Settlements
-          </Link>
-          <Link
-            href="/counter/menu"
-            className={`rounded px-2.5 py-1.5 text-xs font-bold no-underline ${
-              activeTab === 'menu'
-                ? 'bg-burnt-brown text-champagne-gold'
-                : 'text-royal-ivory hover:text-champagne-gold'
-            }`}
-          >
-            Menu OOS
-          </Link>
-          <Link
-            href="/counter/history"
-            className={`rounded px-2.5 py-1.5 text-xs font-bold no-underline ${
-              activeTab === 'history'
-                ? 'bg-burnt-brown text-champagne-gold'
-                : 'text-royal-ivory hover:text-champagne-gold'
-            }`}
-          >
-            History
-          </Link>
-
-          <span className="rounded border border-antique-gold/40 bg-antique-gold/15 px-2 py-1 text-[11px] font-bold text-champagne-gold tabular-nums">
-            {staff.name}
-          </span>
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="rounded border border-antique-gold/50 px-2.5 py-1 text-[11px] font-bold text-royal-ivory hover:bg-white/10"
-          >
-            Logout
-          </button>
+        <nav aria-label="Counter menu" className="grid grid-cols-5 gap-1 pb-1.5 sm:flex">
+          {PAGES.map(({ tab, href, label, Icon }) => (
+            <Link
+              key={tab}
+              href={href}
+              aria-current={tab === activeTab ? 'page' : undefined}
+              className={`inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-center text-xs font-bold no-underline sm:min-h-11 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm ${
+                tab === activeTab ? 'bg-burnt-brown text-champagne-gold' : 'text-royal-ivory hover:bg-white/10'
+              }`}
+            >
+              <Icon size={18} className="shrink-0" />
+              {label}
+            </Link>
+          ))}
         </nav>
       </header>
 
-      {/* SSE Connection Status (>10s stale / >25s offline) */}
+      <div className="flex items-center justify-between gap-2 border-b border-antique-gold/30 bg-soft-cream px-3 py-1.5">
+        <div role="status" aria-label="Printers" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] font-semibold">
+          <PrinterIcon size={16} className="hidden sm:block" />
+          {(['COUNTER_BILL', 'KITCHEN_KOT'] as const).map((role) => {
+            const status = printersHealth[role];
+            return (
+              <span key={role} className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className={`h-2.5 w-2.5 rounded-full ${status === 'ONLINE' ? 'bg-veg-green' : status === 'OFFLINE' ? 'bg-non-veg-red' : 'bg-cod-orange'}`}
+                />
+                <span>{`${plain(role)}: ${plain(status)}`}</span>
+              </span>
+            );
+          })}
+        </div>
+        <button type="button" onClick={() => setQuickOosOpen(!quickOosOpen)} aria-expanded={quickOosOpen} className={`${btn.secondary} shrink-0`}>
+          Mark sold out
+        </button>
+      </div>
+
       <SseStatusBanner state={sseState} onRefresh={reconnectSse} />
 
-      {/* Pinned Critical Operational Alerts (KOT_PRINT_ALERT >90s + E26 fallback, WA 131042, etc.) */}
       {kotPrintAlerts.map((alert) => (
         <div
           key={alert.order_id}
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-crisp-white/25 bg-non-veg-red px-4 py-2 text-crisp-white"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-crisp-white/25 bg-non-veg-red px-3 py-2.5 text-crisp-white"
         >
-          <div className="flex items-center gap-2 text-xs font-extrabold tabular-nums">
-            <AlertTriangleIcon size={16} className="shrink-0" />
+          <p className="flex items-start gap-2 text-sm font-bold tabular-nums">
+            <AlertTriangleIcon size={18} className="mt-0.5 shrink-0" />
             <span>
-              KOT PRINT ALERT (&gt;90s) — Order {alert.display_code} failed on {alert.printer_role}{' '}
-              (Elapsed: {alert.elapsed_sec}s)
+              Order {alert.display_code} did not print on the {plain(alert.printer_role).toLowerCase()}. Please tell the kitchen.
             </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={reprintBusyOrder === alert.order_id}
-              onClick={() => void handleKotAlertAction(alert.order_id, 'KITCHEN_KOT')}
-              className="min-h-8 rounded bg-crisp-white px-3 py-1 text-xs font-extrabold text-non-veg-red hover:bg-soft-cream disabled:opacity-50"
-            >
-              Reprint KOT
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={reprintBusyOrder === alert.order_id} onClick={() => void printAgain(alert.order_id, 'KITCHEN_KOT')} className={btn.secondary}>
+              Print again in the kitchen
             </button>
-            <button
-              type="button"
-              disabled={reprintBusyOrder === alert.order_id}
-              onClick={() => void handleKotAlertAction(alert.order_id, 'COUNTER_BILL')}
-              className="min-h-8 rounded bg-champagne-gold px-3 py-1 text-xs font-extrabold text-dark-espresso hover:bg-golden-champagne disabled:opacity-50"
-            >
-              Fallback Print KOT on Counter Printer (E26)
+            <button type="button" disabled={reprintBusyOrder === alert.order_id} onClick={() => void printAgain(alert.order_id, 'COUNTER_BILL')} className={btn.secondary}>
+              Print on the bill printer
             </button>
           </div>
         </div>
       ))}
 
       {waBillingBlocked ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 border-b border-crisp-white/25 bg-non-veg-red px-4 py-2 text-xs font-bold text-crisp-white"
-        >
-          <span>
-            WA_BILLING_BLOCKED (Error 131042): WhatsApp Cloud API billing frozen — inform Admin
-            immediately and verify customer delivery PINs by phone.
-          </span>
-        </div>
+        <p role="alert" className="flex items-start gap-2 border-b border-crisp-white/25 bg-non-veg-red px-3 py-2.5 text-sm font-bold text-crisp-white">
+          <AlertTriangleIcon size={18} className="mt-0.5 shrink-0" />
+          WhatsApp has stopped sending messages. Tell the Admin now, and call customers to check their delivery.
+        </p>
       ) : null}
 
-      {operationalBanners.map((banner) => (
-        <div
-          key={banner.id}
-          role="status"
-          className={`flex items-center justify-between gap-3 border-b px-4 py-1.5 text-xs font-bold ${
-            banner.severity === 'RED'
-              ? 'border-crisp-white/25 bg-non-veg-red text-crisp-white'
-              : 'border-rust-brown/40 bg-champagne-gold text-dark-espresso'
-          }`}
-        >
-          <span className="tabular-nums">
-            <strong>{banner.title}:</strong> {banner.detail}
-          </span>
-          <button
-            type="button"
-            onClick={() => dismissOperationalBanner(banner.id)}
-            className="rounded px-2 py-0.5 text-xs font-extrabold underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      ))}
+      {alertError ? <ErrorBanner message={alertError} className="m-3 mb-0" /> : null}
 
-      {alertError ? (
-        <div className="bg-danger-soft px-4 py-1.5 text-xs font-bold text-non-veg-red">
-          {alertError}
-        </div>
-      ) : null}
-
-      <main className="mx-auto w-full max-w-[1366px] flex-1 p-3">{children}</main>
+      <main className="mx-auto w-full max-w-[1600px] flex-1 p-3">{children}</main>
 
       <QuickOosDrawer />
     </div>

@@ -13,7 +13,8 @@ The one page for the Admin, Delivery, Counter and Kitchen apps (BD-131). Other g
 | Customer | `order.bangaruvakili.in` | https://order.bangaruvakili.in | Nothing | not for staff |
 
 - The spelling is **delivery**, not "delivary".
-- The kitchen works with the KOT **printer**. The Kitchen tablet is needed only if Admin → **Kitchen Mode** is `KDS`.
+- The kitchen works with the KOT **printer**. The Kitchen tablet is needed only if Admin → **Shop & hours** → **Shop details** →
+  **Kitchen** is set to **Kitchen screen**.
 - The old links `/staff/login` and `/pair` still work, but they have no Install button.
 
 ## Order of work
@@ -62,10 +63,13 @@ GitHub as `wtfearb`. No such button means the run is still testing, or it went t
 
 ## Step 3. Create the logins (in Admin)
 
-- **Rider:** **Staff & Devices** → **+ Add Staff (#68)** → name, mobile, role `DELIVERY_BOY`, a first 6-digit PIN. Tell
+- **Rider:** **Staff & devices** → **People** → **Add staff** → name, mobile, job **Rider**, a first 6-digit PIN. Tell
   the rider the PIN in person. The app makes them choose their own at the first sign-in.
-- **Counter or Kitchen device:** **Staff & Devices** → **Paired Terminals** → a name, role `COUNTER` or `KOT` →
-  **+ Add Terminal (A-17)** → **8-Char Code (A-19)**. The code works once, for 10 minutes.
+- **Counter or Kitchen device:** **Staff & devices** → **Counter and kitchen screens** → a name, used as
+  **Counter** or **Kitchen screen** → **Add screen** → **Get code**. The code works once, for 10 minutes.
+
+(Your screen shows other names? See *Names on the screen* in
+[COUNTER_SETUP_STEP_BY_STEP.md](COUNTER_SETUP_STEP_BY_STEP.md).)
 
 ## Step 4. Install on each device
 
@@ -99,13 +103,13 @@ Keep the store **paused** while testing. None of these tests places an order or 
 | 2 | Rider's phone: install from `delivery.` | A **green scooter** icon named BV Delivery | [ ] |
 | 3 | Open that icon and sign in as the rider | Asks for a new PIN, then shows deliveries. **No address bar at any point** | [ ] |
 | 4 | Close the app and open the icon again | Opens on deliveries, still signed in | [ ] |
-| 5 | In the rider's Chrome open `admin.bangaruvakili.in` | **Admin Access Required**. No admin page opens | [ ] |
+| 5 | In the rider's Chrome open `admin.bangaruvakili.in` | **This page is for the Admin**. No admin page opens | [ ] |
 | 6 | Rider app open on deliveries: turn on airplane mode, **do not close it** | A yellow offline bar; the deliveries stay on screen | [ ] |
 | 7 | Now close the app and open it, still in airplane mode | The Delivery app opens with an error and a **Retry** button, not the customer menu. Airplane mode off → **Retry** → deliveries | [ ] |
 | 8 | Owner's phone: install from `admin.` and sign in | A **dark shield** icon named BV Admin; opens the dashboard | [ ] |
 | 9 | Backup phone: install from `counter.` and pair | A **brown receipt** icon named BV Counter; opens the board | [ ] |
 | 10 | Any other phone: open `order.bangaruvakili.in` | The customer menu, with no staff Install box | [ ] |
-| 11 | Admin → deactivate a **test** rider, then use their app | Back to the sign-in page | [ ] |
+| 11 | Admin → **Staff & devices** → **Remove** a **test** rider, then use their app | Back to the sign-in page | [ ] |
 
 ## If something goes wrong
 

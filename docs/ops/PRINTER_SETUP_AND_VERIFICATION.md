@@ -14,8 +14,8 @@ The api draws every slip as raw ESC/POS bytes. The agent never decides what a sl
 from the print hub (`/api/wss/print-agent`) and sends it to the printer for the job's **role**.
 
 ```
- Counter clicks "Accept & Print KOT"                Counter clicks a rider chip under
- (event COUNTER_ACCEPT)                             "Assign Rider & Print Bill" (ASSIGN_RIDER_DISPATCH)
+ Counter presses "Accept and print"                 Counter presses a rider under "Give to a rider
+ (event COUNTER_ACCEPT)                             (the bill prints)" (ASSIGN_RIDER_DISPATCH)
             │                                                   │
             ▼                                                   ▼
    print job KOT_SLIP                                  print job ORDER_BILL
@@ -109,13 +109,13 @@ After this, every paper cut prints one line: `{"event":"SLIP","role":"…","beep
    pnpm --filter @bvr/web dev
    ```
 
-### Step A3. Mint a device token in Admin
+### Step A3. Make a device token ("print key") in Admin
 
 1. Open `http://localhost:5173/staff/login` and sign in as the seeded ADMIN account (mobile and dev PIN: see DX §5.3,
    `docs/05_DEVEX_LOCAL_SETUP.md`). Finish any PIN-change or second step the page asks for.
-2. Go to `http://localhost:5173/admin/staff` and choose the sub-tab **Print-Agent Machine Tokens (#78/#79)**.
-3. Keep the label `ST-13 Counter Print-Agent` (or type your own) and click **+ Mint Token (#78)**.
-4. Click **Copy Token**. The token is shown **once only**: the server keeps only its SHA-256.
+2. Go to `http://localhost:5173/admin/staff` and choose **Print program**.
+3. Keep the name (or type your own) and press **Make a key**.
+4. Press **Copy key**. The token is shown **once only**: the server keeps only its SHA-256.
 
 The token is 43 characters of `A-Z a-z 0-9 - _`. The agent accepts 32–256 characters of `A-Z a-z 0-9 . _ ~ -`.
 
@@ -230,14 +230,14 @@ The store must be open: the seed schedules lunch 11:30–15:30 IST and dinner 18
    (it has a saved address). With `WA_ADAPTER=mock`, any WhatsApp code the flow sends can be read at
    `http://127.0.0.1:3000/api/dev/mock-wa` (development only).
 2. Sign in to `http://localhost:5173/counter` as the seeded COUNTER account (DX §5.3) and click
-   **Accept & Print KOT** on the new order. Terminal 1 shows **one** new line:
+   **Accept and print** on the new order. Terminal 1 shows **one** new line:
 
    ```
    {"event":"SLIP","role":"KITCHEN_KOT","beeps":3,"text":"…DIRECT DELIVERY KOT…NO PRICES / NO PHONE - DIRECT DELIVERY ONLY…"}
    ```
 
    Check by eye that `text` holds **no** customer phone number, name or address.
-3. On the same order, under **Assign Rider & Print Bill:**, click the chip of the seeded on-duty rider.
+3. On the same order, under **Give to a rider (the bill prints):**, press the seeded on-duty rider.
    Terminal 1 shows **one** new line:
 
    ```
@@ -322,8 +322,8 @@ address or rotate the token, so the folder-level grant keeps the ACL correct aft
 Run as **the Counter Windows user** (not another admin account): a DPAPI blob opens only for the Windows user who made
 it.
 
-1. In Admin (`/admin/staff` → **Print-Agent Machine Tokens (#78/#79)**), mint a token labelled for this PC and click
-   **Copy Token**.
+1. In Admin (`/admin/staff` → **Print program**), make a key named for this PC and press
+   **Copy key**.
 2. Turn the clipboard into a DPAPI blob without typing the token into the shell history:
 
    ```powershell
@@ -415,7 +415,7 @@ On `http://127.0.0.1:9191`, with someone standing at each printer:
    - [ ] Paper comes out of the box labelled **KITCHEN KOT**, and the slip reads `KITCHEN KOT printer`.
    - [ ] **Three** beeps.
    - [ ] Nothing comes out of the counter printer.
-4. Run one real order end to end, as in Part A step A6: **Accept & Print KOT** prints only in the kitchen (3 beeps, no
+4. Run one real order end to end, as in Part A step A6: **Accept and print** prints only in the kitchen (3 beeps, no
    phone number on the slip). The rider chip under **Assign Rider & Print Bill:** prints only at the counter
    (`DIRECT DELIVERY - TAX INVOICE`).
 5. Power-cycle both printers and the router, wait two minutes, and repeat steps 2 and 3. This proves the DHCP
@@ -456,7 +456,7 @@ The mute and volume warnings are shown only while the pill is visible (there is 
 | # | Do | Pass when |
 |---|---|---|
 | M3.1 | During a test session, unplug the **kitchen** printer's network cable | Within about 20 s the 9191 page shows the Kitchen KOT printer not `ONLINE` |
-| M3.2 | Accept a test order (**Accept & Print KOT**) | The KOT does not print. The Counter shows the KOT print alert and the pill turns **RED** with the alarm (M2.2) |
+| M3.2 | Accept a test order (**Accept and print**) | The KOT does not print. The Counter shows the KOT print alert and the pill turns **RED** with the alarm (M2.2) |
 | M3.3 | Dispatch the same order (rider chip) | The **bill prints on the counter printer at once**, not delayed by the kitchen failure |
 | M3.4 | Plug the kitchen cable back in, wait for `ONLINE` on the 9191 page, then **Test Print (Kitchen KOT + Buzzer)** | The kitchen printer prints and beeps 3 times |
 
@@ -467,7 +467,7 @@ The mute and volume warnings are shown only while the pill is visible (there is 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Bills print in the kitchen and KOTs at the counter | `counter_bill_ip` and `kitchen_kot_ip` swapped | On `http://127.0.0.1:9191` swap the two addresses (**Save address**), then redo Part B step B6. A KOT at the counter is correct only if it says `Copy: FALLBACK ON COUNTER - WALK TO KITCHEN` (E26). |
-| Agent exits with code `3`; log `device token rejected; pair the agent again` | The token was revoked or rotated in Admin, or minted on another server | Mint a new token in Admin, then either **Rotate token** on the 9191 page (the agent tries it with the server first and saves it encrypted only if accepted) or redo step B3. Revoke the old token in Admin. |
+| Agent exits with code `3`; log `device token rejected; pair the agent again` | The token was revoked or rotated in Admin, or minted on another server | Make a new key in Admin, then either **Rotate token** on the 9191 page (the agent tries it with the server first and saves it encrypted only if accepted) or redo step B3. Revoke the old token in Admin. |
 | `refusing to start: acl: <SID> can read the file; run the commissioning icacls step (RT-10)` | config.json readable by Everyone, Users or Authenticated Users | Part B step B2, then `icacls …\config.json /reset`, then check with step B4. |
 | `device token: … run --protect-token as the Counter user` | The DPAPI blob was made by another Windows user, or on another PC | Run step B3 again **as the Counter Windows user** on this PC. |
 | `config: dev_plaintext_token is allowed only with a loopback ws:// wss_url; use the DPAPI token` | A plaintext token with a remote `wss://` server | Empty `dev_plaintext_token`; use `device_api_token_dpapi_b64` (step B3). |

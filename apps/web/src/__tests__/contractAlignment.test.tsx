@@ -1,6 +1,6 @@
 // Slice 3.2 (BD-90): the screens written against provisional 2.14 shapes, now held to the real contracts.
 // Every fixture is typed with the @bvr/contracts-inferred type, so a server change breaks this file at compile time.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
@@ -83,8 +83,8 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     admin(<AdminRefundsPage />);
 
     await screen.findByText('NLG-261214-007');
-    await user.click(screen.getByRole('button', { name: /Execute PG \(#33\)/i }));
-    await user.click(screen.getByRole('button', { name: /Execute STANDARD Refund/i }));
+    await user.click(screen.getByRole('button', { name: 'Send refund' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send refund' }));
     const body: RefundExecuteBody = { refund_speed: 'STANDARD' };
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith(`/refunds/${REFUND_UUID}/execute`, body, expect.objectContaining({ idempotent: true })),
@@ -105,7 +105,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     vi.spyOn(apiClient, 'get').mockImplementation((path) => (path.startsWith('/admin/reports/daily-ledger') ? Promise.resolve(ledger) : notFound(path)));
     admin(<AdminReportsPage />);
 
-    const row = (await screen.findByText('2026-12-13')).closest('tr')!;
+    const row = (await screen.findByText('Delivered')).closest<HTMLElement>('[data-day="2026-12-13"]')!;
     expect(within(row).getByText('₹450.00')).toBeInTheDocument();
     expect(within(row).getByText('₹320.00')).toBeInTheDocument();
     expect(within(row).getByText('-₹120.00')).toBeInTheDocument();
@@ -133,10 +133,10 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     const user = userEvent.setup();
     admin(<AdminDashboardPage />);
 
-    await user.click(await screen.findByRole('button', { name: '7-Day IST Shifts' }));
+    await user.click(screen.getByRole('button', { name: 'Weekly hours' }));
     expect(await screen.findByDisplayValue('20')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('30')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Save 7-Day Schedule/i }));
+    expect(screen.getByRole('checkbox', { name: 'Off: 6:30 pm to 12:30 am (next day)' })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save hours' }));
     await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/store/schedules', schedules, { staffAuth: true }));
   });
 
@@ -146,8 +146,8 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ shifts: [] });
     const user = userEvent.setup();
     admin(<AdminDashboardPage />);
-    await user.click(await screen.findByRole('button', { name: '7-Day IST Shifts' }));
-    await user.click(screen.getByRole('button', { name: /Save 7-Day Schedule/i }));
+    await user.click(screen.getByRole('button', { name: 'Weekly hours' }));
+    await user.click(await screen.findByRole('button', { name: 'Save hours' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     const active = (put.mock.calls[0]![1] as StoreSchedules).shifts.filter((s) => s.is_active);
     expect(active.map((s) => s.day_of_week).sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
@@ -161,6 +161,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     };
     vi.spyOn(apiClient, 'get').mockImplementation((path) => {
       if (path === '/admin/store/overrides') return Promise.resolve(active);
+      if (path === '/store/availability') return Promise.resolve({ state: 'FORCE_CLOSED', checkout_allowed: false });
       if (path === '/admin/store/schedules') return Promise.resolve({ shifts: [] });
       if (path === '/admin/store/date-overrides') return Promise.resolve({ overrides: [] });
       if (path === '/admin/settings') return Promise.resolve({ settings: {} });
@@ -169,7 +170,67 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     admin(<AdminDashboardPage />);
 
     expect(await screen.findByText('Gas cylinder change')).toBeInTheDocument();
-    expect(screen.queryByText(/No tracked manual override active/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Closed by you')).toBeInTheDocument();
+  });
+
+  it('closes the shop for the chosen time, never past the 12 hours the server allows, and needs a reason (#52, C1:L469)', async () => {
+    mockSse();
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/admin/store/overrides') return Promise.resolve({ override: null });
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      return notFound(path);
+    });
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ id: REFUND_UUID });
+    const user = userEvent.setup();
+    admin(<AdminDashboardPage />);
+    const close = await screen.findByRole('button', { name: 'Close shop now' });
+    await user.click(screen.getByRole('button', { name: '12 hours' }));
+    expect(close).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'No power' }));
+    const before = Date.now();
+    await user.click(close);
+    const sent = post.mock.calls[0]![1] as { mode: string; reason: string; expires_at: string };
+    expect(sent).toMatchObject({ mode: 'FORCE_CLOSED', reason: 'No power' });
+    const hours = (Date.parse(sent.expires_at) - before) / 3_600_000;
+    expect(hours).toBeGreaterThan(11.9);
+    expect(hours).toBeLessThan(12); // this PC's clock may run a little ahead of the server's
+  });
+
+  it('a shop opened by hand can be closed at once, without going back to normal hours first (BD-132)', async () => {
+    mockSse();
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/admin/store/overrides') return Promise.resolve({ override: { id: REFUND_UUID, mode: 'FORCE_OPEN', reason: 'Opening early', expires_at: '2026-12-14T12:00:00+05:30', created_at: NOW, created_by_name: 'Owner' } });
+      if (path === '/store/availability') return Promise.resolve({ state: 'FORCE_OPEN', checkout_allowed: true });
+      return notFound(path);
+    });
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ id: REFUND_UUID });
+    const user = userEvent.setup();
+    admin(<AdminDashboardPage />);
+    await user.click(await screen.findByRole('button', { name: '30 minutes' }));
+    await user.click(screen.getByRole('button', { name: 'Gas finished' }));
+    await user.click(screen.getByRole('button', { name: 'Close shop now' }));
+    expect(post.mock.calls[0]![1]).toMatchObject({ mode: 'FORCE_CLOSED', reason: 'Gas finished' });
+  });
+
+  it('a festival day is closed all day or has its own times; a closed day carries none (#51, adminStore.ts DateOverrideBodySchema)', async () => {
+    mockSse();
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => (path === '/admin/store/date-overrides' ? Promise.resolve({ overrides: [] }) : notFound(path)));
+    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({});
+    const user = userEvent.setup();
+    admin(<AdminDashboardPage />);
+    await user.click(screen.getByRole('button', { name: 'Festival days' }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2099-01-14' } });
+    await user.type(screen.getByLabelText('Name or reason'), 'Sankranti');
+    await user.click(screen.getByRole('button', { name: 'Special hours' }));
+    fireEvent.change(screen.getByLabelText('Festival day opens'), { target: { value: '17:00' } });
+    await user.click(screen.getByRole('button', { name: 'Save this day' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]!.slice(0, 2)).toEqual(['/admin/store/date-overrides/2099-01-14', { is_closed: false, reason: 'Sankranti', custom_shifts_json: [{ open_time_ist: '17:00', close_time_ist: '23:00', last_order_cutoff_min: 15 }] }]);
+    await user.type(await screen.findByLabelText('Name or reason'), 'Holi');
+    await user.click(screen.getByRole('button', { name: 'Closed all day' }));
+    await user.click(screen.getByRole('button', { name: 'Save this day' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put.mock.calls[1]![1]).toEqual({ is_closed: true, reason: 'Holi', custom_shifts_json: null });
   });
 
   it('#71 / #72 settings show what the server holds and save only the part that changed, whole, in a shape the server accepts (settings.ts, BD-128)', async () => {
@@ -187,28 +248,28 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ settings });
     const user = userEvent.setup();
     admin(<AdminDashboardPage />);
-    await user.click(await screen.findByRole('button', { name: /Kitchen Mode, Pricing/i }));
-    expect(screen.getByLabelText(/Delivery Fee/)).toHaveValue(31.5); // the server's, not a built-in guess
-    expect(screen.getByLabelText(/Default MOV/)).toHaveValue(160);
-    const save = screen.getByRole('button', { name: /Save Runtime Settings/i });
+    await user.click(await screen.findByRole('button', { name: 'Shop details' }));
+    expect(await screen.findByLabelText('Delivery charge (₹)')).toHaveValue(31.5); // the server's, not a built-in guess
+    expect(screen.getByLabelText('Smallest order (₹)')).toHaveValue(160);
+    const save = screen.getByRole('button', { name: 'Save details' });
     const fill = async (label: RegExp, value: string) => { await user.clear(screen.getByLabelText(label)); await user.type(screen.getByLabelText(label), value); };
 
     await user.click(save);
     expect(put).not.toHaveBeenCalled(); // nothing changed: the sample bill text is never saved by accident
 
-    await fill(/^GSTIN/, '36abcde1234f1z5');
-    await fill(/^FSSAI License/, '13624012000123');
-    await fill(/^Support Phone/, '98480 12345');
-    await fill(/^Grievance Phone/, '+91 98480 12345');
-    await fill(/^Grievance Email/, 'new@example.test');
+    await fill(/^GST number/, '36abcde1234f1z5');
+    await fill(/^Food licence/, '13624012000123');
+    await fill(/^Phone for customers/, '98480 12345');
+    await fill(/^Phone for complaints/, '+91 98480 12345');
+    await fill(/^Email/, 'new@example.test');
     await user.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0]!.slice(0, 2)).toEqual(['/admin/settings', { merchant_legal: { ...settings.merchant_legal, gstin: '36ABCDE1234F1Z5', fssai_number: '13624012000123', support_phone_e164: '+919848012345',
       grievance_officer: { name: 'The Owner', email: 'new@example.test', phone_e164: '+919848012345' } } }]);
 
-    await fill(/Delivery Fee/, '30');
-    await fill(/Free Delivery/, '499');
-    await fill(/GST Rate/, '5.5');
+    await fill(/^Delivery charge/, '30');
+    await fill(/^Free delivery above/, '499');
+    await fill(/^GST rate/, '5.5');
     await user.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
     const second = put.mock.calls[1]![1] as Partial<StoreSettings>;
@@ -217,7 +278,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     expect(second).not.toHaveProperty('print_slip_config');
   });
 
-  it('#69 a staff edit sends only what the server takes; switching off is the Deactivate button, and a deactivated account has no edit (adminStore.ts, BD-128)', async () => {
+  it('#69 a staff edit sends only what the server takes; switching off is the Remove button, and a removed account has no edit (adminStore.ts, BD-128)', async () => {
     mockSse();
     const person = (id: string, name: string, is_active: boolean) => ({ id, name, phone_e164: '+919848000009', role: 'DELIVERY_BOY', is_active, is_on_duty: false, active_bags: 0, pin_change_required: false, created_at: NOW });
     vi.spyOn(apiClient, 'get').mockImplementation((path) => (path === '/admin/staff' ? Promise.resolve({ staff: [person(REFUND_UUID, 'Ravi', true), person(ORDER_UUID, 'Old Rider', false)] }) : notFound(path)));
@@ -225,8 +286,8 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     const user = userEvent.setup();
     admin(<AdminStaffDevicesPage />);
     await screen.findByText('Old Rider');
-    expect(screen.getAllByRole('button', { name: /Edit \/ Reset PIN/ })).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: /Edit \/ Reset PIN/ }));
+    expect(screen.queryByRole('button', { name: 'Change Old Rider' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Change Ravi' }));
     expect(screen.queryByRole('checkbox', { name: /Account Active/i })).toBeNull();
     const name = screen.getByDisplayValue('Ravi');
     await user.clear(name);

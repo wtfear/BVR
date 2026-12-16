@@ -1,47 +1,50 @@
+import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { useStaffSession } from '../../api/staffSession';
+import { RefundsPage } from '../../components/staff/RefundsPage';
+import { btn } from '../../components/staff/ui';
+import { plain } from '../../components/staff/words';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { CounterBoardPage } from './CounterBoardPage';
-import { CounterProvider } from './CounterContext';
+import { CounterProvider, useCounter } from './CounterContext';
 import { CounterHistoryPage } from './CounterHistoryPage';
 import { CounterMenuPage } from './CounterMenuPage';
 import { CounterSettlementsPage } from './CounterSettlementsPage';
-import { CounterShell } from './CounterShell';
-
-export type CounterRouteView = 'board' | 'settlements' | 'menu' | 'history';
+import { CounterShell, type CounterTab } from './CounterShell';
 
 const COUNTER_ALLOWED_ROLES = ['COUNTER', 'ADMIN'] as const;
 
-export default function CounterPortal({ view }: { view: CounterRouteView }) {
+function CounterRefunds() {
+  const { staff, orderRevision } = useCounter();
+  return <RefundsPage isAdmin={staff.role === 'ADMIN'} refreshKey={orderRevision} />;
+}
+
+const VIEWS: Record<CounterTab, ComponentType> = {
+  board: CounterBoardPage,
+  settlements: CounterSettlementsPage,
+  menu: CounterMenuPage,
+  refunds: CounterRefunds,
+  history: CounterHistoryPage,
+};
+
+export default function CounterPortal({ view }: { view: CounterTab }) {
   const { status, user, error, refresh, logout } = useStaffSession(COUNTER_ALLOWED_ROLES);
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen w-full bg-warm-ivory p-4 space-y-3">
+      <div className="min-h-screen w-full space-y-3 bg-warm-ivory p-4">
         <SkeletonCard lines={2} />
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <SkeletonCard lines={4} />
-          <SkeletonCard lines={4} />
-          <SkeletonCard lines={4} />
-        </div>
+        <SkeletonCard lines={4} />
       </div>
     );
   }
 
   if (status === 'forbidden' && user) {
     return (
-      <div className="min-h-screen w-full bg-warm-ivory p-6">
+      <div className="min-h-screen w-full bg-warm-ivory p-4">
         <div className="mx-auto max-w-md space-y-3">
-          <ErrorBanner
-            code="FORBIDDEN_ROLE"
-            message={`Signed in as ${user.name} (${user.role}), which does not have Counter access.`}
-          />
-          <Link
-            href="/counter/pair"
-            className="inline-block rounded-lg bg-burnt-brown px-4 py-2 text-xs font-bold text-royal-ivory no-underline"
-          >
-            Switch Terminal / Pair
-          </Link>
+          <ErrorBanner code="FORBIDDEN_ROLE" message={`You are signed in as ${user.name} (${plain(user.role)}). This account cannot open the Counter.`} />
+          <Link href="/counter/pair" className={`${btn.primary} no-underline`}>Connect this device to the Counter</Link>
         </div>
       </div>
     );
@@ -49,29 +52,19 @@ export default function CounterPortal({ view }: { view: CounterRouteView }) {
 
   if (status === 'error' || !user) {
     return (
-      <div className="min-h-screen w-full bg-warm-ivory p-6">
+      <div className="min-h-screen w-full bg-warm-ivory p-4">
         <div className="mx-auto max-w-md">
-          <ErrorBanner
-            message={error ?? 'Unable to verify Counter terminal session.'}
-            onRetry={() => void refresh()}
-          />
+          <ErrorBanner message={error ?? 'We could not check your sign-in. Please try again.'} onRetry={() => void refresh()} />
         </div>
       </div>
     );
   }
 
+  const Page = VIEWS[view];
   return (
     <CounterProvider staff={user} logout={logout}>
       <CounterShell activeTab={view}>
-        {view === 'board' ? (
-          <CounterBoardPage />
-        ) : view === 'settlements' ? (
-          <CounterSettlementsPage />
-        ) : view === 'menu' ? (
-          <CounterMenuPage />
-        ) : (
-          <CounterHistoryPage />
-        )}
+        <Page />
       </CounterShell>
     </CounterProvider>
   );
