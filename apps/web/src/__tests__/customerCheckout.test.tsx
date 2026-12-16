@@ -395,7 +395,7 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     await waitFor(() => expect(codOtpTrigger).toBeEnabled());
     await user.click(codOtpTrigger);
 
-    await screen.findByText(/Enter 6-digit WhatsApp OTP sent to/i);
+    await screen.findByText(/Enter the 6-digit code sent on WhatsApp to/i);
     expect(postSpy).toHaveBeenCalledWith(
       `/checkout/sessions/${SID_1}/cod`,
       expect.objectContaining({ menu_version: 9, turnstile_token: 'ts-cod-1' }),
@@ -673,7 +673,7 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
       </I18nProvider>,
     );
 
-    await screen.findByText(/isn't allowed/i);
+    await screen.findByText(/can no longer be done/i);
     expect(postSpy).not.toHaveBeenCalledWith('/checkout/sessions', {}, { staffAuth: false });
     expect(readStoredSessionId()).toBe(SID_1);
   });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ApiClientError, apiClient } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
 import { roleHomePath, useStaffSession } from '../../api/staffSession';
 import type {
   StaffLoginChallenge,
@@ -11,6 +12,19 @@ import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { BrandWordmark, LanguageToggle } from '../../i18n/I18nProvider';
 import { changePinPath, staffAppFor } from '../../pwa/staffApps';
 import { InstallCard } from './InstallCard';
+
+/** Step 2 asks for a WhatsApp or backup code, so the API's rider and phone wording does not fit here. */
+const CODE_STEP_ERRORS = {
+  INVALID_OTP: 'That code is not correct. Check it and try again.',
+  INVALID_CREDENTIALS: 'That code is not correct. Check it and try again.',
+  UNAUTHENTICATED: 'This sign-in took too long. Go back and sign in again.',
+};
+const PAIR_ERRORS = {
+  INVALID_CREDENTIALS: 'This code is wrong, already used or too old. Ask the Admin for a new one.',
+  INVALID_OTP: 'This code is wrong, already used or too old. Ask the Admin for a new one.',
+  UNAUTHENTICATED: 'This code is wrong, already used or too old. Ask the Admin for a new one.',
+  NOT_FOUND: 'This code is wrong, already used or too old. Ask the Admin for a new one.',
+};
 
 export type AuthRouteView = 'pair' | 'staff-login' | 'change-pin';
 
@@ -105,10 +119,8 @@ function StaffLoginView() {
               : (err.retryAfterSec ?? 300);
           setCooldownSec(waitSec);
         }
-        setErrorBox({ code: err.code, message: err.message });
-      } else {
-        setErrorBox({ message: err instanceof Error ? err.message : 'Sign-in failed' });
       }
+      setErrorBox(friendlyError(err));
     } finally {
       setSubmitting(false);
     }
@@ -130,11 +142,7 @@ function StaffLoginView() {
       });
       await resolveProfileAndNavigate(res, setLocation);
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setErrorBox({ code: err.code, message: err.message });
-      } else {
-        setErrorBox({ message: err instanceof Error ? err.message : 'Verification failed' });
-      }
+      setErrorBox(friendlyError(err, 'en', CODE_STEP_ERRORS));
     } finally {
       setSubmitting(false);
     }
@@ -153,11 +161,7 @@ function StaffLoginView() {
       );
       setResendNotice('A fresh WhatsApp OTP has been sent.');
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setErrorBox({ code: err.code, message: err.message });
-      } else {
-        setErrorBox({ message: 'Unable to resend OTP' });
-      }
+      setErrorBox(friendlyError(err));
     } finally {
       setSubmitting(false);
     }
@@ -380,15 +384,15 @@ function ChangePinView() {
     setErrorBox(null);
 
     if (!/^\d{6}$/.test(currentPin) || !/^\d{6}$/.test(newPin)) {
-      setErrorBox({ code: 'VALIDATION_ERROR', message: 'Both current and new PINs must be 6 digits.' });
+      setErrorBox({ code: 'VALIDATION_ERROR', message: 'Both PINs must have 6 digits.' });
       return;
     }
     if (newPin !== confirmPin) {
-      setErrorBox({ code: 'VALIDATION_ERROR', message: 'New PIN and confirmation do not match.' });
+      setErrorBox({ code: 'VALIDATION_ERROR', message: 'The two new PINs are not the same.' });
       return;
     }
     if (newPin === currentPin) {
-      setErrorBox({ code: 'VALIDATION_ERROR', message: 'New PIN must differ from current PIN.' });
+      setErrorBox({ code: 'VALIDATION_ERROR', message: 'Choose a new PIN that is different from your current PIN.' });
       return;
     }
 
@@ -402,11 +406,7 @@ function ChangePinView() {
       const role = user?.role ?? (await apiClient.get<StaffProfile>('/auth/staff/me')).role;
       setLocation(roleHomePath(role));
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setErrorBox({ code: err.code, message: err.message });
-      } else {
-        setErrorBox({ message: err instanceof Error ? err.message : 'Unable to change PIN' });
-      }
+      setErrorBox(friendlyError(err, 'en', { INVALID_CREDENTIALS: 'Your current PIN is not correct.' }));
     } finally {
       setSubmitting(false);
     }
@@ -506,7 +506,7 @@ function DevicePairView() {
     if (cleaned.length !== 8) {
       setErrorBox({
         code: 'VALIDATION_ERROR',
-        message: 'Enter the exact 8-character Crockford pairing code (no I, L, O, U).',
+        message: 'The code has 8 letters and numbers. Check it and type it again.',
       });
       return;
     }
@@ -523,11 +523,7 @@ function DevicePairView() {
       );
       await resolveProfileAndNavigate(res, setLocation);
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setErrorBox({ code: err.code, message: err.message });
-      } else {
-        setErrorBox({ message: err instanceof Error ? err.message : 'Terminal pairing failed' });
-      }
+      setErrorBox(friendlyError(err, 'en', PAIR_ERRORS));
     } finally {
       setSubmitting(false);
     }

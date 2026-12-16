@@ -179,42 +179,41 @@ function parseRetryAfter(headerValue: string | null): number | undefined {
 async function parseErrorResponse(res: Response): Promise<ApiClientError> {
   const retryAfterSec = parseRetryAfter(res.headers.get('Retry-After'));
   try {
-    const raw = (await res.json()) as Partial<ApiErrorResponse> & {
-      code?: string;
-      message?: string;
-      details?: Record<string, unknown>;
-    };
+    const raw = (await res.json()) as Partial<ApiErrorResponse> | null;
     if (raw && raw.error && typeof raw.error === 'object') {
       return new ApiClientError(
         res.status,
         raw.error.code || 'INTERNAL_ERROR',
-        raw.error.message || res.statusText || 'Request failed',
+        raw.error.message || 'Something went wrong. Please try again.',
         raw.error.details,
         Boolean(raw.error.retryable),
         raw.error.request_id,
         retryAfterSec,
       );
     }
-    return new ApiClientError(
-      res.status,
-      raw?.code || 'INTERNAL_ERROR',
-      raw?.message || res.statusText || 'Request failed',
-      raw?.details,
-      res.status >= 500 || res.status === 429,
-      undefined,
-      retryAfterSec,
-    );
   } catch {
-    return new ApiClientError(
-      res.status,
-      res.status === 401 ? 'UNAUTHENTICATED' : 'INTERNAL_ERROR',
-      res.statusText || `HTTP ${res.status}`,
-      undefined,
-      res.status >= 500 || res.status === 429,
-      undefined,
-      retryAfterSec,
-    );
+    // Not JSON: a proxy's page, judged by its status below.
   }
+  return notOurAnswer(res.status, retryAfterSec);
+}
+
+/** Cloudflare or Caddy answered instead of our API: its text is never shown, only what its status means (BD-132). */
+function notOurAnswer(status: number, retryAfterSec: number | undefined): ApiClientError {
+  const [code, message]: [ErrorCode, string] =
+    status === 401
+      ? ['UNAUTHENTICATED', 'Please sign in again.']
+      : status === 403
+        ? ['FORBIDDEN_ROLE', 'You cannot do this from here.']
+        : status === 404
+          ? ['NOT_FOUND', 'We could not find this.']
+          : status === 413
+            ? ['PAYLOAD_TOO_LARGE', 'This file is too big. Choose one under 2 MB.']
+            : status === 429
+              ? ['RATE_LIMITED', 'Too many tries. Please wait a minute and try again.']
+              : status >= 502 && status <= 504
+                ? ['SERVICE_UNAVAILABLE', 'The service is busy right now. Please try again in a minute.']
+                : ['INTERNAL_ERROR', 'Something went wrong on our side. Please try again.'];
+  return new ApiClientError(status, code, message, undefined, status >= 500 || status === 429, undefined, retryAfterSec);
 }
 
 async function executeRequest<T>(

@@ -91,3 +91,16 @@
     rgba(151, 73, 0, 0.1) 16px
   );
 }
+
+/* Pop-up messages slide in from the top; no movement for people who asked for none. */
+@media (prefers-reduced-motion: no-preference) {
+  .popup-in {
+    animation: popup-in 180ms ease-out;
+  }
+  @keyframes popup-in {
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+  }
+}

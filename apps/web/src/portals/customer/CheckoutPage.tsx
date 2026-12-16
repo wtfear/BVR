@@ -19,6 +19,7 @@ import type {
   ZonesResponse,
 } from '../../api/types';
 import { FssaiIcon } from '../../components/ui/FssaiIcon';
+import { notify } from '../../components/ui/notify';
 import { ChevronLeftIcon, ClockIcon, ShieldCheckIcon } from '../../components/ui/Icons';
 import {
   EmptyState,
@@ -42,10 +43,11 @@ import {
   writeStoredSessionId,
   type CheckoutDraft,
 } from './CustomerCartContext';
+import { forgetDeviceOrders } from './deviceOrders';
+import { DishPhoto } from './DishPhoto';
 import {
   COD_CAP_PAISE,
   DEFAULT_DELIVERY_FEE_PAISE,
-  DEFAULT_FREE_DELIVERY_PAISE,
   DEFAULT_MOV_PAISE,
   DPDP_CONSENT_VERSION,
   extractIndian10Digits,
@@ -375,9 +377,16 @@ export function CheckoutPage() {
   const primaryZone = zones[0] ?? null;
   const movPaise = primaryZone?.min_order_value_paise ?? DEFAULT_MOV_PAISE;
   const freeThresholdPaise =
-    primaryZone !== null ? primaryZone.free_delivery_above_paise : DEFAULT_FREE_DELIVERY_PAISE;
+    primaryZone?.free_delivery_above_paise ?? null; // the Admin's choice; unknown area, no promise (BD-132)
   const defaultFeePaise = primaryZone?.delivery_fee_paise ?? DEFAULT_DELIVERY_FEE_PAISE;
   const checkoutAllowed = availability?.checkout_allowed ?? true;
+
+  const say = (en: string, te: string) => (locale === 'te' ? te : en);
+
+  // The error box is at the top; the buttons are at the bottom of a long page: from there the message pops up (BD-132).
+  useEffect(() => {
+    if (errorBox && window.scrollY > 100) notify('customer', { id: 'checkout', tone: 'danger', title: errorBox.message, keep: false });
+  }, [errorBox]);
 
   const localityOptions = useMemo(() => {
     const names = new Set<string>(NALGONDA_LOCALITIES);
@@ -420,6 +429,7 @@ export function CheckoutPage() {
       // Ignore optional cookie logout errors.
     }
     clearCheckoutDraft();
+    forgetDeviceOrders();
     clearCart();
     writeStoredSessionId(null);
     writeStoredPaymentAttempt(null);
@@ -475,19 +485,19 @@ export function CheckoutPage() {
         code: 'DPDP_CONSENT_REQUIRED',
         message:
           locale === 'te'
-            ? 'కొనసాగడానికి దయచేసి DPDP సమ్మతి చెక్‌బాక్స్‌ను టిక్ చేయండి.'
-            : 'Please accept the DPDP consent notice to continue.',
+            ? 'కొనసాగడానికి దయచేసి కింద ఉన్న సమ్మతి బాక్స్‌ను టిక్ చేయండి.'
+            : 'Please tick the box that lets us use your details for this order.',
       });
       return;
     }
     if (!draft.customer_name.trim()) {
-      setErrorBox({ code: 'VALIDATION_ERROR', message: 'Please enter your name.' });
+      setErrorBox({ code: 'VALIDATION_ERROR', message: say('Please enter your name.', 'దయచేసి మీ పేరు రాయండి.') });
       return;
     }
     if (!isValidIndianMobile(draft.phone)) {
       setErrorBox({
         code: 'INVALID_PHONE_NUMBER',
-        message: 'Enter a valid 10-digit Indian mobile number.',
+        message: say('Enter your 10-digit mobile number.', 'మీ 10-అంకెల మొబైల్ నంబర్ రాయండి.'),
       });
       return;
     }
@@ -499,7 +509,10 @@ export function CheckoutPage() {
     ) {
       setErrorBox({
         code: 'VALIDATION_ERROR',
-        message: 'Please complete house number, street (3+ chars), and nearby landmark (3+ chars).',
+        message: say(
+          'Please fill in your house number, street and a landmark near you.',
+          'దయచేసి ఇంటి నంబర్, వీధి మరియు దగ్గరలోని ల్యాండ్‌మార్క్ రాయండి.',
+        ),
       });
       return;
     }
@@ -650,7 +663,7 @@ export function CheckoutPage() {
     if (!codUnlockedViaCookie && !turnstileToken) {
       setErrorBox({
         code: 'TURNSTILE_FAILED',
-        message: 'Please complete the human verification check first.',
+        message: say('Please wait for the security check above, then try again.', 'పై భద్రతా తనిఖీ పూర్తయ్యే వరకు ఆగి, మళ్లీ ప్రయత్నించండి.'),
       });
       return;
     }
@@ -725,7 +738,7 @@ export function CheckoutPage() {
     if (!/^\d{6}$/.test(otp)) {
       setErrorBox({
         code: 'INVALID_OTP',
-        message: 'Enter the 6-digit WhatsApp OTP.',
+        message: say('Enter the 6-digit code we sent you on WhatsApp.', 'WhatsApp లో వచ్చిన 6-అంకెల కోడ్ రాయండి.'),
       });
       return;
     }
@@ -803,7 +816,7 @@ export function CheckoutPage() {
     return (
       <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso">
         <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
-          <div className="mx-auto flex max-w-[390px] items-center justify-between gap-2">
+          <div className="mx-auto flex max-w-[640px] items-center justify-between gap-2">
             <Link href="/" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
               <ChevronLeftIcon size={20} />
               <span className="font-brand text-base font-bold">{copy.checkoutTitle}</span>
@@ -811,7 +824,7 @@ export function CheckoutPage() {
             <LanguageToggle />
           </div>
         </header>
-        <main className="mx-auto max-w-[390px] px-4 py-8">
+        <main className="mx-auto max-w-[640px] px-4 py-8">
           <EmptyState
             title={copy.emptyCartTitle}
             description={copy.emptyCartBody}
@@ -831,7 +844,7 @@ export function CheckoutPage() {
     >
       {/* Compact Dark Espresso Top Bar */}
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
-        <div className="mx-auto max-w-[390px]">
+        <div className="mx-auto max-w-[640px]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <button
@@ -878,7 +891,7 @@ export function CheckoutPage() {
 
       {availability && !checkoutAllowed ? (
         <div role="status" className="border-b border-antique-gold bg-soft-cream px-4 py-2.5">
-          <div className="mx-auto flex max-w-[390px] items-center gap-2 text-xs font-bold text-rust-brown">
+          <div className="mx-auto flex max-w-[640px] items-center gap-2 text-xs font-bold text-rust-brown">
             <ClockIcon size={16} className="shrink-0" />
             <span>
               {copy.storeClosedPrefix}{' '}
@@ -888,7 +901,7 @@ export function CheckoutPage() {
         </div>
       ) : null}
 
-      <div className="mx-auto max-w-[390px]">
+      <div className="mx-auto max-w-[640px]">
         {errorBox ? (
           <div className="px-4 pt-4 space-y-2">
             <ErrorBanner
@@ -931,9 +944,10 @@ export function CheckoutPage() {
                       isOos ? 'bg-danger-soft/70 -mx-2 px-2 rounded' : ''
                     }`}
                   >
-                    <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <FssaiIcon dietType={entry.diet_type} size={16} className="mt-0.5" />
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <DishPhoto url={entry.image_url} name={entry.name} alt="" size={56} eager />
                       <div className="min-w-0">
+                        <FssaiIcon dietType={entry.diet_type} size={14} />
                         <p className="telugu-leading m-0 text-sm font-bold text-dark-espresso">
                           {pickText(entry.name, entry.name_te)}{' '}
                           {entry.variant_label !== 'Standard' ? (
@@ -1043,8 +1057,12 @@ export function CheckoutPage() {
                   </span>
                 </div>
                 <p className="m-0 text-[11px] text-muted-ink tabular-nums">
-                  Min {formatInr(movPaise)} · Std {formatInr(defaultFeePaise)}
-                  {freeThresholdPaise ? ` below ${formatInr(freeThresholdPaise)}` : ''}
+                  {locale === 'te' ? 'కనీస ఆర్డర్' : 'Minimum order'} {formatInr(movPaise)}
+                  {freeThresholdPaise
+                    ? locale === 'te'
+                      ? ` · ${formatInr(freeThresholdPaise)} పైన ఉచిత డెలివరీ`
+                      : ` · Free delivery from ${formatInr(freeThresholdPaise)}`
+                    : ''}
                 </p>
               </div>
 
@@ -1318,7 +1336,7 @@ export function CheckoutPage() {
             {/* Full-Width Docked Dark Espresso Bar (in-flow below DPDP so zero form fields are obscured) */}
             <div className="mt-4 w-full border-t border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[0_-4px_18px_rgba(48,35,20,0.12)]">
               <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
-              <div className="mx-auto flex max-w-[390px] items-center justify-between gap-3 px-4 py-3">
+              <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3 px-4 py-3">
                 <div className="text-sm font-bold tabular-nums">
                   Total {activePricing ? formatInr(grandTotalPaise) : '—'}
                 </div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../../api/client';
+import { PlainMessage } from '../../api/friendlyError';
 import type { DailyLedgerResponse } from '../../api/types';
 import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { AdminSectionCard, PendingEndpointNotice } from './AdminUi';
@@ -92,8 +93,7 @@ export function AdminReportsPage() {
       }
 
       if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw new Error(text || `GST CSV export failed (${res.status})`);
+        throw new PlainMessage('The tax file could not be made. Please try again in a minute.');
       }
 
       const blob = await res.blob();

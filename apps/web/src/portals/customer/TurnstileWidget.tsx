@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/I18nProvider';
+import { formatApiError } from './format';
 import { loadTurnstileSdk } from './sdk';
 
 export interface TurnstileWidgetProps {
@@ -7,6 +9,9 @@ export interface TurnstileWidgetProps {
 }
 
 export function TurnstileWidget({ resetKey = 0, onToken }: TurnstileWidgetProps) {
+  const { locale } = useI18n();
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
@@ -33,7 +38,7 @@ export function TurnstileWidget({ resetKey = 0, onToken }: TurnstileWidgetProps)
       })
       .catch((err) => {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Unable to load verification');
+          setLoadError(formatApiError(err, localeRef.current).message);
         }
       });
 

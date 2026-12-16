@@ -360,7 +360,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
           offline_recorded_at: new Date().toISOString(),
           idempotencyKey: crypto.randomUUID(),
           status: 'REVOKED',
-          lastError: err.message,
+          lastError: extractDeliveryError(err, locale).message,
           queued_at: new Date().toISOString(),
         });
         await reloadOfflineQueue();
@@ -380,7 +380,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
   if (session.status === 'loading') {
     return (
       <div className="min-h-screen w-full bg-royal-ivory px-4 py-6">
-        <div className="mx-auto max-w-[390px] space-y-3">
+        <div className="mx-auto max-w-[640px] space-y-3">
           <SkeletonCard lines={3} />
           <SkeletonCard lines={3} />
         </div>
@@ -391,7 +391,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
   if (session.status === 'forbidden') {
     return (
       <div className="min-h-screen w-full bg-royal-ivory px-4 py-10 text-dark-espresso">
-        <div className="mx-auto max-w-[390px] rounded-[12px] border-2 border-non-veg-red bg-crisp-white p-5 space-y-4">
+        <div className="mx-auto max-w-[640px] rounded-[12px] border-2 border-non-veg-red bg-crisp-white p-5 space-y-4">
           <h1 className="m-0 font-brand text-xl font-bold text-dark-espresso">Access Restricted</h1>
           <p className="m-0 text-sm text-muted-ink">
             This Delivery Boy PWA is restricted to DELIVERY_BOY accounts.
@@ -411,7 +411,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
   if (session.status === 'error' || !session.user) {
     return (
       <div className="min-h-screen w-full bg-royal-ivory px-4 py-8">
-        <div className="mx-auto max-w-[390px]">
+        <div className="mx-auto max-w-[640px]">
           <ErrorBanner
             message={session.error ?? 'Unable to verify rider session'}
             onRetry={() => void session.refresh()}
@@ -427,7 +427,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso flex flex-col">
       {/* 1. Compact Dark Espresso Rider Header */}
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso text-royal-ivory">
-        <div className="mx-auto max-w-[390px] px-4 py-2.5 space-y-2">
+        <div className="mx-auto max-w-[640px] px-4 py-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="font-brand text-[15px] font-bold tracking-normal text-champagne-gold whitespace-nowrap">
@@ -494,7 +494,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
       </header>
 
       {/* Network & SSE Banners */}
-      <div className="mx-auto w-full max-w-[390px]">
+      <div className="mx-auto w-full max-w-[640px]">
         {!isOnline ? <OfflineBanner variant="rider" /> : null}
         {isOnline ? (
           <SseStatusBanner
@@ -506,7 +506,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[390px] flex-1 px-4 py-4 space-y-4">
+      <main className="mx-auto w-full max-w-[640px] flex-1 px-4 py-4 space-y-4">
         {view === 'history' ? (
           <DeliveryHistoryPage />
         ) : (

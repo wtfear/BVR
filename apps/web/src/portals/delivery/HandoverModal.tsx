@@ -225,7 +225,7 @@ export function HandoverModal({
         confirmCashKeyRef.current = null;
       }
       if (err.code === 'ASSIGNMENT_REVOKED') {
-        await handleAssignmentRevoked(err.message);
+        await handleAssignmentRevoked(extractDeliveryError(err, locale).message);
         return;
       }
       if (err.code === 'VERSION_CONFLICT') {
@@ -266,7 +266,7 @@ export function HandoverModal({
         qrKeyRef.current = null;
       }
       if (err instanceof ApiClientError && err.code === 'ASSIGNMENT_REVOKED') {
-        await handleAssignmentRevoked(err.message);
+        await handleAssignmentRevoked(extractDeliveryError(err, locale).message);
         return;
       }
       if (err instanceof ApiClientError && err.code === 'VERSION_CONFLICT') {
@@ -364,7 +364,7 @@ export function HandoverModal({
         switchCashKeyRef.current = null;
       }
       if (err.code === 'ASSIGNMENT_REVOKED') {
-        await handleAssignmentRevoked(err.message);
+        await handleAssignmentRevoked(extractDeliveryError(err, locale).message);
         return;
       }
       if (err.code === 'VERSION_CONFLICT') {
@@ -460,7 +460,7 @@ export function HandoverModal({
         setDigits([]);
         setCurrentBag((prev) => ({ ...prev, status: 'OTP_LOCKED', otp_attempts_left: 0 }));
       } else if (err.code === 'ASSIGNMENT_REVOKED') {
-        await handleAssignmentRevoked(err.message);
+        await handleAssignmentRevoked(extractDeliveryError(err, locale).message);
         return;
       } else if (err.code === 'VERSION_CONFLICT') {
         await onBagUpdated();
@@ -502,7 +502,7 @@ export function HandoverModal({
         failureKeyRef.current = null;
       }
       if (err instanceof ApiClientError && err.code === 'ASSIGNMENT_REVOKED') {
-        await handleAssignmentRevoked(err.message);
+        await handleAssignmentRevoked(extractDeliveryError(err, locale).message);
         return;
       }
       setErrorBox(extractDeliveryError(err, locale));
@@ -520,7 +520,7 @@ export function HandoverModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="handover-modal-title"
-        className="flex h-full w-full max-w-[390px] flex-col bg-royal-ivory text-dark-espresso"
+        className="flex h-full w-full max-w-[640px] flex-col bg-royal-ivory text-dark-espresso"
       >
         {/* Wizard Header */}
         <header className="border-b border-antique-gold bg-dark-espresso px-4 py-2.5 text-royal-ivory">
@@ -575,7 +575,6 @@ export function HandoverModal({
               role="alert"
               className="rounded-lg border-2 border-non-veg-red bg-danger-soft px-3.5 py-2.5 text-xs font-bold text-dark-espresso"
             >
-              {errorBox.code ? `[${errorBox.code}] ` : ''}
               {errorBox.message}
             </div>
           ) : null}

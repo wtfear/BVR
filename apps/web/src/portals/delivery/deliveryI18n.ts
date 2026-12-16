@@ -1,4 +1,5 @@
 import { ApiClientError } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
 import type { Locale } from '../../i18n/I18nProvider';
 
 export function formatInr(paise: number): string {
@@ -118,53 +119,21 @@ export function isTransientDeliveryError(err: unknown): boolean {
   return true;
 }
 
+const RIDER_ERRORS_TE = {
+  INVALID_OTP: 'తప్పు PIN. దయచేసి కస్టమర్‌తో 4-అంకెల పిన్ నిర్ధారించండి.',
+  INVALID_OTP_CASH_RECORDED: 'నగదు సేకరణ నమోదైంది! కానీ PIN తప్పు — సరైన PIN మళ్లీ నమోదు చేయండి.',
+  OTP_LOCKED: '5 తప్పు ప్రయత్నాల తర్వాత PIN లాక్ అయింది. కౌంటర్‌కు కాల్ చేయండి.',
+  ASSIGNMENT_REVOKED: 'మీరు ఆఫ్‌లైన్‌లో ఉన్నప్పుడు కౌంటర్ ఈ ఆర్డర్‌ను వేరే వారికి ఇచ్చింది.',
+} as const;
+
 export function extractDeliveryError(err: unknown, locale: Locale): {
   code?: string;
   message: string;
   attemptsRemaining?: number;
 } {
-  if (err instanceof ApiClientError) {
-    const remaining =
-      typeof err.details?.attempts_remaining === 'number'
-        ? err.details.attempts_remaining
-        : undefined;
-
-    if (locale === 'te') {
-      switch (err.code) {
-        case 'INVALID_OTP':
-          return {
-            code: err.code,
-            message: 'తప్పు PIN. దయచేసి కస్టమర్‌తో 4-అంకెల పిన్ నిర్ధారించండి.',
-            attemptsRemaining: remaining,
-          };
-        case 'INVALID_OTP_CASH_RECORDED':
-          return {
-            code: err.code,
-            message: 'నగదు సేకరణ నమోదైంది! కానీ PIN తప్పు — సరైన PIN మళ్లీ నమోదు చేయండి.',
-            attemptsRemaining: remaining,
-          };
-        case 'OTP_LOCKED':
-          return {
-            code: err.code,
-            message: '5 తప్పు ప్రయత్నాల తర్వాత PIN లాక్ అయింది. కౌంటర్‌కు కాల్ చేయండి.',
-          };
-        case 'ASSIGNMENT_REVOKED':
-          return {
-            code: err.code,
-            message: 'మీరు ఆఫ్‌లైన్‌లో ఉన్నప్పుడు కౌంటర్ ఈ ఆర్డర్‌ను వేరే వారికి ఇచ్చింది.',
-          };
-        default:
-          break;
-      }
-    }
-    return { code: err.code, message: err.message, attemptsRemaining: remaining };
-  }
-  if (err instanceof Error) {
-    return { message: err.message };
-  }
-  return {
-    message: locale === 'te' ? 'అనుకోని లోపం జరిగింది.' : 'Unexpected delivery error.',
-  };
+  const said = friendlyError(err, locale, locale === 'te' ? RIDER_ERRORS_TE : undefined);
+  const left = err instanceof ApiClientError ? err.details?.attempts_remaining : undefined;
+  return typeof left === 'number' ? { ...said, attemptsRemaining: left } : said;
 }
 
 export const DELIVERY_COPY = {

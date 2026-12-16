@@ -137,7 +137,7 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
         <OrderTrackerPage orderId="not-a-uuid" />
       </I18nProvider>,
     );
-    expect(screen.getByText(/Invalid order tracking link\./i)).toBeInTheDocument();
+    expect(screen.getByText(/This order link is not complete/i)).toBeInTheDocument();
     expect(getSpy).not.toHaveBeenCalled();
     unmount();
 

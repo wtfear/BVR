@@ -1,5 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { SkeletonCard } from '../../components/ui/StatePrimitives';
+import { PopupMessages } from '../../components/ui/PopupMessages';
+import { CookieNotice } from './CookieNotice';
 import { CustomerCartProvider } from './CustomerCartContext';
 import { CustomerMenuPage } from './CustomerMenuPage';
 import type { LegalPageView } from './LegalPages';
@@ -36,7 +38,7 @@ const LegalPages = lazy(() =>
 function CustomerSubFallback() {
   return (
     <div className="min-h-screen w-full bg-royal-ivory px-4 py-8">
-      <div className="mx-auto max-w-[390px]">
+      <div className="mx-auto max-w-[640px]">
         <SkeletonCard lines={3} />
       </div>
     </div>
@@ -46,6 +48,8 @@ function CustomerSubFallback() {
 export default function CustomerPortal({ view, orderId }: CustomerPortalProps) {
   return (
     <CustomerCartProvider>
+      <PopupMessages scope="customer" />
+      {view === 'menu' || view === 'checkout' ? <CookieNotice /> : null}
       {view === 'menu' ? (
         <CustomerMenuPage />
       ) : (

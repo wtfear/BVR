@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AddressLabel, DietType } from '../../api/types';
+import type { AddressLabel, DietType, MenuItem, MenuVariant } from '../../api/types';
 
 export interface CartItemEntry {
   variant_id: string;
@@ -17,7 +17,24 @@ export interface CartItemEntry {
   variant_label_te: string | null;
   diet_type: DietType;
   unit_price_paise: number;
+  /** For the checkout line; absent in carts saved before BD-132. */
+  image_url?: string | null;
   qty: number;
+}
+
+/** What the cart keeps of a dish and the chosen portion. */
+export function toCartEntry(item: MenuItem, variant: MenuVariant): Omit<CartItemEntry, 'qty'> {
+  return {
+    variant_id: variant.id,
+    item_id: item.id,
+    name: item.name,
+    name_te: item.name_te,
+    variant_label: variant.label,
+    variant_label_te: variant.label_te,
+    diet_type: item.diet_type,
+    unit_price_paise: variant.price_paise,
+    image_url: item.image_url,
+  };
 }
 
 export interface CheckoutDraft {

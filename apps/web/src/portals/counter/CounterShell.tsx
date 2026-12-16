@@ -6,6 +6,7 @@ import { AlertTriangleIcon } from '../../components/ui/Icons';
 import { SseStatusBanner } from '../../components/ui/StatePrimitives';
 import { useI18n } from '../../i18n/I18nProvider';
 import { useCounter } from './CounterContext';
+import { extractCounterError } from './counterFormat';
 import { QuickOosDrawer } from './QuickOosDrawer';
 
 export type CounterTab = 'board' | 'settlements' | 'menu' | 'history';
@@ -59,7 +60,7 @@ export function CounterShell({
       );
       dismissKotAlert(orderId);
     } catch (err) {
-      setAlertError(err instanceof Error ? err.message : 'KOT reprint request failed');
+      setAlertError(extractCounterError(err).message);
     } finally {
       setReprintBusyOrder(null);
     }

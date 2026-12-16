@@ -221,24 +221,18 @@ export function ErrorBanner({
 }: ErrorBannerProps) {
   const { t } = useI18n();
 
+  // The code is for support only: it is never printed (owner 2026-12-16, BD-132).
   return (
     <div
       role="alert"
+      data-error-code={code}
       className={`rounded-[10px] border-2 border-non-veg-red bg-danger-soft px-4 py-3 text-dark-espresso ${className}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
           <AlertTriangleIcon size={18} className="mt-0.5 shrink-0 text-non-veg-red" />
           <div className="text-sm">
-            <p className="m-0 font-bold text-non-veg-red">
-              {t('errorPrefix')}
-              {code ? (
-                <span className="ml-2 inline-block rounded bg-non-veg-red px-1.5 py-0.5 font-mono text-[11px] font-bold text-crisp-white tabular-nums">
-                  {code}
-                </span>
-              ) : null}
-            </p>
-            <p className="mt-1 mb-0 font-medium text-dark-espresso">{message}</p>
+            <p className="m-0 font-semibold text-dark-espresso">{message}</p>
           </div>
         </div>
         {onRetry ? (

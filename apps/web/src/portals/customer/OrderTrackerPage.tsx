@@ -21,6 +21,7 @@ import {
   OfflineBanner,
   SkeletonCard,
 } from '../../components/ui/StatePrimitives';
+import { notify } from '../../components/ui/notify';
 import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import {
   extractIndian10Digits,
@@ -29,8 +30,10 @@ import {
   isValidIndianMobile,
   isValidUuid,
 } from './format';
+import { rememberDeviceOrder } from './deviceOrders';
 import { merchantSupportPhone } from './merchantEnv';
 import { PopularDishes } from './PopularDishes';
+import { STAGE_WORDS } from './stageWords';
 
 const supportPhone = merchantSupportPhone();
 import { TurnstileWidget } from './TurnstileWidget';
@@ -110,6 +113,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
   const searchStr = useSearch();
   const statusToken = new URLSearchParams(searchStr).get('t') ?? '';
   const validOrderId = isValidUuid(orderId);
+  const say = (en: string, te: string) => (locale === 'te' ? te : en);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -141,6 +145,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
   const [submittedRating, setSubmittedRating] = useState<RatingResponse | null>(null);
 
   const pollTimerRef = useRef<number | null>(null);
+  const lastStageRef = useRef<PublicStage | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -190,7 +195,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
           message:
             locale === 'te'
               ? 'చెల్లని ఆర్డర్ లింక్. WhatsApp లోని పూర్తి లింక్‌ను తనిఖీ చేయండి.'
-              : 'Invalid order tracking link.',
+              : 'This order link is not complete. Open the full link we sent you on WhatsApp.',
         });
         return;
       }
@@ -201,6 +206,23 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
           `/orders/${encodeURIComponent(orderId)}/public-status${tokenQuery}`,
           { staffAuth: false },
         );
+        rememberDeviceOrder({
+          order_id: orderId,
+          display_code: res.display_code,
+          total_paise: res.total_paise,
+          stage: res.public_stage,
+        });
+        // Only a change seen on this page pops up: not the first look, not the same stage again.
+        if (lastStageRef.current !== null && lastStageRef.current !== res.public_stage) {
+          const bad = res.public_stage === 'CANCELLED' || res.public_stage === 'FAILED';
+          notify('customer', {
+            id: `order-${orderId}`,
+            tone: bad ? 'danger' : res.public_stage === 'DELIVERED' ? 'success' : 'info',
+            title: `${STAGE_WORDS[res.public_stage][locale]} · ${res.display_code}`,
+            keep: false,
+          });
+        }
+        lastStageRef.current = res.public_stage;
         setPublicStatus(res);
         setStatusError(null);
         setLastFetchedAt(Date.now());
@@ -214,7 +236,19 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
           setPinAuthRequired(false);
         }
       } catch (err) {
-        setStatusError(formatApiError(err, locale));
+        // From "My Orders" there is no private link in the address: after a day only the WhatsApp link opens it.
+        const needsLink = !tokenQuery && err instanceof ApiClientError && err.code === 'NOT_FOUND';
+        setStatusError(
+          needsLink
+            ? {
+                code: err.code,
+                message:
+                  locale === 'te'
+                    ? 'ఈ ఆర్డర్ చూడటానికి WhatsApp లో మేము పంపిన లింక్ తెరవండి.'
+                    : 'To see this order, open the link we sent you on WhatsApp.',
+              }
+            : formatApiError(err, locale),
+        );
       } finally {
         if (isInitial) setLoading(false);
       }
@@ -273,14 +307,14 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     if (!isValidIndianMobile(reauthPhone)) {
       setReauthError({
         code: 'INVALID_PHONE_NUMBER',
-        message: 'Enter the 10-digit mobile number used for this order.',
+        message: say('Enter the mobile number used for this order.', 'ఈ ఆర్డర్‌కు వాడిన మొబైల్ నంబర్ రాయండి.'),
       });
       return;
     }
     if (!turnstileToken) {
       setReauthError({
         code: 'TURNSTILE_FAILED',
-        message: 'Please complete the human verification check.',
+        message: say('Please wait for the security check, then try again.', 'భద్రతా తనిఖీ పూర్తయ్యే వరకు ఆగి, మళ్లీ ప్రయత్నించండి.'),
       });
       return;
     }
@@ -321,13 +355,13 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     setReauthError(null);
     const cleanOtp = reauthOtp.replace(/\D/g, '');
     if (!/^\d{6}$/.test(cleanOtp)) {
-      setReauthError({ code: 'INVALID_OTP', message: 'Enter the 6-digit WhatsApp OTP.' });
+      setReauthError({ code: 'INVALID_OTP', message: say('Enter the 6-digit code we sent you on WhatsApp.', 'WhatsApp లో వచ్చిన 6-అంకెల కోడ్ రాయండి.') });
       return;
     }
     if (!turnstileToken) {
       setReauthError({
         code: 'TURNSTILE_FAILED',
-        message: 'Complete the verification check before verifying your OTP.',
+        message: say('Please wait for the security check, then try again.', 'భద్రతా తనిఖీ పూర్తయ్యే వరకు ఆగి, మళ్లీ ప్రయత్నించండి.'),
       });
       return;
     }
@@ -411,7 +445,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso print:bg-white">
       {/* Compact Dark Espresso Header (hidden on print) */}
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory print:hidden">
-        <div className="mx-auto max-w-[390px]">
+        <div className="mx-auto max-w-[640px]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Link
@@ -442,7 +476,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
 
       {!isOnline ? <OfflineBanner className="print:hidden" /> : null}
 
-      <main className="mx-auto max-w-[390px] px-4 py-4 space-y-4 print:max-w-none print:p-0">
+      <main className="mx-auto max-w-[640px] px-4 py-4 space-y-4 print:max-w-none print:p-0">
         {loading ? (
           <div className="space-y-4">
             <SkeletonCard lines={4} />
@@ -469,7 +503,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                     : 'bg-veg-green'
                     }`}
                 >
-                  {publicStatus.public_stage.replace(/_/g, ' ')}
+                  {STAGE_WORDS[publicStatus.public_stage][locale]}
                 </span>
 
                 {!isTerminal && publicStatus.estimated_delivery_min ? (

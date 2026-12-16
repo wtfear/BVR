@@ -8,7 +8,7 @@ import { apiClient } from '../../api/client';
 import type { MenuItem, MenuResponse, PopularMenuResponse } from '../../api/types';
 import { FssaiIcon } from '../../components/ui/FssaiIcon';
 import { useI18n } from '../../i18n/I18nProvider';
-import { formatInr } from './format';
+import { formatInr, imageSized } from './format';
 
 export function PopularDishes() {
   const { locale } = useI18n();
@@ -47,7 +47,7 @@ export function PopularDishes() {
           return (
             <li key={d.id} className="overflow-hidden rounded-lg border border-antique-gold/35 bg-warm-ivory">
               {d.image_url ? (
-                <img src={d.image_url} alt="" loading="lazy" className="h-24 w-full object-cover" />
+                <img src={imageSized(d.image_url, 176, 96)} alt="" loading="lazy" decoding="async" className="h-24 w-full object-cover" />
               ) : null}
               <div className="p-2">
                 <p className="m-0 flex items-start gap-1.5 text-sm font-bold text-dark-espresso">

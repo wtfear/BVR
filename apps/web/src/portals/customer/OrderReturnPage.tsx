@@ -313,7 +313,7 @@ export function OrderReturnPage() {
   return (
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso">
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
-        <div className="mx-auto flex max-w-[390px] items-center justify-between gap-2">
+        <div className="mx-auto flex max-w-[640px] items-center justify-between gap-2">
           <Link href="/checkout" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
             <ChevronLeftIcon size={20} />
             <span className="font-brand text-base font-bold">{copy.returnTitle}</span>
@@ -322,7 +322,7 @@ export function OrderReturnPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[390px] px-4 py-6 space-y-4">
+      <main className="mx-auto max-w-[640px] px-4 py-6 space-y-4">
         {errorBox ? (
           <ErrorBanner
             code={errorBox.code}

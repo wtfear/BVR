@@ -1,4 +1,4 @@
-import { ApiClientError } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
 
 export function formatInr(paise: number, showDecimalsWhenExact = false): string {
   const abs = Math.abs(paise);
@@ -71,11 +71,5 @@ export function formatMmSs(totalSec: number): string {
 }
 
 export function extractCounterError(err: unknown): { code?: string; message: string } {
-  if (err instanceof ApiClientError) {
-    return { code: err.code, message: err.message };
-  }
-  if (err instanceof Error) {
-    return { message: err.message };
-  }
-  return { message: 'Unexpected counter error' };
+  return friendlyError(err);
 }

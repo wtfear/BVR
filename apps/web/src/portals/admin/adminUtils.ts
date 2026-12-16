@@ -1,4 +1,5 @@
 import { ApiClientError } from '../../api/client';
+import { friendlyError, PlainMessage } from '../../api/friendlyError';
 import type { PrintSlipConfig } from '../../api/types';
 
 /** The Admin views. Defined here, not in index.tsx, so AdminShell need not import index (no cycle). */
@@ -88,18 +89,8 @@ export function extractAdminError(err: unknown): {
   retryable?: boolean;
   message: string;
 } {
-  if (err instanceof ApiClientError) {
-    return {
-      code: err.code,
-      status: err.status,
-      retryable: err.retryable,
-      message: err.message,
-    };
-  }
-  if (err instanceof Error) {
-    return { message: err.message };
-  }
-  return { message: 'Unexpected Admin API error' };
+  const said = friendlyError(err);
+  return err instanceof ApiClientError ? { ...said, status: err.status, retryable: err.retryable } : said;
 }
 
 /**
@@ -202,7 +193,7 @@ export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
  */
 export async function prepareMenuWebpUpload(file: File): Promise<File> {
   if (!file.type.startsWith('image/')) {
-    throw new Error('Please choose an image file (.webp, .jpg, or .png).');
+    throw new PlainMessage('Please choose a photo (JPG, PNG or WebP).');
   }
 
   // If browser-created canvas can convert, scale-cover into 600x400 WebP.
@@ -211,7 +202,7 @@ export async function prepareMenuWebpUpload(file: File): Promise<File> {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Could not decode selected image.'));
+      el.onerror = () => reject(new PlainMessage('This photo could not be opened. Please choose another one.'));
       el.src = objectUrl;
     });
 
@@ -223,7 +214,7 @@ export async function prepareMenuWebpUpload(file: File): Promise<File> {
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       if (file.type === 'image/webp' && file.size <= 2 * 1024 * 1024) return file;
-      throw new Error('Browser canvas unavailable for WebP conversion.');
+      throw new PlainMessage('This browser could not prepare the photo. Please use Chrome or Edge.');
     }
 
     const srcRatio = img.width / img.height;
@@ -256,10 +247,10 @@ export async function prepareMenuWebpUpload(file: File): Promise<File> {
 
     if (!blob || blob.type !== 'image/webp') {
       if (file.type === 'image/webp' && file.size <= 2 * 1024 * 1024) return file;
-      throw new Error('Could not encode image to WebP in this browser; please upload a .webp file.');
+      throw new PlainMessage('This browser could not prepare the photo. Please use Chrome or Edge.');
     }
     if (blob.size > 2 * 1024 * 1024) {
-      throw new Error('Compressed WebP still exceeds 2 MB limit.');
+      throw new PlainMessage('This photo is too big. Please choose a smaller one.');
     }
 
     const base = file.name.replace(/\.[^.]+$/, '') || 'dish';

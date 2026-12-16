@@ -1,4 +1,5 @@
 // Lazy external SDK loaders (Cashfree JS v3 & Cloudflare Turnstile) — never loaded on Menu `/` mount.
+import { PlainMessage } from '../../api/friendlyError';
 
 export interface CashfreeInstance {
   checkout: (options: {
@@ -29,11 +30,17 @@ declare global {
   }
 }
 
+const blocked = () =>
+  new PlainMessage(
+    'We could not load the secure page. Check your internet, refresh this page and try again.',
+    'సురక్షిత పేజీ లోడ్ కాలేదు. ఇంటర్నెట్ చూసి, పేజీని రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.',
+  );
+
 const scriptCache = new Map<string, Promise<void>>();
 
 function loadExternalScript(src: string): Promise<void> {
   if (typeof document === 'undefined') {
-    return Promise.reject(new Error('Browser DOM unavailable'));
+    return Promise.reject(blocked());
   }
   const cached = scriptCache.get(src);
   if (cached) return cached;
@@ -46,7 +53,7 @@ function loadExternalScript(src: string): Promise<void> {
         return;
       }
       existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true });
+      existing.addEventListener('error', () => reject(blocked()), { once: true });
       return;
     }
 
@@ -60,7 +67,7 @@ function loadExternalScript(src: string): Promise<void> {
     };
     script.onerror = () => {
       scriptCache.delete(src);
-      reject(new Error(`Failed to load ${src}`));
+      reject(blocked());
     };
     document.head.appendChild(script);
   });
@@ -72,7 +79,7 @@ function loadExternalScript(src: string): Promise<void> {
 export async function launchCashfreeCheckout(paymentSessionId: string): Promise<void> {
   await loadExternalScript('https://sdk.cashfree.com/js/v3/cashfree.js');
   if (!window.Cashfree) {
-    throw new Error('Cashfree SDK unavailable');
+    throw blocked();
   }
   const rawMode = import.meta.env.VITE_CASHFREE_MODE;
   const mode: 'sandbox' | 'production' = rawMode === 'production' ? 'production' : 'sandbox';
@@ -82,14 +89,17 @@ export async function launchCashfreeCheckout(paymentSessionId: string): Promise<
     redirectTarget: '_self',
   });
   if (result && typeof result === 'object' && 'error' in result && result.error?.message) {
-    throw new Error(result.error.message);
+    throw new PlainMessage(
+      'The payment page could not open. Please try again.',
+      'చెల్లింపు పేజీ తెరుచుకోలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.',
+    );
   }
 }
 
 export async function loadTurnstileSdk(): Promise<TurnstileApi> {
   await loadExternalScript('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
   if (!window.turnstile) {
-    throw new Error('Turnstile verification script unavailable');
+    throw blocked();
   }
   return window.turnstile;
 }

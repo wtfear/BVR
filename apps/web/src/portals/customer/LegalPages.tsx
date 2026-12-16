@@ -188,8 +188,8 @@ export function LegalPages({ view, prerendered = false }: { view: LegalPageView;
                   <strong>Pricing, MOV &amp; Fees:</strong> Menu prices are listed in Indian Rupees
                   (<code>₹</code>) inclusive of applicable 5% restaurant GST (where registered under
                   regular scheme). Minimum Order Value is <strong>₹149</strong> (excluding delivery
-                  fee). Standard delivery fee is <strong>₹25</strong>, waived automatically on item
-                  subtotals of <strong>₹399</strong> or above (subject to zone configuration).
+                  fee). The delivery fee (normally <strong>₹25</strong>) depends on the delivery area and
+                  is shown in your cart before you pay.
                   Maximum online order value is <strong>₹5,000</strong>.
                 </li>
                 <li className="tabular-nums">

@@ -1,4 +1,5 @@
 import { ApiClientError } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
 import type { Locale } from '../../i18n/I18nProvider';
 
 export function formatIstClock(nowMs: number): string {
@@ -57,22 +58,12 @@ export function isTransientKdsError(err: unknown): boolean {
   return true;
 }
 
+const KDS_ERRORS_TE = {
+  VERSION_CONFLICT: 'ఈ ఆర్డర్ స్థితి ఇప్పుడే మారింది. తాజా వివరాలను లోడ్ చేస్తున్నాము.',
+} as const;
+
 export function extractKdsError(err: unknown, locale: Locale): { code?: string; message: string } {
-  if (err instanceof ApiClientError) {
-    if (locale === 'te' && err.code === 'VERSION_CONFLICT') {
-      return {
-        code: err.code,
-        message: 'ఈ ఆర్డర్ స్థితి ఇప్పుడే మారింది. తాజా వివరాలను లోడ్ చేస్తున్నాము.',
-      };
-    }
-    return { code: err.code, message: err.message };
-  }
-  if (err instanceof Error) {
-    return { message: err.message };
-  }
-  return {
-    message: locale === 'te' ? 'అనుకోని లోపం జరిగింది.' : 'Unexpected kitchen display error.',
-  };
+  return friendlyError(err, locale, locale === 'te' ? KDS_ERRORS_TE : undefined);
 }
 
 export const KDS_COPY = {

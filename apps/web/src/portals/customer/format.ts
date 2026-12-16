@@ -1,11 +1,11 @@
 import type { ErrorCode } from '@bvr/contracts/types';
 import { ApiClientError } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
 import type { Locale } from '../../i18n/I18nProvider';
 
 export const COD_CAP_PAISE = 150_000; // ₹1,500 statutory COD ceiling
 export const DEFAULT_MOV_PAISE = 14_900; // ₹149 fallback before /api/zones resolves
 export const DEFAULT_DELIVERY_FEE_PAISE = 2_500; // ₹25 fallback
-export const DEFAULT_FREE_DELIVERY_PAISE = 39_900; // ₹399 fallback
 export const DPDP_CONSENT_VERSION = 'v1.0';
 
 /** Format integer paise into crisp INR string (e.g. 29000 -> "₹290", 2524 -> "₹25.24"). */
@@ -18,6 +18,18 @@ export function formatInr(paise: number, showDecimalsWhenExact = false): string 
     maximumFractionDigits: hasPaise || showDecimalsWhenExact ? 2 : 0,
   });
   return `${paise < 0 ? '-' : ''}₹${formatted}`;
+}
+
+/**
+ * Menu photos are stored as one 800 px Cloudinary address. Ask for the size the screen shows, at about 2.3 device
+ * pixels per CSS pixel: an 88 px tile is 5-13 KB instead of 60-130 KB (BD-132). Any other address is left alone.
+ */
+export function imageSized(url: string, cssWidth: number, cssHeight: number): string {
+  const px = (n: number) => Math.round((n * 2.27) / 10) * 10;
+  return url.replace(
+    /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/f_auto,q_auto,)c_limit,w_\d+\//,
+    `$1c_fill,w_${px(cssWidth)},h_${px(cssHeight)}/`,
+  );
 }
 
 /** Normalize Indian mobile input to 10 digits for display/validation. */
@@ -129,21 +141,11 @@ const TE_ERROR_COPY: Record<Exclude<ErrorCode, StaffOnlyErrorCode>, string> = {
   INTERNAL_ERROR: 'మా వైపు ఏదో లోపం జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి.',
 };
 
-function hasTelugu(code: string): code is keyof typeof TE_ERROR_COPY {
-  return Object.prototype.hasOwnProperty.call(TE_ERROR_COPY, code);
-}
+/** The API's English for this code is written for the rider; a customer types their own WhatsApp code (BD-132). */
+const EN_ERROR_COPY = {
+  INVALID_OTP: 'That code is not correct. Enter the 6-digit code we sent you on WhatsApp.',
+} as const;
 
 export function formatApiError(err: unknown, locale: Locale): { code?: string; message: string } {
-  if (err instanceof ApiClientError) {
-    if (locale === 'te' && hasTelugu(err.code)) return { code: err.code, message: TE_ERROR_COPY[err.code] };
-    if (err.message) return { code: err.code, message: err.message };
-  } else if (err instanceof Error && err.message) {
-    return { message: err.message };
-  }
-  return {
-    message:
-      locale === 'te'
-        ? 'ఏదో లోపం జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి.'
-        : 'Something went wrong. Please try again.',
-  };
+  return friendlyError(err, locale, locale === 'te' ? TE_ERROR_COPY : EN_ERROR_COPY);
 }

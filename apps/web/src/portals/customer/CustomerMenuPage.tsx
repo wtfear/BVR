@@ -3,6 +3,7 @@ import { Link, useLocation } from 'wouter';
 import { apiClient } from '../../api/client';
 import type {
   CustomerMeResponse,
+  DietType,
   MenuItem,
   MenuResponse,
   MenuVariant,
@@ -11,7 +12,7 @@ import type {
   ZonesResponse,
 } from '../../api/types';
 import { FssaiIcon } from '../../components/ui/FssaiIcon';
-import { ClockIcon, ReceiptIcon } from '../../components/ui/Icons';
+import { CartIcon, ClockIcon, ReceiptIcon } from '../../components/ui/Icons';
 import {
   EmptyState,
   ErrorBanner,
@@ -21,10 +22,10 @@ import {
 import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { formatNextOpenIst } from '../../i18n/nextOpenTime';
 import { CUSTOMER_COPY } from './copy';
-import { useCustomerCart } from './CustomerCartContext';
+import { toCartEntry, useCustomerCart } from './CustomerCartContext';
+import { DishPhoto } from './DishPhoto';
 import {
   DEFAULT_DELIVERY_FEE_PAISE,
-  DEFAULT_FREE_DELIVERY_PAISE,
   DEFAULT_MOV_PAISE,
   formatApiError,
   formatInr,
@@ -35,6 +36,26 @@ import { PortionSheet } from './PortionSheet';
 const MyOrdersDrawer = lazy(() =>
   import('./MyOrdersDrawer').then((m) => ({ default: m.MyOrdersDrawer })),
 );
+
+const DIET_FILTERS = [
+  { key: 'VEG', en: 'Veg', te: 'శాకాహారం' },
+  { key: 'NON_VEG', en: 'Non-veg', te: 'మాంసాహారం' },
+  { key: 'EGG', en: 'Egg', te: 'గుడ్డు' },
+] as const satisfies ReadonlyArray<{ key: DietType; en: string; te: string }>;
+/** By the cheapest portion, in paise. */
+const PRICE_BANDS = [
+  { key: 'low', en: 'Under ₹150', te: '₹150 లోపు', min: 0, max: 14_999 },
+  { key: 'mid', en: '₹150–₹300', te: '₹150–₹300', min: 15_000, max: 30_000 },
+  { key: 'high', en: 'Above ₹300', te: '₹300 పైన', min: 30_001, max: Number.MAX_SAFE_INTEGER },
+] as const;
+type PriceBandKey = (typeof PRICE_BANDS)[number]['key'];
+
+const chipClass = (on: boolean) =>
+  `telugu-leading inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-bold whitespace-nowrap ${
+    on
+      ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
+      : 'border-antique-gold/60 bg-crisp-white text-dark-espresso hover:bg-soft-cream'
+  }`;
 
 function formatOpenTimeIst(raw: string): string {
   const trimmed = formatNextOpenIst(raw);
@@ -65,7 +86,15 @@ export function CustomerMenuPage() {
   );
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [vegOnly, setVegOnly] = useState(false);
+  const [diets, setDiets] = useState<readonly DietType[]>([]);
+  const [priceBand, setPriceBand] = useState<PriceBandKey | null>(null);
+  const filtersOn = diets.length > 0 || priceBand !== null;
+  const clearFilters = () => {
+    setSearchQuery('');
+    setDiets([]);
+    setPriceBand(null);
+    setActiveCategoryId('ALL');
+  };
   const [activeCategoryId, setActiveCategoryId] = useState<string>('ALL');
   const [selectedPortions, setSelectedPortions] = useState<Record<string, string>>({});
   const [sheetState, setSheetState] = useState<{ item: MenuItem; variantId?: string } | null>(null);
@@ -115,18 +144,23 @@ export function CustomerMenuPage() {
   const isClosingSoon = availability?.state === 'CLOSING_SOON';
   const movPaise = primaryZone?.min_order_value_paise ?? DEFAULT_MOV_PAISE;
   const deliveryFeePaise = primaryZone?.delivery_fee_paise ?? DEFAULT_DELIVERY_FEE_PAISE;
-  const freeThresholdPaise =
-    primaryZone !== null ? primaryZone.free_delivery_above_paise : DEFAULT_FREE_DELIVERY_PAISE;
+  // Free delivery is the Admin's choice per area; until the area is known, nothing is promised (BD-132).
+  const freeThresholdPaise = primaryZone?.free_delivery_above_paise ?? null;
   const etaMinutes = menu?.eta_base_min ?? primaryZone?.est_delivery_min ?? 30;
 
   const filteredCategories = useMemo(() => {
     if (!menu) return [];
     const q = searchQuery.trim().toLowerCase();
+    const band = PRICE_BANDS.find((b) => b.key === priceBand);
 
     return menu.categories
       .map((cat) => {
         const items = cat.items.filter((item) => {
-          if (vegOnly && item.diet_type !== 'VEG') return false;
+          if (diets.length > 0 && !diets.includes(item.diet_type)) return false;
+          if (band) {
+            const from = Math.min(...item.variants.map((v) => v.price_paise));
+            if (from < band.min || from > band.max) return false;
+          }
           if (!q) return true;
           const haystack = [
             item.name,
@@ -141,10 +175,11 @@ export function CustomerMenuPage() {
         return { ...cat, items };
       })
       .filter((cat) => cat.items.length > 0);
-  }, [menu, searchQuery, vegOnly]);
+  }, [menu, searchQuery, diets, priceBand]);
 
   const visibleCategories = useMemo(() => {
-    if (activeCategoryId === 'ALL') return filteredCategories;
+    // A filter can empty the chosen category, and its tab goes with it: show the rest instead of an empty page.
+    if (!filteredCategories.some((c) => c.id === activeCategoryId)) return filteredCategories;
     return filteredCategories.filter((c) => c.id === activeCategoryId);
   }, [filteredCategories, activeCategoryId]);
 
@@ -176,7 +211,7 @@ export function CustomerMenuPage() {
       const rem = freeThresholdPaise - subtotalPaise;
       return locale === 'te'
         ? `ఉచిత డెలివరీ (${formatInr(freeThresholdPaise)}+) కోసం ఇంకా ${formatInr(rem)} · ఫీజు ${formatInr(deliveryFeePaise)}`
-        : `Add ${formatInr(rem)} more for FREE delivery (${formatInr(freeThresholdPaise)}+) · Std ${formatInr(deliveryFeePaise)}`;
+        : `Add ${formatInr(rem)} more for FREE delivery (${formatInr(freeThresholdPaise)}+) · Delivery ${formatInr(deliveryFeePaise)}`;
     }
     if (freeThresholdPaise !== null) {
       return locale === 'te'
@@ -184,8 +219,8 @@ export function CustomerMenuPage() {
         : `FREE Delivery Unlocked ✓ (≥ ${formatInr(freeThresholdPaise)})`;
     }
     return locale === 'te'
-      ? `కనీస ఆర్డర్ ${formatInr(movPaise)} పూర్తయింది · డెలివరీ ${formatInr(deliveryFeePaise)}`
-      : `Min ${formatInr(movPaise)} met · Std Delivery ${formatInr(deliveryFeePaise)}`;
+      ? `డెలివరీ ${formatInr(deliveryFeePaise)}`
+      : `Delivery ${formatInr(deliveryFeePaise)}`;
   }, [subtotalPaise, movPaise, freeThresholdPaise, deliveryFeePaise, locale]);
 
   return (
@@ -196,7 +231,7 @@ export function CustomerMenuPage() {
     >
       {/* 1. Compact Dark Espresso Header (No bottom navigation bar) */}
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
-        <div className="mx-auto max-w-[390px]">
+        <div className="mx-auto max-w-[1100px]">
           <div className="flex items-center justify-between gap-2">
             <h1 className="m-0 font-brand text-[17px] font-bold tracking-normal text-champagne-gold leading-none whitespace-nowrap sm:text-xl sm:tracking-wide">
               <BrandWordmark />
@@ -207,11 +242,11 @@ export function CustomerMenuPage() {
               <Link
                 href="/checkout"
                 aria-label="Checkout and Cart"
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded text-royal-ivory hover:bg-white/10"
+                className="relative inline-flex h-11 w-11 items-center justify-center rounded text-royal-ivory hover:bg-white/10"
               >
-                <ReceiptIcon size={20} />
+                <CartIcon size={24} />
                 {totalCount > 0 ? (
-                  <span className="absolute -top-0.5 -right-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-golden-champagne px-1 text-[10px] font-extrabold text-dark-espresso tabular-nums">
+                  <span className="absolute top-0 right-0 inline-flex min-w-4 items-center justify-center rounded-full bg-golden-champagne px-1 text-[10px] font-extrabold text-dark-espresso tabular-nums">
                     {totalCount}
                   </span>
                 ) : null}
@@ -229,21 +264,17 @@ export function CustomerMenuPage() {
               />
               <span>
                 {checkoutAllowed ? copy.openBadge : copy.closedLabel} · {etaMinutes} min
-                {freeThresholdPaise !== null
-                  ? ` · ${copy.freeDeliveryTag} ${formatInr(freeThresholdPaise)}+`
-                  : ''}
               </span>
             </div>
 
-            {customerMe ? (
-              <button
-                type="button"
-                onClick={() => setOrdersOpen(true)}
-                className="shrink-0 rounded-full border border-antique-gold/60 px-2.5 py-0.5 text-[11px] font-bold text-champagne-gold hover:bg-white/10"
-              >
-                {locale === 'te' ? 'నా ఆర్డర్లు' : 'My Orders'}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => setOrdersOpen(true)}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-antique-gold/60 px-3 text-xs font-bold text-champagne-gold hover:bg-white/10"
+            >
+              <ReceiptIcon size={15} />
+              {locale === 'te' ? 'నా ఆర్డర్లు' : 'My Orders'}
+            </button>
           </div>
         </div>
       </header>
@@ -256,7 +287,7 @@ export function CustomerMenuPage() {
           role="status"
           className="border-b border-antique-gold bg-soft-cream px-4 py-2.5 text-dark-espresso"
         >
-          <div className="mx-auto flex max-w-[390px] items-start gap-2.5">
+          <div className="mx-auto flex max-w-[1100px] items-start gap-2.5">
             <ClockIcon size={17} className="mt-0.5 shrink-0 text-rust-brown" />
             <p className="m-0 text-xs font-semibold leading-relaxed">
               {copy.storeClosedPrefix}{' '}
@@ -278,13 +309,13 @@ export function CustomerMenuPage() {
         </div>
       ) : null}
 
-      <div className="mx-auto max-w-[390px]">
-        {/* 2. Search & Clean Sliding Veg Toggle (NO FSSAI square inside toggle) */}
+      <div className="mx-auto max-w-[1100px]">
+        {/* 2. Search, then one row of filters: type and price, combined (BD-132; no FSSAI mark inside a chip) */}
         <section
-          aria-label="Search and dietary filter"
-          className="flex items-center gap-3 bg-royal-ivory px-4 pt-3 pb-2.5"
+          aria-label="Search and filters"
+          className="space-y-2.5 bg-royal-ivory px-4 pt-3 pb-2.5 lg:flex lg:items-center lg:gap-4 lg:space-y-0"
         >
-          <div className="relative flex flex-1 items-center min-w-0">
+          <div className="relative flex items-center min-w-0 lg:w-[360px] lg:shrink-0">
             <input
               id="menu-search"
               type="search"
@@ -309,25 +340,43 @@ export function CustomerMenuPage() {
             </svg>
           </div>
 
-          <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 select-none">
-            <span className="text-sm font-bold text-dark-espresso">{copy.vegOnly}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={vegOnly}
-              aria-label="Filter vegetarian dishes only"
-              onClick={() => setVegOnly((v) => !v)}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                vegOnly ? 'bg-veg-green' : 'bg-[#BDA892]'
-              }`}
-            >
-              <span
-                className={`pointer-events-none block h-5 w-5 rounded-full bg-crisp-white shadow-sm transition-transform ${
-                  vegOnly ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </label>
+          <div role="group" aria-label="Filters" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0 lg:pb-0">
+            {DIET_FILTERS.map((d) => {
+              const on = diets.includes(d.key);
+              return (
+                <button
+                  key={d.key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDiets((prev) => (on ? prev.filter((x) => x !== d.key) : [...prev, d.key]))}
+                  className={chipClass(on)}
+                >
+                  {d[locale]}
+                </button>
+              );
+            })}
+            <span aria-hidden="true" className="h-6 w-px shrink-0 bg-antique-gold/50" />
+            {PRICE_BANDS.map((b) => (
+              <button
+                key={b.key}
+                type="button"
+                aria-pressed={priceBand === b.key}
+                onClick={() => setPriceBand((prev) => (prev === b.key ? null : b.key))}
+                className={chipClass(priceBand === b.key)}
+              >
+                {b[locale]}
+              </button>
+            ))}
+            {filtersOn ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="telugu-leading min-h-11 shrink-0 px-2 text-[13px] font-bold whitespace-nowrap text-burnt-brown underline"
+              >
+                {copy.clearFilters}
+              </button>
+            ) : null}
+          </div>
         </section>
 
         {/* 3. Underline Category Tabs */}
@@ -389,15 +438,11 @@ export function CustomerMenuPage() {
                 title={copy.noDishesTitle}
                 description={copy.noDishesBody}
                 actionLabel={copy.clearFilters}
-                onAction={() => {
-                  setSearchQuery('');
-                  setVegOnly(false);
-                  setActiveCategoryId('ALL');
-                }}
+                onAction={clearFilters}
               />
             </div>
           ) : (
-            visibleCategories.map((category) => (
+            visibleCategories.map((category, categoryIndex) => (
               <section key={category.id} aria-labelledby={`cat-${category.id}`} className="pt-4">
                 <h2
                   id={`cat-${category.id}`}
@@ -406,8 +451,8 @@ export function CustomerMenuPage() {
                   {pickText(category.name, category.name_te)}
                 </h2>
 
-                <div>
-                  {category.items.map((item) => {
+                <div className="lg:grid lg:grid-cols-2 lg:gap-x-10">
+                  {category.items.map((item, itemIndex) => {
                     const activeVariant = getActiveVariant(item);
                     const variantCount = item.variants.length;
                     const activeQty = activeVariant ? (itemsMap[activeVariant.id]?.qty ?? 0) : 0;
@@ -432,19 +477,7 @@ export function CustomerMenuPage() {
                           type="button"
                           aria-label={`Decrease ${item.name}`}
                           onClick={() =>
-                            addOrIncrement(
-                              {
-                                variant_id: activeVariant.id,
-                                item_id: item.id,
-                                name: item.name,
-                                name_te: item.name_te,
-                                variant_label: activeVariant.label,
-                                variant_label_te: activeVariant.label_te,
-                                diet_type: item.diet_type,
-                                unit_price_paise: activeVariant.price_paise,
-                              },
-                              -1,
-                            )
+                            addOrIncrement(toCartEntry(item, activeVariant), -1)
                           }
                           className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
                         >
@@ -455,19 +488,7 @@ export function CustomerMenuPage() {
                           type="button"
                           aria-label={`Increase ${item.name}`}
                           onClick={() =>
-                            addOrIncrement(
-                              {
-                                variant_id: activeVariant.id,
-                                item_id: item.id,
-                                name: item.name,
-                                name_te: item.name_te,
-                                variant_label: activeVariant.label,
-                                variant_label_te: activeVariant.label_te,
-                                diet_type: item.diet_type,
-                                unit_price_paise: activeVariant.price_paise,
-                              },
-                              1,
-                            )
+                            addOrIncrement(toCartEntry(item, activeVariant), 1)
                           }
                           className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
                         >
@@ -483,19 +504,7 @@ export function CustomerMenuPage() {
                             return;
                           }
                           if (activeVariant) {
-                            addOrIncrement(
-                              {
-                                variant_id: activeVariant.id,
-                                item_id: item.id,
-                                name: item.name,
-                                name_te: item.name_te,
-                                variant_label: activeVariant.label,
-                                variant_label_te: activeVariant.label_te,
-                                diet_type: item.diet_type,
-                                unit_price_paise: activeVariant.price_paise,
-                              },
-                              1,
-                            );
+                            addOrIncrement(toCartEntry(item, activeVariant), 1);
                           }
                         }}
                         className={`inline-flex min-h-[44px] w-full items-center justify-center rounded bg-burnt-brown px-1.5 whitespace-nowrap font-bold text-royal-ivory hover:bg-burnt-brown-hover ${
@@ -534,23 +543,13 @@ export function CustomerMenuPage() {
 
                           {/* 88x88px photo; a one-portion dish has its 44px CTA below it */}
                           <div className="flex w-[88px] shrink-0 flex-col gap-2">
-                            {item.image_url ? (
-                              <img
-                                src={item.image_url}
-                                alt={pickText(item.name, item.name_te)}
-                                width={88}
-                                height={88}
-                                loading="lazy"
-                                className="h-[88px] w-[88px] rounded-md bg-warm-ivory object-cover"
-                              />
-                            ) : (
-                              <div
-                                aria-hidden="true"
-                                className="flex h-[88px] w-[88px] items-center justify-center rounded-md border border-antique-gold/30 bg-warm-ivory font-brand text-xl font-bold text-royal-gold"
-                              >
-                                {item.name.slice(0, 1).toUpperCase()}
-                              </div>
-                            )}
+                            <DishPhoto
+                              url={item.image_url}
+                              name={item.name}
+                              alt={pickText(item.name, item.name_te)}
+                              size={88}
+                              eager={categoryIndex === 0 && itemIndex < 3}
+                            />
 
                             {variantCount < 2 ? orderControl : null}
                           </div>
@@ -651,16 +650,16 @@ export function CustomerMenuPage() {
         </footer>
       </div>
 
-      {customerMe && ordersOpen ? (
+      {ordersOpen ? (
         <Suspense fallback={null}>
-          <MyOrdersDrawer open={ordersOpen} onClose={() => setOrdersOpen(false)} />
+          <MyOrdersDrawer open={ordersOpen} signedIn={customerMe !== null} onClose={() => setOrdersOpen(false)} />
         </Suspense>
       ) : null}
 
       {/* 5. Single Floating Dark Espresso Checkout Dock (no bottom tab bar) */}
       {totalCount > 0 && checkoutAllowed ? (
         <div className="fixed inset-x-0 bottom-3 z-40 px-3">
-          <div className="mx-auto max-w-[390px] overflow-hidden rounded-[10px] border border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[var(--shadow-warm)]">
+          <div className="mx-auto max-w-[560px] overflow-hidden rounded-[10px] border border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[var(--shadow-warm)]">
             <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
             <p
               aria-live="polite"

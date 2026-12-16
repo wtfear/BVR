@@ -3,7 +3,7 @@ import type { MenuItem, MenuVariant } from '../../api/types';
 import { FssaiIcon } from '../../components/ui/FssaiIcon';
 import { useI18n } from '../../i18n/I18nProvider';
 import { CUSTOMER_COPY } from './copy';
-import { useCustomerCart } from './CustomerCartContext';
+import { toCartEntry, useCustomerCart } from './CustomerCartContext';
 import { formatInr } from './format';
 
 export interface PortionSheetProps {
@@ -64,16 +64,7 @@ export function PortionSheet({ item, initialVariantId, onClose }: PortionSheetPr
 
   const handleConfirm = () => {
     setVariantQty(
-      {
-        variant_id: activeVariant.id,
-        item_id: item.id,
-        name: item.name,
-        name_te: item.name_te,
-        variant_label: activeVariant.label,
-        variant_label_te: activeVariant.label_te,
-        diet_type: item.diet_type,
-        unit_price_paise: activeVariant.price_paise,
-      },
+      toCartEntry(item, activeVariant),
       qty,
     );
     onClose();
@@ -90,7 +81,7 @@ export function PortionSheet({ item, initialVariantId, onClose }: PortionSheetPr
         role="dialog"
         aria-modal="true"
         aria-labelledby="portion-sheet-title"
-        className="relative z-10 flex max-h-[85vh] w-full max-w-[390px] flex-col justify-between rounded-t-[20px] border-t-2 border-antique-gold bg-crisp-white text-dark-espresso shadow-[var(--shadow-warm)]"
+        className="relative z-10 flex max-h-[85vh] w-full max-w-[560px] flex-col justify-between rounded-t-[20px] border-t-2 border-antique-gold bg-crisp-white text-dark-espresso shadow-[var(--shadow-warm)]"
       >
         <div className="overflow-y-auto">
           <div className="flex items-center justify-between gap-3 border-b border-antique-gold/35 px-4 pt-4 pb-3">

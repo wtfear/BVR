@@ -326,7 +326,7 @@ describe('Error copy for every API error code (API §3.1, BD-07d, BD-60)', () =>
       const english = ERROR_CATALOG[code].message;
       const { message } = formatApiError(new ApiClientError(ERROR_CATALOG[code].http, code, english), 'te');
       if (STAFF_ONLY.has(code)) {
-        expect(message, code).toBe(english);
+        expect(message, code).not.toMatch(TELUGU); // English; a technical one is reworded (BD-132, friendlyError.test)
       } else {
         expect(message, code).toMatch(TELUGU);
         seen.add(message);
@@ -338,7 +338,7 @@ describe('Error copy for every API error code (API §3.1, BD-07d, BD-60)', () =>
   it('English: the server message; with no message at all, a generic line, never an empty box', () => {
     const withMsg = formatApiError(new ApiClientError(409, 'VERSION_CONFLICT', 'Server words'), 'en');
     expect(withMsg.message).toBe('Server words');
-    expect(formatApiError(new ApiClientError(502, 'SERVICE_UNAVAILABLE', ''), 'en').message).toBe('Something went wrong. Please try again.');
+    expect(formatApiError(new ApiClientError(502, 'CUSTOMER_BLOCKED', ''), 'en').message).toBe('Something went wrong. Please try again.');
     expect(formatApiError(new ApiClientError(502, 'NOT_A_CODE', ''), 'te').message).toMatch(TELUGU);
   });
 });
