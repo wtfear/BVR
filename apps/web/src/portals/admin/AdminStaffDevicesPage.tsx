@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { ApiClientError, apiClient } from '../../api/client';
 import type {
   AdminDevice,
   AdminDeviceCreateBody,
@@ -31,6 +31,18 @@ interface MachineTokenRow {
   created_at?: string;
   expires_at?: string | null;
   revoked_at?: string | null;
+}
+
+/** Why the server refused a staff account (#68/#69 `details.reason`), in words the Admin can act on. */
+const STAFF_REFUSALS: Record<string, string> = {
+  WEAK_PIN: 'This PIN is too easy to guess. Do not use one digit repeated or a run like 123456.',
+  PHONE_IN_USE: 'This mobile number already has an account.',
+  RIDER_HAS_OPEN_WORK: 'This person still has bags or cash to hand over, so the role cannot change yet.',
+  OWN_ACCOUNT: 'You cannot change your own role or PIN here.',
+};
+function staffErrorMessage(err: unknown): string {
+  const reason = err instanceof ApiClientError ? err.details?.['reason'] : undefined;
+  return (typeof reason === 'string' ? STAFF_REFUSALS[reason] : undefined) ?? extractAdminError(err).message;
 }
 
 export function AdminStaffDevicesPage() {
@@ -154,7 +166,7 @@ export function AdminStaffDevicesPage() {
       setNoticeMsg(`Created ${newStaffRole} staff account.`);
       await loadAll();
     } catch (err) {
-      setErrorMsg(extractAdminError(err).message);
+      setErrorMsg(staffErrorMessage(err));
     } finally {
       setBusyKey(null);
     }
@@ -191,7 +203,7 @@ export function AdminStaffDevicesPage() {
       setNoticeMsg(`Updated staff member ${editStaffName.trim()}.`);
       await loadAll();
     } catch (err) {
-      setErrorMsg(extractAdminError(err).message);
+      setErrorMsg(staffErrorMessage(err));
     } finally {
       setBusyKey(null);
     }
@@ -364,7 +376,7 @@ export function AdminStaffDevicesPage() {
 
   return (
     <div className="space-y-4">
-      {errorMsg ? <ErrorBanner message={errorMsg} /> : null}
+      {errorMsg && !newStaffOpen && !editStaff ? <ErrorBanner message={errorMsg} /> : null}
       {noticeMsg ? (
         <div
           role="status"
@@ -405,7 +417,10 @@ export function AdminStaffDevicesPage() {
           right={
             <button
               type="button"
-              onClick={() => setNewStaffOpen(true)}
+              onClick={() => {
+                setErrorMsg(null);
+                setNewStaffOpen(true);
+              }}
               className="min-h-10 rounded-lg bg-burnt-brown px-4 text-xs font-bold text-royal-ivory"
             >
               + Add Staff (#68)
@@ -465,6 +480,7 @@ export function AdminStaffDevicesPage() {
                         <button
                           type="button"
                           onClick={() => {
+                            setErrorMsg(null);
                             setEditStaff(s);
                             setEditStaffName(s.name);
                             setEditStaffPin('');
@@ -746,6 +762,7 @@ export function AdminStaffDevicesPage() {
       {newStaffOpen ? (
         <AdminModal title="Add Staff Account (#68)" onClose={() => setNewStaffOpen(false)}>
           <form onSubmit={(e) => void handleCreateStaff(e)} className="space-y-3 text-xs">
+            {errorMsg ? <ErrorBanner message={errorMsg} /> : null}
             <label className="block font-bold">
               Full Name
               <input
@@ -818,6 +835,7 @@ export function AdminStaffDevicesPage() {
           onClose={() => setEditStaff(null)}
         >
           <form onSubmit={(e) => void handleUpdateStaff(e)} className="space-y-3 text-xs">
+            {errorMsg ? <ErrorBanner message={errorMsg} /> : null}
             <label className="block font-bold">
               Name
               <input

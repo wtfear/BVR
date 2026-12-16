@@ -1,4 +1,4 @@
-import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { AdminHealthSecurityPage } from '../portals/admin/AdminHealthSecurityPag
 import { AdminMenuPage } from '../portals/admin/AdminMenuPage';
 import { AdminRefundsPage } from '../portals/admin/AdminRefundsPage';
 import { AdminReportsPage } from '../portals/admin/AdminReportsPage';
+import { AdminStaffDevicesPage } from '../portals/admin/AdminStaffDevicesPage';
 import { AdminZonesPage } from '../portals/admin/AdminZonesPage';
 import { AdminProvider } from '../portals/admin/AdminContext';
 import { validatePrintSlipConfig } from '../portals/admin/adminUtils';
@@ -671,5 +672,33 @@ describe("AdminMenuPage loads the menu once and never lets an older reply win (4
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByText(/menu_version: v20/i)).toBeInTheDocument();
     expect(screen.queryByText(/menu_version: v19/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('AdminStaffDevicesPage says in the form why an account is refused (#68)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('shows each server reason inside the open dialog, clears it on reopen, and sends role ADMIN', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ staff: [], devices: [], tokens: [] });
+    const refused = (reason: string) => new ApiClientError(400, 'VALIDATION_ERROR', 'Please check the highlighted fields.', { fields: ['pin'], reason });
+    const post = vi.spyOn(apiClient, 'post').mockRejectedValueOnce(refused('WEAK_PIN')).mockRejectedValueOnce(refused('PHONE_IN_USE')).mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<I18nProvider><AdminStaffDevicesPage /></I18nProvider>);
+    await user.click(await screen.findByRole('button', { name: /Add Staff/ }));
+    const dialog = () => screen.getByRole('dialog');
+    await user.type(within(dialog()).getByLabelText('Full Name'), 'Second Admin');
+    await user.type(within(dialog()).getByLabelText(/^Mobile/), '9812300010');
+    await user.selectOptions(within(dialog()).getByLabelText('Role'), 'ADMIN');
+    await user.type(within(dialog()).getByLabelText(/PIN/), '123456');
+    await user.click(within(dialog()).getByRole('button', { name: 'Create Staff' }));
+    expect(await within(dialog()).findByText(/too easy to guess/)).toBeTruthy();
+    expect(screen.getAllByText(/too easy to guess/)).toHaveLength(1); // not a second copy behind the dialog
+    await user.click(within(dialog()).getByRole('button', { name: 'Create Staff' }));
+    expect(await within(dialog()).findByText(/already has an account/)).toBeTruthy();
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: /Add Staff/ }));
+    expect(within(dialog()).queryByText(/already has an account/)).toBeNull();
+    await user.click(within(dialog()).getByRole('button', { name: 'Create Staff' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(post).toHaveBeenLastCalledWith('/admin/staff', { name: 'Second Admin', phone: '9812300010', role: 'ADMIN', pin: '123456' }, { staffAuth: true });
   });
 });
