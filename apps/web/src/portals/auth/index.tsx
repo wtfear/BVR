@@ -9,6 +9,8 @@ import type {
 } from '../../api/types';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { BrandWordmark, LanguageToggle } from '../../i18n/I18nProvider';
+import { changePinPath, staffAppFor } from '../../pwa/staffApps';
+import { InstallCard } from './InstallCard';
 
 export type AuthRouteView = 'pair' | 'staff-login' | 'change-pin';
 
@@ -36,14 +38,15 @@ async function resolveProfileAndNavigate(
     profile = await apiClient.get<StaffProfile>('/auth/staff/me', { staffAuth: true });
   }
   if (profile.pin_change_required) {
-    setLocation('/staff/change-pin');
+    setLocation(changePinPath(window.location.pathname));
     return;
   }
   setLocation(roleHomePath(profile.role));
 }
 
 function StaffLoginView() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
+  const app = staffAppFor(location);
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
   const [deviceLabel, setDeviceLabel] = useState('');
@@ -164,7 +167,7 @@ function StaffLoginView() {
     <section className="w-full rounded-[10px] border border-antique-gold/40 bg-crisp-white p-6 shadow-[var(--shadow-warm)] space-y-4">
       <div>
         <span className="inline-block rounded-full bg-soft-cream px-2.5 py-0.5 text-xs font-bold text-rust-brown">
-          Rider &amp; Admin Portal
+          {app?.name ?? 'Rider & Admin Portal'}
         </span>
         <h1 className="mt-2.5 mb-0 font-brand text-2xl font-bold text-dark-espresso">
           {challenge ? 'Admin 2-Step Verification' : 'Staff Sign In'}
@@ -345,11 +348,13 @@ function StaffLoginView() {
         </form>
       )}
 
-      <div className="border-t border-antique-gold/30 pt-3 text-center">
-        <Link href="/pair" className="text-xs font-bold text-burnt-brown underline">
-          Setting up Counter ST-13 or Kitchen KDS? Pair Terminal →
-        </Link>
-      </div>
+      {app ? null : (
+        <div className="border-t border-antique-gold/30 pt-3 text-center">
+          <Link href="/pair" className="text-xs font-bold text-burnt-brown underline">
+            Setting up Counter ST-13 or Kitchen KDS? Pair Terminal →
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
@@ -487,7 +492,8 @@ function ChangePinView() {
 }
 
 function DevicePairView() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
+  const app = staffAppFor(location);
   const [code, setCode] = useState('');
   const [deviceLabel, setDeviceLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -531,7 +537,7 @@ function DevicePairView() {
     <section className="w-full rounded-[10px] border border-antique-gold/40 bg-crisp-white p-6 shadow-[var(--shadow-warm)] space-y-4">
       <div>
         <span className="inline-block rounded-full bg-champagne-gold px-2.5 py-0.5 text-xs font-bold text-dark-espresso">
-          Counter ST-13 &amp; Kitchen ST-A18
+          {app?.name ?? 'Counter ST-13 & Kitchen ST-A18'}
         </span>
         <h1 className="mt-2.5 mb-0 font-brand text-2xl font-bold text-dark-espresso">
           Pair Terminal Device
@@ -591,30 +597,40 @@ function DevicePairView() {
         </button>
       </form>
 
-      <div className="border-t border-antique-gold/30 pt-3 text-center">
-        <Link href="/staff/login" className="text-xs font-bold text-burnt-brown underline">
-          Rider or Admin? Sign in with Mobile + PIN →
-        </Link>
-      </div>
+      {app ? null : (
+        <div className="border-t border-antique-gold/30 pt-3 text-center">
+          <Link href="/staff/login" className="text-xs font-bold text-burnt-brown underline">
+            Rider or Admin? Sign in with Mobile + PIN →
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
 
 export default function AuthPortal({ view }: AuthPortalProps) {
+  const [location] = useLocation();
+  // Inside a staff app nothing links out of its scope: the installed app would show a browser bar (BD-131).
+  const app = staffAppFor(location);
+  const brand = (
+    <span className="font-brand text-lg font-bold tracking-wide text-champagne-gold">
+      <BrandWordmark />
+    </span>
+  );
   return (
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso flex flex-col">
       <header className="border-b border-antique-gold bg-dark-espresso px-5 py-3 text-royal-ivory">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
-          <Link href="/" className="no-underline">
-            <span className="font-brand text-lg font-bold tracking-wide text-champagne-gold">
-              <BrandWordmark />
-            </span>
-          </Link>
+          {app ? brand : (
+            <Link href="/" className="no-underline">
+              {brand}
+            </Link>
+          )}
           <LanguageToggle />
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-8">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-4 py-8">
         {view === 'pair' ? (
           <DevicePairView />
         ) : view === 'change-pin' ? (
@@ -622,6 +638,7 @@ export default function AuthPortal({ view }: AuthPortalProps) {
         ) : (
           <StaffLoginView />
         )}
+        {app && view !== 'change-pin' ? <InstallCard app={app} /> : null}
       </main>
     </div>
   );

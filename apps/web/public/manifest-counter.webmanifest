@@ -1,0 +1,16 @@
+{
+  "id": "/counter",
+  "name": "Bangaru Vakili Counter",
+  "short_name": "BV Counter",
+  "start_url": "/counter",
+  "scope": "/counter",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FBF4E9",
+  "theme_color": "#302314",
+  "icons": [
+    { "src": "/icons/counter-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/counter-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/counter-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -18,7 +18,7 @@ values **on the Counter PC only**. Never put a printer token in Git, a chat, Wha
 |---|---|---|
 | **Your PC** (the development PC, at home) | The only machine with the BVR source code | **Part A only:** build the USB folder. Nothing else |
 | **Counter PC** (at the restaurant) | Windows 10/11. **No source code, no Go, no Node, no Git.** It only gets the files from the USB stick | Router check, installing the print agent, the printer token, test prints |
-| **Admin** (your phone) | https://order.bangaruvakili.in/staff/login | Everything except the printer token |
+| **Admin** (your phone) | https://order.bangaruvakili.in/admin | Everything except the printer token |
 
 The only program installed on the Counter PC is `agent.exe`. It talks to the printers on the shop network and to the
 server over the internet.
@@ -177,7 +177,7 @@ It ends with `Installed print agent … for CounterUser.` Running it again is sa
 1. Sign in to Windows as **CounterUser** (Autologon may do it for you). The agent window may open and close about once
    a minute because it has no settings yet; that is expected until Step 7. Leave the Counter screen tab alone.
 2. Open a **private window**: Edge `Ctrl+Shift+N` (InPrivate) or Chrome `Ctrl+Shift+N` (Incognito).
-3. In the private window: https://order.bangaruvakili.in/staff/login → Admin mobile + PIN → WhatsApp code.
+3. In the private window: https://order.bangaruvakili.in/admin → Admin mobile + PIN → WhatsApp code.
 4. Go to **Staff** (`/admin/staff`) → tab **Print-Agent Machine Tokens (#78/#79)**.
 5. In **Print-Agent Host Label** type a name for this PC, for example `Counter PC 1`. Click **Mint Token (#78)**.
 6. Click **Copy Token**. The token is shown **only once**. Do not paste it anywhere. Go straight to Step 7 (copying
@@ -283,7 +283,7 @@ If the PC stays off or stops at the sign-in screen, redo counter guide Step 6.
 | `No token: in Admin click Copy Token first.` | The clipboard was empty or the token was copied on another device. Redo Step 6 **on the Counter PC**, then Step 7 |
 | `agent.exe --protect-token refused the token` | Something else was copied after **Copy Token**. Mint a new token (Step 6) and run Step 7 at once |
 | `… exists. Add -Force to replace it.` | Settings already saved. To change them, add `-Force` at the end of the Step 7 command |
-| The Counter screen jumped to `/pair` | Admin was signed in in the normal window instead of a private one. Pair again (counter guide Step 4) |
+| The Counter screen jumped to the pairing page | Admin was signed in in the normal window instead of a private one. Pair again (counter guide Step 4) |
 | `refusing to start: acl: …` | Redo Step 5 as administrator |
 | `device token: … run --protect-token as the Counter user` | Step 7 was done as another Windows user. Redo Steps 6 and 7 signed in as CounterUser |
 | Agent stops with `device token rejected; pair the agent again` | The token was revoked or is from another server. Mint a new one (Step 6) and redo Step 7 with `-Force` |

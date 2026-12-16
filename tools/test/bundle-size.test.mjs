@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUDGET, KYC_VIEWS, buildProblems, customerRootFiles, overBudget, parseInitialAssets, sizes, total } from '../lib/bundle-size.mjs';
+import { BUDGET, KYC_VIEWS, STAFF_ENTRIES, buildProblems, customerRootFiles, overBudget, parseInitialAssets, sizes, total } from '../lib/bundle-size.mjs';
 
 describe('parseInitialAssets', () => {
   it('collects module entry, modulepreloads and stylesheets, ignoring icons and non-module scripts', () => {
@@ -55,8 +55,9 @@ describe('BD-90 (a) customer `/` budget', () => {
 });
 
 describe('BD-90 (b) build isolation rules kept from the frontend', () => {
+  const staffPage = (k) => `<link rel="manifest" href="/manifest-${k}.webmanifest" /><script type="module" src="/assets/index.js"></script>`;
   const good = () => ({
-    html: '<meta name="referrer" content="strict-origin-when-cross-origin">',
+    html: '<meta name="referrer" content="strict-origin-when-cross-origin"><link rel="manifest" href="/manifest.webmanifest" /><script type="module" src="/assets/index.js"></script>',
     js: new Map([
       ['assets/index.js', 'console.log(1)'],
       ['assets/delivery-x.js', 'new Dexie("bvr_delivery_pwa"); "Doorstep UPI QR Code"'],
@@ -64,6 +65,8 @@ describe('BD-90 (b) build isolation rules kept from the frontend', () => {
     css: new Map([['assets/index.css', 'body{}']]),
     sw: "if (url.pathname.startsWith('/api/')) return; if (req.method !== 'GET') return;",
     kyc: new Map(KYC_VIEWS.map((v) => [v, `<!doctype html><html lang="en"><body><main><h1>${v}</h1></main></body></html>`])),
+    staff: new Map(Object.entries(STAFF_ENTRIES).flatMap(([k, pages]) => pages.map((p) => [p, staffPage(k)]))),
+    manifests: new Set(['manifest.webmanifest', ...Object.keys(STAFF_ENTRIES).map((k) => `manifest-${k}.webmanifest`)]),
   });
 
   it('a clean build has no problems', () => {
@@ -91,6 +94,19 @@ describe('BD-90 (b) build isolation rules kept from the frontend', () => {
     expect(p).toContain('terms/index.html has a <script>');
     expect(p).toContain('contact/index.html has no <h1>');
     expect(p).not.toContain('privacy-policy');
+  });
+
+  it('BD-131: every staff app has its start and sign-in page built with its own manifest and the current script; `/` keeps the customer one', () => {
+    expect(STAFF_ENTRIES).toEqual({ admin: ['admin', 'admin/login'], delivery: ['delivery', 'delivery/login'], counter: ['counter', 'counter/pair'], kot: ['kot', 'kot/pair'] });
+    const b = good();
+    b.staff.set('admin', null);
+    b.staff.set('delivery/login', staffPage('admin'));
+    b.staff.set('counter', staffPage('counter').replace('index.js', 'index-old.js'));
+    b.manifests.delete('manifest-kot.webmanifest');
+    b.html = b.html.replace('/manifest.webmanifest', '/manifest-admin.webmanifest');
+    const p = buildProblems(b).join('\n');
+    for (const want of ['admin/index.html missing', 'delivery/login/index.html must link only /manifest-delivery.webmanifest', 'counter/index.html loads other files than index.html',
+      'manifest-kot.webmanifest missing', 'index.html must link only /manifest.webmanifest']) expect(p).toContain(want);
   });
 
   it('flags a missing delivery chunk and a missing sw.js', () => {

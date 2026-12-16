@@ -17,7 +17,7 @@ function previewTryFilesLikeCaddy(): Plugin {
       const outDir = resolve(server.config.root, server.config.build.outDir);
       server.middlewares.use((req, _res, next) => {
         const [path = '/', query] = (req.url ?? '/').split('?');
-        if (/^\/[a-z0-9-]+$/.test(path) && existsSync(join(outDir, path, 'index.html'))) {
+        if (/^(\/[a-z0-9-]+)+$/.test(path) && existsSync(join(outDir, path, 'index.html'))) {
           req.url = `${path}/index.html${query === undefined ? '' : `?${query}`}`;
         }
         next();

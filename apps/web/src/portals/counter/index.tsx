@@ -37,7 +37,7 @@ export default function CounterPortal({ view }: { view: CounterRouteView }) {
             message={`Signed in as ${user.name} (${user.role}), which does not have Counter access.`}
           />
           <Link
-            href="/pair"
+            href="/counter/pair"
             className="inline-block rounded-lg bg-burnt-brown px-4 py-2 text-xs font-bold text-royal-ivory no-underline"
           >
             Switch Terminal / Pair

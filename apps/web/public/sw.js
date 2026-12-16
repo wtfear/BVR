@@ -1,6 +1,8 @@
 /* Bangaru Vakili — Network-First PWA Service Worker
  * Policy: Strictly Network-First for navigations & static shell assets.
  * Hard bypass for non-GET requests, cross-origin origins, and all /api/* routes.
+ * One offline shell per app: the customer app and the four staff apps (BD-131). Keep the live cache name: a new one
+ * deletes a rider's offline files on update.
  */
 
 const CACHE_NAME = 'bvr-shell-v1';
@@ -26,9 +28,19 @@ function isCacheableBasicResponse(response) {
 // offline reload of /delivery (RT-04 dead zone) would show the About page (Slice 3.6a audit fix).
 const SPA_SHELL_MARKER = '<div id="root"></div>';
 
-async function isSpaShell(response) {
+// The shell a path opens offline, and the manifest that page must carry. A page with any other manifest (an unknown
+// staff path answered with the customer shell, or an old shared sign-in page) is never stored.
+function shellFor(pathname) {
+  const app = /^\/(admin|delivery|counter|kot)(\/|$)/.exec(pathname);
+  return app
+    ? { key: '/' + app[1], manifest: '"/manifest-' + app[1] + '.webmanifest"' }
+    : { key: '/index.html', manifest: '"/manifest.webmanifest"' };
+}
+
+async function isSpaShell(response, manifest) {
   try {
-    return (await response.clone().text()).includes(SPA_SHELL_MARKER);
+    const html = await response.clone().text();
+    return html.includes(SPA_SHELL_MARKER) && html.includes(manifest);
   } catch {
     return false;
   }
@@ -78,8 +90,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. HTML Navigations: Network-First, fall back to cached /index.html offline
+  // 4. HTML Navigations: Network-First, fall back offline to the app's own shell, then to /index.html
   if (request.mode === 'navigate') {
+    const shell = shellFor(url.pathname);
     event.respondWith(
       fetch(request)
         .then(async (response) => {
@@ -87,15 +100,16 @@ self.addEventListener('fetch', (event) => {
             isCacheableBasicResponse(response) &&
             !url.pathname.startsWith('/order') &&
             !url.pathname.startsWith('/pay') &&
-            (await isSpaShell(response))
+            (await isSpaShell(response, shell.manifest))
           ) {
             const cache = await caches.open(CACHE_NAME);
-            await cache.put('/index.html', response.clone());
+            await cache.put(shell.key, response.clone());
           }
           return response;
         })
         .catch(async () => {
-          const cachedShell = (await caches.match('/index.html')) || (await caches.match('/'));
+          const cachedShell =
+            (await caches.match(shell.key)) || (await caches.match('/index.html')) || (await caches.match('/'));
           return cachedShell || new Response('Offline', { status: 503, statusText: 'Offline' });
         }),
     );
@@ -106,7 +120,7 @@ self.addEventListener('fetch', (event) => {
   const isStaticAsset =
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/icons/') ||
-    url.pathname === '/manifest.webmanifest' ||
+    /^\/manifest(-[a-z]+)?\.webmanifest$/.test(url.pathname) ||
     url.pathname === '/favicon.svg';
 
   if (isStaticAsset) {

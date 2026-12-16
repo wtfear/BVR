@@ -115,8 +115,11 @@ function setup() {
   const web = join(DIR, 'web-releases/releases/test');
   mkdirSync(join(web, 'assets'), { recursive: true });
   mkdirSync(join(web, 'about'));
+  mkdirSync(join(web, 'admin/menu'), { recursive: true });
   writeFileSync(join(web, 'index.html'), '<!doctype html><title>shell</title>SPA-SHELL');
   writeFileSync(join(web, 'about/index.html'), '<!doctype html><title>about</title>PRERENDERED-ABOUT');
+  writeFileSync(join(web, 'admin/index.html'), 'ADMIN-APP');
+  writeFileSync(join(web, 'admin/menu/index.html'), 'ADMIN-APP-MENU');
   writeFileSync(join(web, 'assets/app-abc123.js'), `console.log(${JSON.stringify('x'.repeat(4000))});`);
   cpSync(web, join(DIR, 'web-releases/current'), { recursive: true }); // a copy, not a symlink: Windows hosts
   writeFileSync(join(DIR, 'Caddyfile'), CADDYFILE);
@@ -173,7 +176,12 @@ async function main() {
       if (!about.body.includes('PRERENDERED-ABOUT')) throw new Error('/about is not the pre-rendered page');
       const deep = await get('/order/0193d7a2-5b1c-7e4f-9a2b-3c4d5e6f7a8b?t=x');
       eq(deep.status, 200, 'deep link'); if (!deep.body.includes('SPA-SHELL')) throw new Error('deep link is not the shell');
-      return '/, /about, /order/:id';
+      // BD-131: a folder with a page and pages below it; the redirected short links land here.
+      for (const [p, want] of [['/admin', 'ADMIN-APP'], ['/admin/menu', 'ADMIN-APP-MENU'], ['/admin/nope', 'SPA-SHELL']]) {
+        const r = await get(p);
+        eq(r.status, 200, p); if (!r.body.endsWith(want)) throw new Error(`${p} served ${r.body.slice(0, 40)}`);
+      }
+      return '/, /about, /order/:id, /admin, /admin/menu';
     });
     await check('assets: immutable, compressed; a missing asset is 404, never index.html', async () => {
       const a = await get('/assets/app-abc123.js', { 'accept-encoding': 'gzip' });

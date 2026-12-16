@@ -2,7 +2,7 @@
 // of the production build. Started by tools/verify-slice3.mjs, which sets E2E_BASE_URL; not part of `pnpm test:unit`.
 /* global document, innerWidth */ // inside page.evaluate
 // Fewer, stronger scenarios: each crosses build output, proxy, API and browser.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { BASE, chromium } from './support/browser.mjs';
 
 let browser;
@@ -120,14 +120,55 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
 });
 
 describe('Kitchen route and staff auth (BD-90 d, G3)', () => {
-  it('an old /kds bookmark lands on /kot, and with no staff session the kiosk is sent to /pair', async () => {
+  it('an old /kds bookmark lands on /kot, and with no staff session the kiosk is sent to its pairing page', async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     const me = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/staff/me');
     await page.goto(`${BASE}/kds`);
     expect((await me).status()).toBe(401);
-    await page.waitForURL((u) => u.pathname === '/pair', { timeout: 15_000 });
-    expect(new URL(page.url()).pathname).toBe('/pair');
+    await page.waitForURL((u) => u.pathname === '/kot/pair', { timeout: 15_000 });
     await context.close();
+  });
+});
+
+describe('Four staff apps on one origin (BD-131)', () => {
+  it('Chromium itself calls each one installable, as its own app, from any of its pages; offline it opens its own page', async () => {
+    const apps = { admin: ['/admin/login', '/admin/menu'], delivery: ['/delivery/login', '/delivery/history'], counter: ['/counter/pair', '/counter/menu'], kot: ['/kot/pair', '/kot'] };
+    const ids = new Set();
+    // The full browser: Playwright's default headless shell answers "no errors" for any page at all.
+    const full = await chromium.launch({ channel: 'chromium' });
+    onTestFinished(() => full.close());
+    // A test context is a private window, the one thing Chromium may object to.
+    const objections = async (cdp) => (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.map((e) => e.errorId).filter((id) => id !== 'in-incognito');
+
+    const shared = await full.newPage();
+    await shared.goto(`${BASE}/staff/login`); // offers no app; also proves that the check can say no
+    expect(await objections(await shared.context().newCDPSession(shared))).toEqual(['no-manifest']);
+
+    for (const [key, paths] of Object.entries(apps)) {
+      const context = await full.newContext();
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      for (const path of paths) {
+        const html = await (await context.request.get(`${BASE}${path}`)).text(); // before any script runs
+        expect([...html.matchAll(/rel="manifest" href="([^"]+)"/g)].map((m) => m[1]), path).toEqual([`/manifest-${key}.webmanifest`]);
+        await page.goto(`${BASE}${path}`);
+        await page.locator('button[type=submit]').waitFor({ timeout: 15_000 }); // signed out: every path ends at its sign-in page
+        expect(new URL(page.url()).pathname).toBe(paths[0]);
+        const manifest = await cdp.send('Page.getAppManifest');
+        expect(manifest.url, path).toBe(`${BASE}/manifest-${key}.webmanifest`);
+        expect(manifest.errors, path).toEqual([]);
+        expect(await objections(cdp), path).toEqual([]);
+        ids.add((await cdp.send('Page.getAppId')).appId);
+      }
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await page.reload(); // the first visit is not yet under the service worker
+      await page.locator('button[type=submit]').waitFor();
+      await context.setOffline(true);
+      await page.goto(`${BASE}/${key}`);
+      expect(await page.locator('link[rel=manifest]').getAttribute('href')).toBe(`/manifest-${key}.webmanifest`);
+      await context.close();
+    }
+    expect([...ids].map((id) => new URL(id).pathname).sort()).toEqual(['/admin', '/counter', '/delivery', '/kot']);
   });
 });

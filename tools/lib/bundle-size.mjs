@@ -7,6 +7,8 @@ import { gzipSync, brotliCompressSync, constants } from 'node:zlib';
 export const BUDGET = Object.freeze({ gzip: 105 * 1024, brotli: 90 * 1024 });
 /** UX:L126 KYC pages, pre-rendered to dist/<view>/index.html by apps/web/scripts/prerender-kyc.mjs (Slice 3.5). */
 export const KYC_VIEWS = Object.freeze(['about', 'contact', 'privacy-policy', 'terms', 'refund-policy']);
+/** BD-131: each staff app's start and sign-in page, pre-built with that app's own manifest by the same script. */
+export const STAFF_ENTRIES = Object.freeze({ admin: ['admin', 'admin/login'], delivery: ['delivery', 'delivery/login'], counter: ['counter', 'counter/pair'], kot: ['kot', 'kot/pair'] });
 /** The `/` route's lazy portal, as Vite names it in dist/.vite/manifest.json. */
 export const CUSTOMER_PORTAL_KEY = 'src/portals/customer/index.tsx';
 
@@ -66,11 +68,25 @@ export function overBudget(t, budget = BUDGET) {
  * Build-output rules the frontend kept (BD-90 b): no runtime zod anywhere; Dexie and the QR encoder only in the
  * delivery chunk (and present there); no hard-coded dev hosts; no font/CSS CDNs; the referrer meta that keeps
  * `?t=` status tokens out of Referer headers; the service worker's `/api` and non-GET bypasses; and the 5 KYC
- * pages as static zero-JS HTML (UX:L126).
- * @param {{ html: string, js: Map<string,string>, css: Map<string,string>, sw: string | null, kyc: Map<string,string|null> }} out
+ * pages as static zero-JS HTML (UX:L126); each staff page with only its own app's manifest (BD-131).
+ * @param {{ html: string, js: Map<string,string>, css: Map<string,string>, sw: string | null, kyc: Map<string,string|null>, staff: Map<string,string|null>, manifests: Set<string> }} out
  */
-export function buildProblems({ html, js, css, sw, kyc }) {
+export function buildProblems({ html, js, css, sw, kyc, staff, manifests }) {
   const p = [];
+  const linksOnly = (name, body, file) => {
+    const found = [...body.matchAll(/<link rel="manifest" href="([^"]+)"/g)].map((m) => m[1]);
+    if (found.length !== 1 || found[0] !== `/${file}`) p.push(`${name} must link only /${file} (found ${found.join(', ') || 'none'})`);
+    if (!manifests.has(file)) p.push(`${file} missing from the build`);
+  };
+  linksOnly('index.html', html, 'manifest.webmanifest');
+  for (const [app, pages] of Object.entries(STAFF_ENTRIES)) {
+    for (const path of pages) {
+      const page = staff.get(path) ?? null;
+      if (page === null) { p.push(`${path}/index.html missing (staff app page, BD-131)`); continue; }
+      linksOnly(`${path}/index.html`, page, `manifest-${app}.webmanifest`);
+      if (parseInitialAssets(page).join() !== parseInitialAssets(html).join()) p.push(`${path}/index.html loads other files than index.html`);
+    }
+  }
   for (const view of KYC_VIEWS) {
     const page = kyc.get(view) ?? null;
     if (page === null) p.push(`${view}/index.html missing (KYC pre-render, UX:L126)`);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import { ApiClientError, apiClient, setUnauthorizedHandler } from './client';
 import type { StaffProfile, StaffRole } from './types';
+import { changePinPath, isSignInPath, signInPath } from '../pwa/staffApps';
 
 export function roleHomePath(role: StaffRole): string {
   switch (role) {
@@ -16,13 +17,6 @@ export function roleHomePath(role: StaffRole): string {
   }
 }
 
-export function loginPathForPathname(pathname: string): string {
-  if (pathname.startsWith('/counter') || pathname.startsWith('/kds') || pathname.startsWith('/kot')) {
-    return '/pair';
-  }
-  return '/staff/login';
-}
-
 export interface StaffSessionState {
   status: 'loading' | 'authenticated' | 'forbidden' | 'error';
   user: StaffProfile | null;
@@ -33,7 +27,7 @@ export interface StaffSessionState {
 
 /**
  * Loads the authenticated staff/terminal profile (#25 GET /api/auth/staff/me),
- * enforces pin_change_required -> /staff/change-pin, and wires 401 redirects.
+ * enforces pin_change_required -> the app's change-PIN page, and wires 401 redirects.
  */
 export function useStaffSession(allowedRoles?: readonly StaffRole[]): StaffSessionState {
   const [location, setLocation] = useLocation();
@@ -45,10 +39,7 @@ export function useStaffSession(allowedRoles?: readonly StaffRole[]): StaffSessi
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      if (location.startsWith('/pair') || location.startsWith('/staff/login')) {
-        return;
-      }
-      setLocation(loginPathForPathname(location));
+      if (!isSignInPath(location)) setLocation(signInPath(location));
     });
     return () => setUnauthorizedHandler(null);
   }, [location, setLocation]);
@@ -58,9 +49,10 @@ export function useStaffSession(allowedRoles?: readonly StaffRole[]): StaffSessi
     setError(null);
     try {
       const me = await apiClient.get<StaffProfile>('/auth/staff/me', { staffAuth: true });
-      if (me.pin_change_required && !location.startsWith('/staff/change-pin')) {
+      const changePin = changePinPath(location);
+      if (me.pin_change_required && !location.startsWith(changePin)) {
         setUser(me);
-        setLocation('/staff/change-pin');
+        setLocation(changePin);
         return;
       }
       if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(me.role)) {
@@ -73,7 +65,7 @@ export function useStaffSession(allowedRoles?: readonly StaffRole[]): StaffSessi
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
         setUser(null);
-        setLocation(loginPathForPathname(location));
+        setLocation(signInPath(location));
         return;
       }
       setError(err instanceof Error ? err.message : 'Unable to verify staff session');
@@ -92,7 +84,7 @@ export function useStaffSession(allowedRoles?: readonly StaffRole[]): StaffSessi
       // Clear navigation state regardless of network response.
     }
     setUser(null);
-    setLocation(loginPathForPathname(location));
+    setLocation(signInPath(location));
   }, [location, setLocation]);
 
   return {

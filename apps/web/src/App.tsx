@@ -3,6 +3,7 @@ import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
 import { setUnauthorizedHandler } from './api/client';
 import { SkeletonCard } from './components/ui/StatePrimitives';
 import { I18nProvider, useI18n } from './i18n/I18nProvider';
+import { isSignInPath, signInPath } from './pwa/staffApps';
 
 const CustomerPortal = lazy(() => import('./portals/customer'));
 const AuthPortal = lazy(() => import('./portals/auth'));
@@ -49,14 +50,7 @@ function AppRoutes() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      if (location.startsWith('/pair') || location.startsWith('/staff/login')) {
-        return;
-      }
-      if (location.startsWith('/counter') || location.startsWith('/kot') || location.startsWith('/kds')) {
-        setLocation('/pair');
-        return;
-      }
-      setLocation('/staff/login');
+      if (!isSignInPath(location)) setLocation(signInPath(location));
     });
 
     return () => setUnauthorizedHandler(null);
@@ -79,7 +73,15 @@ function AppRoutes() {
         <Route path="/terms">{() => <CustomerPortal view="terms" />}</Route>
         <Route path="/refund-policy">{() => <CustomerPortal view="refund-policy" />}</Route>
 
-        {/* Auth & Device Pairing */}
+        {/* Sign-in and pairing inside each staff app's own scope (BD-131) */}
+        <Route path="/admin/login">{() => <AuthPortal view="staff-login" />}</Route>
+        <Route path="/admin/change-pin">{() => <AuthPortal view="change-pin" />}</Route>
+        <Route path="/delivery/login">{() => <AuthPortal view="staff-login" />}</Route>
+        <Route path="/delivery/change-pin">{() => <AuthPortal view="change-pin" />}</Route>
+        <Route path="/counter/pair">{() => <AuthPortal view="pair" />}</Route>
+        <Route path="/kot/pair">{() => <AuthPortal view="pair" />}</Route>
+
+        {/* The older shared sign-in pages, kept for old links */}
         <Route path="/pair">{() => <AuthPortal view="pair" />}</Route>
         <Route path="/staff/login">{() => <AuthPortal view="staff-login" />}</Route>
         <Route path="/staff/change-pin">{() => <AuthPortal view="change-pin" />}</Route>

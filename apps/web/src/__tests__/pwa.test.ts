@@ -35,7 +35,9 @@ function readPngDimensions(bytes: Uint8Array): { width: number; height: number }
 }
 
 // The built index.html keeps an empty #root; the shell test bodies carry it the same way.
-const FRESH_SHELL = '<!doctype html><html><body><div id="root"></div></body></html>';
+const shellFor = (manifest: string) => `<!doctype html><html><head><link rel="manifest" href="/${manifest}.webmanifest" /></head><body><div id="root"></div></body></html>`;
+const FRESH_SHELL = shellFor('manifest');
+const DELIVERY_SHELL = shellFor('manifest-delivery');
 
 function createSwHarness(swSource: string, initialCaches: Record<string, Record<string, unknown>> = {}) {
   const store = new Map<string, Map<string, unknown>>();
@@ -200,12 +202,12 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
       expect(respondWith).not.toHaveBeenCalled();
     }
 
-    // Navigation to /delivery uses Network-First when online, updating /index.html
+    // Navigation to /checkout uses Network-First when online, updating /index.html
     const freshShell = new MockResponse(FRESH_SHELL);
     mockFetch.mockResolvedValueOnce(freshShell);
     let navPromise: Promise<unknown> | null = null;
     listeners.fetch[0]!({
-      request: { method: 'GET', url: 'https://bvr.test/delivery', mode: 'navigate' },
+      request: { method: 'GET', url: 'https://bvr.test/checkout', mode: 'navigate' },
       respondWith: (p) => {
         navPromise = p;
       },
@@ -226,7 +228,7 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
     await orderPromise!;
     expect(store.get('bvr-shell-v1')!.has('https://bvr.test/order/123?t=secret')).toBe(false);
 
-    // Offline navigation to /delivery falls back to cached /index.html
+    // Offline navigation to /delivery, never opened online, falls back to cached /index.html
     mockFetch.mockRejectedValueOnce(new Error('Network down'));
     let offlineNavPromise: Promise<unknown> | null = null;
     listeners.fetch[0]!({
@@ -281,7 +283,7 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
     };
 
     mockFetch.mockResolvedValueOnce(new MockResponse(FRESH_SHELL));
-    await navigate('https://bvr.test/delivery');
+    await navigate('https://bvr.test/');
     for (const view of ['about', 'contact', 'privacy-policy', 'terms', 'refund-policy'] as const) {
       const kycHtml = renderKycDocument(view, '/assets/index-abc.css');
       expect(kycHtml).not.toContain(marker);
@@ -292,5 +294,35 @@ describe('Phase F7 — Network-First PWA Service Worker & Brand Icons', () => {
 
     mockFetch.mockRejectedValueOnce(new Error('Network down'));
     expect((await navigate('https://bvr.test/delivery')).body).toBe(FRESH_SHELL);
+  });
+
+  // BD-131: four staff apps and the customer app share one worker; offline, each must get its own page.
+  it('keeps one offline shell per app, stores no shell under the wrong app, and keeps the manifests for offline', async () => {
+    const { fs, path, cwd } = await loadNodeFsAndPath();
+    const { listeners, store, mockFetch, MockResponse } = createSwHarness(fs.readFileSync(path.resolve(cwd, 'public', 'sw.js'), 'utf8'));
+    const get = async (url: string, answer: string | null, mode = 'navigate') => {
+      if (answer === null) mockFetch.mockRejectedValueOnce(new Error('Network down'));
+      else mockFetch.mockResolvedValueOnce(new MockResponse(answer));
+      let p: Promise<unknown> | null = null;
+      listeners.fetch[0]!({ request: { method: 'GET', url, mode }, respondWith: (r) => (p = r) });
+      return ((await p!) as { body: string }).body;
+    };
+    await get('https://bvr.test/', FRESH_SHELL);
+    await get('https://bvr.test/delivery/history', DELIVERY_SHELL);
+    await get('https://bvr.test/admin', shellFor('manifest-admin'));
+    expect(await get('https://bvr.test/delivery', null)).toBe(DELIVERY_SHELL);
+    expect(await get('https://bvr.test/admin/menu', null)).toBe(shellFor('manifest-admin'));
+    expect(await get('https://bvr.test/checkout', null)).toBe(FRESH_SHELL);
+
+    // An unknown staff page gets the customer fallback from Caddy; the old sign-in pages carry no manifest at all.
+    await get('https://bvr.test/delivery/no-such-page', FRESH_SHELL);
+    await get('https://bvr.test/staff/login', '<html><body><div id="root"></div></body></html>');
+    expect(await get('https://bvr.test/delivery', null)).toBe(DELIVERY_SHELL);
+    expect(await get('https://bvr.test/', null)).toBe(FRESH_SHELL);
+    // The live cache name must stay: a new one would delete a rider's offline files on update (RT-04).
+    expect([...store.keys()]).toEqual(['bvr-shell-v1']);
+
+    await get('https://bvr.test/manifest-delivery.webmanifest', '{"id":"/delivery"}', 'cors');
+    expect(await get('https://bvr.test/manifest-delivery.webmanifest', null, 'cors')).toBe('{"id":"/delivery"}');
   });
 });

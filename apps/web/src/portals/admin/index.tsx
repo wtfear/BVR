@@ -45,7 +45,7 @@ export default function AdminPortal({ view }: AdminPortalProps) {
           </p>
           <div className="mt-4 flex justify-center gap-2">
             <Link
-              href="/staff/login"
+              href="/admin/login"
               className="rounded-lg bg-burnt-brown px-4 py-2 text-xs font-bold text-royal-ivory"
             >
               Staff Login

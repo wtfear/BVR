@@ -4,7 +4,8 @@ import { render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { apiClient } from '../api/client';
-import { loginPathForPathname, roleHomePath } from '../api/staffSession';
+import { roleHomePath } from '../api/staffSession';
+import { signInPath } from '../pwa/staffApps';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -12,10 +13,10 @@ afterEach(() => {
 });
 
 describe('Kitchen route /kot (UX:L133, BD-90 d)', () => {
-  it('a KOT terminal’s home is /kot, and /kot sends an expired session to /pair', () => {
+  it('a KOT terminal’s home is /kot, and /kot sends an expired session to its own pairing page (BD-131)', () => {
     expect(roleHomePath('KOT')).toBe('/kot');
-    expect(loginPathForPathname('/kot')).toBe('/pair');
-    expect(loginPathForPathname('/kds')).toBe('/pair');
+    expect(signInPath('/kot')).toBe('/kot/pair');
+    expect(signInPath('/kds')).toBe('/kot/pair');
   });
 
   it('an old /kds link (with its query) lands on /kot', async () => {

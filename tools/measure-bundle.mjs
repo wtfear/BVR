@@ -6,7 +6,7 @@
 // Measured set: entry JS + initial CSS + the customer portal chunk and its static imports (customerRootFiles).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUDGET, KYC_VIEWS, buildProblems, customerRootFiles, overBudget, sizes } from './lib/bundle-size.mjs';
+import { BUDGET, KYC_VIEWS, STAFF_ENTRIES, buildProblems, customerRootFiles, overBudget, sizes } from './lib/bundle-size.mjs';
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');
@@ -32,6 +32,7 @@ if (check) {
   const assets = join(dist, 'assets');
   const read = (ext) => new Map(readdirSync(assets).filter((f) => f.endsWith(ext)).map((f) => [`assets/${f}`, readFileSync(join(assets, f), 'utf8')]));
   const sw = join(dist, 'sw.js');
+  const pages = (names) => new Map(names.map((v) => [v, join(dist, v, 'index.html')]).map(([v, f]) => [v, existsSync(f) ? readFileSync(f, 'utf8') : null]));
   const problems = [
     ...overBudget(t).map((p) => `over budget: ${p}`),
     ...buildProblems({
@@ -39,7 +40,9 @@ if (check) {
       js: read('.js'),
       css: read('.css'),
       sw: existsSync(sw) ? readFileSync(sw, 'utf8') : null,
-      kyc: new Map(KYC_VIEWS.map((v) => [v, existsSync(join(dist, v, 'index.html')) ? readFileSync(join(dist, v, 'index.html'), 'utf8') : null])),
+      kyc: pages(KYC_VIEWS),
+      staff: pages(Object.values(STAFF_ENTRIES).flat()),
+      manifests: new Set(readdirSync(dist).filter((f) => f.endsWith('.webmanifest'))),
     }),
   ];
   if (problems.length > 0) {

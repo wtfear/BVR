@@ -55,11 +55,11 @@ restaurant.
 | 1 | Settings → Accounts (create `CounterUser`) | administrator |
 | 2 | Settings → Windows Update; Settings → System → Power | administrator |
 | 3 | Edge (or Chrome) settings | CounterUser |
-| 4 | Admin on your phone; https://order.bangaruvakili.in/pair on the Counter PC | CounterUser |
+| 4 | Admin on your phone; https://order.bangaruvakili.in/counter/pair on the Counter PC | CounterUser |
 | 5 | The **Nagaraju Counter** app shortcut (Edge app mode), copied into `shell:startup` | CounterUser |
 | 6 | `C:\Setup\Autologon\Autologon64.exe` (right-click → **Run as administrator**); the BIOS menu | administrator |
 | 7 | Restart, touch nothing: the Counter app must open by itself | (signs in by itself) |
-| 8 | https://order.bangaruvakili.in/pair on the backup phone | - |
+| 8 | https://order.bangaruvakili.in/counter/pair on the backup phone | - |
 
 No command line is used in this guide. PowerShell commands come only in the printer guide.
 
@@ -83,7 +83,7 @@ Never type these into a chat or photograph them.
 |---|---|---|---|
 | 1 | The website is live: https://order.bangaruvakili.in opens the menu | any browser | [ ] |
 | 2 | The **first Admin** exists (deploy guide `FIRST_DEPLOY_SETUP.md` Part 8d) | server | [ ] |
-| 3 | You can sign in to Admin on **your phone**: https://order.bangaruvakili.in/staff/login → mobile + PIN → the 6-digit **WhatsApp code** | phone | [ ] |
+| 3 | You can sign in to Admin on **your phone**: https://order.bangaruvakili.in/admin → mobile + PIN → the 6-digit **WhatsApp code** | phone | [ ] |
 | 4 | The 10 **recovery codes** are written on paper and kept safe (they replace the WhatsApp code if WhatsApp fails) | paper | [ ] |
 | 5 | Store hours, menu and delivery zones are filled in Admin (needed for the first real order) | phone | [ ] |
 | 6 | At least one rider account exists (Admin → **Staff** → **Staff PIN Accounts**), for "Assign Rider" | phone | [ ] |
@@ -155,7 +155,7 @@ Copy that whole folder onto the USB stick.
    list as **Unpaired**.
 2. In that row click **8-Char Code (A-19)**. An 8-character **pairing code** appears (**Copy Code** next to it).
    It works **once**, for **10 minutes**, and burns after 5 wrong tries. Have the Counter PC ready before you click.
-3. **On the Counter PC**, in Edge open https://order.bangaruvakili.in/pair, type the code, optionally a
+3. **On the Counter PC**, in Edge open https://order.bangaruvakili.in/counter/pair, type the code, optionally a
    **Terminal Label**, and click **Pair & Launch Terminal**. The Counter screen opens.
 4. In Admin on your phone, **Paired Terminals** now shows `Counter PC 1` as **Paired** with a recent **Last Seen**.
 
@@ -192,8 +192,9 @@ address bar or tabs, opened straight on the Counter screen, with the same pairin
 7. Do **not** place and accept a real order yet: **Accept & Print KOT** needs the kitchen printer. The first real
    order is at the end of the printer guide.
 
-Why not Edge's own "Install this site as an app": the site's install settings open the **customer menu** (`/`),
-not the Counter. The shortcut always opens `/counter`.
+**Or use the Install button.** Since BD-131 the pairing page has **Install app**, which installs the Counter as its own
+app that opens `/counter`. Use one way, not both. On the Counter PC the shortcut above is still the simplest way to
+start it by itself at sign-in (Step 5.3); the button suits a backup phone or tablet.
 
 **Where the sound comes from.** The Counter page itself is silent. The **new-order chime**, the loud
 **unprinted-KOT alarm** and the always-on-top **alert pill** come from the **print agent** on this PC, installed by
@@ -222,19 +223,20 @@ there). Microsoft's **Sysinternals Autologon** does this and stores the password
 
 1. Restart the PC and **do not touch** the keyboard or mouse.
 2. It must sign in as **CounterUser** by itself and open the **Nagaraju Counter** window by itself, showing the
-   Counter screen **still paired** (no `/pair` page).
+   Counter screen **still paired** (no pairing page).
 3. Leave it running for an hour: it must still show new data (the board updates live) and never sleep.
 
 If it stops at the sign-in screen, redo Step 6. If the Counter window does not open, redo Step 5.3.
-If it shows `/pair`, redo Step 4.
+If it shows the pairing page, redo Step 4.
 
 ## Step 8. Backup counter on a phone (recommended)
 
 If the Counter PC fails during service, the counter can continue on a phone (BD-64: Admin from any device, plus a
 pre-paired backup phone).
 
-1. Repeat Step 4 with **Terminal Name** `Counter backup phone`, **Role** `COUNTER`, typing the code at `/pair` on
-   the backup phone.
+1. Repeat Step 4 with **Terminal Name** `Counter backup phone`, **Role** `COUNTER`, typing the code at
+   https://order.bangaruvakili.in/counter/pair on the backup phone. Tap **Install app** there first
+   ([STAFF_APPS_STEP_BY_STEP.md](STAFF_APPS_STEP_BY_STEP.md)).
 2. Keep that phone charged at the counter. Use it once a month so its pairing does not expire (30 days without use).
 
 ---
@@ -260,11 +262,11 @@ pre-paired backup phone).
 |---|---|
 | Admin asks for a WhatsApp code that never arrives | Wait 30 s and tap **Resend WhatsApp OTP**, or type one recovery code from paper instead |
 | Your phone's Admin suddenly shows the sign-in page | You signed in to Admin on another device (one device at a time). Sign in again |
-| `/pair` says the code is wrong or expired | Codes last 10 minutes and burn after 5 wrong tries. Click **8-Char Code (A-19)** again in **Paired Terminals** |
-| The Counter screen jumps to `/pair` | Its pairing ended (30 days without use, **Revoke (A-20)**, a new code for it, or an Admin sign-in in the same browser window). Pair again (Step 4) |
+| The pairing page says the code is wrong or expired | Codes last 10 minutes and burn after 5 wrong tries. Click **8-Char Code (A-19)** again in **Paired Terminals** |
+| The Counter screen jumps to the pairing page | Its pairing ended (30 days without use, **Revoke (A-20)**, a new code for it, or an Admin sign-in in the same browser window). Pair again (Step 4) |
 | No sound on a new order | The sound comes from the print agent: it works only after the printer guide. Then check the volume and that the agent window is running |
 | The Counter window did not open after sign-in | Check the **Nagaraju Counter** shortcut is in `shell:startup` (Step 5.3); double-click it to open now |
-| The Counter window shows the customer menu | It was installed with Edge's "Install this site as an app". Remove that app and use the Step 5 shortcut |
+| The Counter window shows the customer menu | It was installed from the customer page, or before BD-131. Remove that app and use the Step 5 shortcut |
 | Shop internet is down | Connect the Counter PC to the mobile hotspot; the Counter carries on |
 | PC stops at the Windows sign-in screen after a restart | Redo Autologon (Step 6) |
 | PC stays off after power returns | BIOS power-on setting (Step 6.3) |

@@ -3,6 +3,7 @@
 // Run by scripts/prerender-kyc.mjs; never part of the browser bundle.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '../i18n/I18nProvider';
+export { STAFF_PAGES, renderStaffDocument } from '../pwa/staffDocument';
 import { LEGAL_NAV, LegalPages, type LegalPageView } from '../portals/customer/LegalPages';
 
 export const KYC_PAGES: ReadonlyArray<{ view: LegalPageView; title: string }> = LEGAL_NAV.map((n) => ({

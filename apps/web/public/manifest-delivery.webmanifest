@@ -1,0 +1,16 @@
+{
+  "id": "/delivery",
+  "name": "Bangaru Vakili Delivery",
+  "short_name": "BV Delivery",
+  "start_url": "/delivery",
+  "scope": "/delivery",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FBF4E9",
+  "theme_color": "#302314",
+  "icons": [
+    { "src": "/icons/delivery-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/delivery-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/delivery-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

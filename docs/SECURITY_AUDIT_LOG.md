@@ -861,3 +861,13 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Inputs | PASS | Web only. The server contract (`SettingsPutBodySchema`, `StaffPatchBodySchema`) is unchanged and still refuses unknown fields; the forms are now typed with it. Tests failed first (`contractAlignment.test.tsx`). |
 | Privacy | PASS | No real GSTIN, licence or phone in code, tests or docs; the real values go into live settings and GitHub environment variables. |
 | Auth, SQL, webhooks, uploads, realtime | N/A | Not touched. |
+
+## 2026-12-16: staff apps, in-app sign-in pages and short links (BD-131)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Auth, RBAC | PASS | Web routes only; no API, cookie, role or CSRF change. A new sign-in path is the same form calling #21 and A-13 to A-15, and the server still checks the role of every request. |
+| Redirects | PASS | Sign-in, pairing and change-PIN targets come from a fixed table (`staffApps.ts`), never from the URL or the server's answer, so there is no open redirect. The Cloudflare rules have fixed targets too. |
+| Cache | PASS | The service worker still never stores `/api`, `/order` or `/pay`. It stores a staff page only with that app's own manifest; staff shells are empty HTML with no data (`pwa.test.ts`). |
+| CSP | PASS | No inline script; manifests and icons are same-origin. `caddy:check` ALL PASS with the exact CSP. |
+| Exposure | NOTE | `admin.` is an easy name to guess. The page was already public; the API's login limits and the Admin WhatsApp code are unchanged. A Cloudflare rate rule on the login API is still open (owner). |
