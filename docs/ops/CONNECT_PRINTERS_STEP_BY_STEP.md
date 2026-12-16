@@ -1,8 +1,11 @@
 # Connect the Restaurant Printers: Step by Step
 
-For: the owner, on install day at the restaurant. Written 2026-12-16, rewritten the same day to say where each step is
-done. Every detail and every error message is in [PRINTER_SETUP_AND_VERIFICATION.md](PRINTER_SETUP_AND_VERIFICATION.md)
-(Part B and Part C).
+For: the owner, on install day at the restaurant. Written 2026-12-16; reordered the same day so the Counter PC is
+set up first. Every detail and every error message is in
+[PRINTER_SETUP_AND_VERIFICATION.md](PRINTER_SETUP_AND_VERIFICATION.md) (Part B and Part C).
+
+**Start only after [COUNTER_SETUP_STEP_BY_STEP.md](COUNTER_SETUP_STEP_BY_STEP.md) is finished**: CounterUser exists,
+the Counter screen is paired, Autologon works.
 
 **Values in this guide are examples.** `192.168.1.50`, `192.168.1.51` and `CounterUser` must be replaced with the real
 values **on the Counter PC only**. Never put a printer token in Git, a chat, WhatsApp or a screenshot.
@@ -13,65 +16,33 @@ values **on the Counter PC only**. Never put a printer token in Git, a chat, Wha
 
 | Place | What it is | What you do there |
 |---|---|---|
-| **Your PC** (the development PC, at home) | The only machine with the BVR source code | **Part A only:** build `nagaraju-print-agent.exe` and copy it with `install-agent.ps1` to a USB stick. Nothing else |
-| **Counter PC** (at the restaurant) | A Windows 10/11 PC. **No source code, no Go, no Node, no Git.** It only gets two files from the USB stick | Router check, installing the print agent, the printer token, test prints, the Counter screen in the browser |
-| **Admin** (any phone, tablet or laptop) | A browser at https://order.bangaruvakili.in/staff/login | Menu, staff, store hours, pairing codes. Works from anywhere, no install |
+| **Your PC** (the development PC, at home) | The only machine with the BVR source code | **Part A only:** build the USB folder. Nothing else |
+| **Counter PC** (at the restaurant) | Windows 10/11. **No source code, no Go, no Node, no Git.** It only gets the files from the USB stick | Router check, installing the print agent, the printer token, test prints |
+| **Admin** (your phone) | https://order.bangaruvakili.in/staff/login | Everything except the printer token |
 
-The Counter PC never needs the code. The website runs on the server; the Counter PC opens it in a browser like any
-customer. The only program installed on it is `agent.exe`, which talks to the printers on the shop network and to
-the server over the internet.
+The only program installed on the Counter PC is `agent.exe`. It talks to the printers on the shop network and to the
+server over the internet.
 
-**One exception to "Admin from any device":** the printer token (Step 6) must be copied **in the browser on the
-Counter PC**, because **Copy Token** puts it on the clipboard of the device you click it on, and Step 7 reads it from
-the Counter PC's clipboard. If you copy it on your phone, it stays on your phone.
+**The printer token is the one Admin task done on the Counter PC** (Step 6), because **Copy Token** puts it on the
+clipboard of the device you click it on, and Step 7 reads it from the Counter PC's clipboard. Do it in a **private
+window** (InPrivate / Incognito): an Admin sign-in in the normal window would replace the Counter screen's pairing.
+Admin works on one device at a time, so your phone's Admin is signed out meanwhile; sign in again on the phone after.
 
-## The order (do it in this order)
+## The order
 
-| # | Step | Where | Who signs in to Windows |
+| # | Step | Where | Windows account |
 |---|---|---|---|
-| A | Build the agent, fill the USB stick | **Your PC**, before going to the restaurant | you |
-| 0 | Prepare the Counter PC (Windows users, network, browser) | Counter PC | the owner's administrator account |
+| A | Build the USB folder | **Your PC**, before going to the restaurant | you |
 | 1 | Connect the printers | Printers + router | - |
 | 2 | Find each printer's IP | Printers | - |
 | 3 | Fix the printer IPs on the router and check them | Counter PC (or any device on the shop Wi-Fi) | any |
-| 4 | Copy the two files from the USB stick | Counter PC | any |
-| 5 | Install the agent (administrator) | Counter PC | the owner's administrator account |
-| 6 | Mint and copy the printer token | **Browser on the Counter PC** | **CounterUser** |
+| 4 | Copy the USB folder | Counter PC | any |
+| 5 | Install the agent | Counter PC | the owner's **administrator** account |
+| 6 | Mint and copy the printer token | **Private browser window on the Counter PC** | **CounterUser** |
 | 7 | Save the token and the printer IPs | Counter PC, right after Step 6 | **CounterUser** |
 | 8 | Start the agent, test print both printers | Counter PC | **CounterUser** |
-| 9 | Pair the Counter screen | Admin (phone) + browser on the Counter PC | **CounterUser** |
-| 10 | Autologon + BIOS power-on | Counter PC | the owner's administrator account |
-| 11 | One real order end to end | Phone + Counter PC | **CounterUser** |
-| 12 | Power-cut drill | Whole shop | nobody (it must sign in by itself) |
-
-**Printers first, then the Counter PC.** The printers must be on the network with fixed IPs (Steps 1-3) before the
-agent is set up, because Step 7 writes those IPs into the agent's settings. If you do not know the IPs yet, Step 8 can
-scan for them, but finishing Steps 1-3 first saves time.
-
----
-
-## What you need
-
-| Item | Notes |
-|---|---|
-| 2 thermal printers with an **Ethernet (LAN) port** | ESC/POS, 80 mm. One for the **counter bill**, one for the **kitchen KOT** |
-| 2 LAN cables + a free port on the router (or a small switch) | Printers must be on the same network as the Counter PC |
-| The Counter PC | Requirements below |
-| Router admin login | Usually printed under the router. To fix the printers' IP addresses |
-| Admin login (mobile + PIN) | For https://order.bangaruvakili.in/staff/login |
-| A USB stick | To carry two files from your PC to the Counter PC |
-
-**Counter PC requirements**
-
-| Need | Why |
-|---|---|
-| Windows 10 or 11, **64-bit** | `agent.exe` is a 64-bit Windows program |
-| Internet (wired LAN to the same router as the printers is best) | The agent and the Counter screen talk to the server |
-| On the **same router / network** as both printers | The agent prints straight to the printers' IPs |
-| Microsoft Edge or Google Chrome | The Counter screen is a web page |
-| Speakers on (not muted) | New-order alarm on the Counter screen |
-| Two Windows accounts: the owner's **administrator** account and a normal **CounterUser** account, both with a password | Installing needs administrator; the counter works as a normal user (Step 0) |
-| Windows PowerShell | Built in to Windows; nothing to install |
+| 9 | One real order end to end | Phone + Counter screen | **CounterUser** |
+| 10 | Power-cut drill | Whole shop | nobody (it must sign in by itself) |
 
 What the two printers do:
 
@@ -80,47 +51,44 @@ What the two printers do:
 | **Counter Bill** | The customer bill (tax invoice) | Counter assigns a rider (**Assign Rider & Print Bill**) | No |
 | **Kitchen KOT** | The kitchen order ticket (items only, no customer phone) | Counter accepts the order (**Accept & Print KOT**) | 3 beeps |
 
+## What you need
+
+| Item | Notes |
+|---|---|
+| The Counter PC, set up with the counter guide | On the same router as the printers |
+| 2 thermal printers with an **Ethernet (LAN) port** | ESC/POS, 80 mm. One for the **counter bill**, one for the **kitchen KOT** |
+| 2 LAN cables + a free port on the router (or a small switch) | |
+| Router admin login | Usually printed under the router |
+| Your phone with Admin | To place the test order and sign in again afterwards |
+| A USB stick with the USB folder (Part A) | |
+
 ---
 
 ## Part A. On your PC, before going to the restaurant
 
-This is the **only** part done on the development PC, because only it has the source code and Go.
+The **only** part done on the development PC, because only it has the source code and Go. In the BVR folder:
 
-1. Open PowerShell in the BVR folder and build the agent:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File infra\counter\build-usb.ps1
+```
 
-   ```powershell
-   go -C apps/print-agent build -o "$env:USERPROFILE\Desktop\nagaraju-print-agent.exe" ./cmd/agent
-   ```
+It builds `dist\counter-usb\` with:
 
-   (Once signed releases are set up (BD-118), you can instead download `agent.exe` from
-   https://github.com/wtfear/BVR/releases/latest and rename it `nagaraju-print-agent.exe`.)
+| File | What it is |
+|---|---|
+| `nagaraju-print-agent.exe` | The print agent (64-bit Windows; no install of anything else needed) |
+| `install-agent.ps1` | The Counter PC installer (Steps 5 and 7) |
+| `SHA256SUMS.txt` | To check the copy on the Counter PC |
+| `README.txt` | Which guide to follow |
 
-2. Check it runs (prints a version):
+Copy the whole `counter-usb` folder onto the USB stick. Nothing else from the BVR folder goes to the restaurant.
 
-   ```powershell
-   & "$env:USERPROFILE\Desktop\nagaraju-print-agent.exe" --version
-   ```
-
-3. Copy these two files onto the USB stick:
-   - `nagaraju-print-agent.exe` from your Desktop
-   - `install-agent.ps1` from the BVR folder `infra\counter\install-agent.ps1`
-
-Nothing else from the BVR folder goes to the restaurant.
+(Once signed releases are set up (BD-118), `agent.exe` can instead be downloaded from
+https://github.com/wtfear/BVR/releases/latest and renamed `nagaraju-print-agent.exe`.)
 
 ---
 
 ## Part B. At the restaurant
-
-## Step 0. Prepare the Counter PC
-
-Signed in to Windows with the **owner's administrator account**:
-
-1. **Create the counter account** (skip if it exists): Settings → Accounts → Other users → **Add account** →
-   *I don't have this person's sign-in information* → *Add a user without a Microsoft account* → name `CounterUser`,
-   a password you will remember (Autologon needs it in Step 10). Leave it a **standard user**, not administrator:
-   anyone at the counter can use this desktop.
-2. Connect the PC to the restaurant router (cable is best) and check a website opens.
-3. Windows Update: install pending updates now and restart, so it does not restart in the middle of service.
 
 ## Step 1. Connect the printers to the network
 
@@ -167,9 +135,14 @@ Test-NetConnection 192.168.1.51 -Port 9100
 
 Both must show `TcpTestSucceeded : True`. If not: check the cable, the power, and the IP. Do not go on until both pass.
 
-## Step 4. Copy the two files to the Counter PC
+## Step 4. Copy the USB folder to the Counter PC
 
-Plug in the USB stick and copy `nagaraju-print-agent.exe` and `install-agent.ps1` into a new folder `C:\Setup`.
+Copy the **contents** of `counter-usb` from the USB stick into a new folder `C:\Setup`. Check the agent arrived
+intact (the hash must equal the first line of `SHA256SUMS.txt`):
+
+```powershell
+Get-FileHash C:\Setup\nagaraju-print-agent.exe
+```
 
 ## Step 5. Install the agent (administrator, once)
 
@@ -195,24 +168,24 @@ It does, and prints a line for each:
 - The scheduled task **Nagaraju Print Agent**: starts the agent when the counter user signs in, on their screen
   (the alert pill and alarm need it), and restarts it within a minute if it ever stops with an error.
 
-It ends with `Installed print agent … for CounterUser.` Running it again is safe. Close the window and **sign out**
-of Windows.
+It ends with `Installed print agent … for CounterUser.` Running it again is safe. Close the window and **sign out**.
 
-## Step 6. Mint and copy the printer token (in the browser on the Counter PC)
+## Step 6. Mint and copy the printer token (private window on the Counter PC)
 
 **Where:** the **Counter PC**, signed in to Windows as **CounterUser**. Not your phone (see "The three places").
 
-1. Sign in to Windows as **CounterUser**. (The agent window may open and close about once a minute because it has no
-   settings yet; that is expected until Step 7.)
-2. Open Edge or Chrome → https://order.bangaruvakili.in/staff/login → sign in with the **Admin** mobile + PIN.
-3. Go to **Staff** (`/admin/staff`) → tab **Print-Agent Machine Tokens (#78/#79)**.
-4. In **Print-Agent Host Label** type a name for this PC, for example `Counter PC 1`. Click **Mint Token (#78)**.
-5. Click **Copy Token**. The token is shown **only once**. Do not paste it anywhere. Go straight to Step 7 (do not
-   copy anything else in between: that would replace it on the clipboard).
+1. Sign in to Windows as **CounterUser** (Autologon may do it for you). The agent window may open and close about once
+   a minute because it has no settings yet; that is expected until Step 7. Leave the Counter screen tab alone.
+2. Open a **private window**: Edge `Ctrl+Shift+N` (InPrivate) or Chrome `Ctrl+Shift+N` (Incognito).
+3. In the private window: https://order.bangaruvakili.in/staff/login → Admin mobile + PIN → WhatsApp code.
+4. Go to **Staff** (`/admin/staff`) → tab **Print-Agent Machine Tokens (#78/#79)**.
+5. In **Print-Agent Host Label** type a name for this PC, for example `Counter PC 1`. Click **Mint Token (#78)**.
+6. Click **Copy Token**. The token is shown **only once**. Do not paste it anywhere. Go straight to Step 7 (copying
+   anything else in between replaces it on the clipboard).
 
 ## Step 7. Save the token and the printer IPs
 
-**Where:** the same Counter PC, still signed in as **CounterUser**, right after Step 6.
+**Where:** the same Counter PC, still **CounterUser**, right after Step 6.
 
 Open a normal PowerShell (Start → type PowerShell → open it; **not** as administrator). The token is encrypted for
 this Windows user only, which is why Steps 6 and 7 are done as CounterUser. Use the two IPs from Step 2:
@@ -232,19 +205,19 @@ Running it again needs `-Force` (it will not overwrite a working config by accid
 Mistakes it catches: an empty clipboard, a token that is not a printer token, a printer IP that is not on the local
 network, and the same address for both printers.
 
-Then, in the browser, **sign out of Admin** (the Admin login should not stay on the counter's browser).
+Then **close the private window** (that signs Admin out of the Counter PC) and sign in to Admin again on your phone.
 
 ## Step 8. Start the agent and test both printers
 
-**Where:** Counter PC, signed in as **CounterUser**.
+**Where:** Counter PC, **CounterUser**.
 
 1. Sign out of Windows and sign in again as **CounterUser**. The agent starts by itself (a console window opens;
    leave it open, minimised). After a few seconds its log shows `print hub connected`.
-2. In the browser on the Counter PC open **http://127.0.0.1:9191** (exactly this address).
+2. In the browser on the Counter PC open **http://127.0.0.1:9191** (exactly this address) in a new tab.
 
    This page is served by `agent.exe` itself, on the Counter PC. It needs no source code and no internet, and it is
-   **the same in production**: `127.0.0.1` always means "this PC". It opens only on the Counter PC (from any other
-   device it is refused on purpose), and only while the agent is running.
+   **the same in production**: `127.0.0.1` always means "this PC". It opens only on the Counter PC (other devices
+   cannot reach it, on purpose), and only while the agent is running.
 3. If you did not find the IPs in Step 2: click **Scan the LAN for printers**, wait up to a minute, and note the IPs
    it lists. Then under the printer addresses choose **Counter Bill** or **Kitchen KOT**, type the IP, port `9100`,
    and click **Save address** for each.
@@ -257,44 +230,15 @@ Then, in the browser, **sign out of Admin** (the Admin login should not stay on 
 Only one agent runs at a time: if you start `agent.exe` by hand while it is already running, the second copy logs
 `another print agent is already running for this config; exiting` and closes (BD-119).
 
-## Step 9. Pair the Counter screen
+## Step 9. One real order end to end
 
-**Where:** Admin on your phone, then the browser on the Counter PC (signed in as **CounterUser**).
-
-The Counter screen (`/counter`, where orders arrive) is a web page. It needs no install, only a one-time pairing so
-the server knows this browser is the counter.
-
-1. **On your phone**, in Admin: **Staff** (`/admin/staff`) → tab **Paired Terminals** → **Terminal Name**
-   `Counter PC 1`, **Role** `COUNTER` → **+ Add Terminal (A-17)**. An 8-character code is shown (single use).
-2. **On the Counter PC**, in Edge or Chrome open https://order.bangaruvakili.in/pair, type the code, optionally a
-   **Terminal Label**, and click **Pair & Launch Terminal**. The Counter screen opens.
-3. Pin the tab (right-click the tab → **Pin**) and allow sound for the site, so the new-order alarm is heard.
-
-## Step 10. Sign in automatically after a power cut (Autologon, RT-06)
-
-**Where:** Counter PC, signed in with the **owner's administrator account**.
-
-After a power cut the PC must reach the counter user's desktop with nobody at the keyboard, or the agent never starts.
-Microsoft's **Sysinternals Autologon** does this and stores the password encrypted (not in plain text).
-
-1. Download Autologon from Microsoft: https://learn.microsoft.com/sysinternals/downloads/autologon
-2. Run `Autologon64.exe` as administrator. Enter `CounterUser`, `.` as the domain (a local account) and its Windows
-   password. Click **Enable**.
-3. In the PC's BIOS/UEFI set **Restore on AC power loss** (also called **AC Back** or **After Power Failure**) to
-   **Power On**, so the PC switches itself on when power returns. The menu name differs by maker.
-4. Restart the PC. It must sign in as CounterUser by itself, and the agent window must open.
-5. In the browser (as CounterUser) set Edge/Chrome to **continue where you left off** (Settings → On startup), so the
-   Counter tab comes back after a restart.
-
-## Step 11. One real order end to end
-
-1. Place a test order (cash on delivery is easiest) from a phone at https://order.bangaruvakili.in.
+1. Place a test order (cash on delivery is easiest) from your phone at https://order.bangaruvakili.in.
 2. On the Counter screen click **Accept & Print KOT**: the KOT prints in the **kitchen** with 3 beeps and **no**
    customer phone or address.
 3. Click a rider under **Assign Rider & Print Bill**: the bill prints at the **counter**, headed
    `DIRECT DELIVERY - TAX INVOICE`.
 
-## Step 12. Power-cut drill (AT-06, RT-06)
+## Step 10. Power-cut drill (AT-06, RT-06)
 
 Do this with the store closed and one test order ready on a phone.
 
@@ -302,34 +246,33 @@ Do this with the store closed and one test order ready on a phone.
    use the switchboard), as a real power cut would.
 2. Wait one minute, then switch the power back on. **Do not touch the keyboard or mouse.**
 3. Write down when each of these happens:
-   - [ ] The PC switches itself on (BIOS setting from Step 10).
+   - [ ] The PC switches itself on (BIOS setting, counter guide Step 6).
    - [ ] Windows signs CounterUser in by itself (Autologon).
    - [ ] The agent window opens and shows `print hub connected`.
+   - [ ] The Counter screen comes back, still paired.
    - [ ] On http://127.0.0.1:9191 both printers show `ONLINE`.
 4. Place the test order and accept it on the Counter: the KOT prints in the kitchen (3 beeps), then assign a rider:
    the bill prints at the counter.
 
 **Pass:** printing works again within a few minutes of power returning (router and PC boot time), with nobody signing
 in. Record the date, the times above and who did it in `docs/plans/SLICE_3_EXIT_CHECKLIST.md` drill **M5**.
-If the PC stays off, fix the BIOS setting; if it stops at the sign-in screen, redo Autologon (Step 10).
+If the PC stays off or stops at the sign-in screen, redo counter guide Step 6.
 
 ---
 
 ## Final checklist
 
-- [ ] Part A: `nagaraju-print-agent.exe` and `install-agent.ps1` on the USB stick (your PC)
-- [ ] CounterUser exists as a standard account with a password (Step 0)
+- [ ] Counter guide finished (Counter screen paired, Autologon on)
+- [ ] Part A: USB folder built on your PC
 - [ ] Both printers labelled, on LAN, with reserved IPs (Step 3)
 - [ ] `Test-NetConnection … -Port 9100` succeeds for both, on the Counter PC
+- [ ] Agent hash matches `SHA256SUMS.txt` (Step 4)
 - [ ] Installer `-Machine` (administrator) and `-User` (CounterUser) both finished; the log shows `print hub connected`
-- [ ] Signed out of Admin in the Counter PC's browser (Step 7)
+- [ ] Private window closed; Admin signed in again on your phone (Step 7)
 - [ ] Counter test print: counter printer only, no beep
 - [ ] Kitchen test print: kitchen printer only, 3 beeps
-- [ ] Agent starts by itself after signing in again (Step 8)
-- [ ] Counter screen paired and its tab pinned, sound allowed (Step 9)
-- [ ] Autologon and the BIOS power-on setting are done (Step 10)
-- [ ] A real order prints the KOT in the kitchen and the bill at the counter (Step 11)
-- [ ] Power-cut drill passed with nobody at the keyboard (Step 12, drill M5)
+- [ ] A real order prints the KOT in the kitchen and the bill at the counter (Step 9)
+- [ ] Power-cut drill passed with nobody at the keyboard (Step 10, drill M5)
 
 ## If something goes wrong
 
@@ -340,6 +283,7 @@ If the PC stays off, fix the BIOS setting; if it stops at the sign-in screen, re
 | `No token: in Admin click Copy Token first.` | The clipboard was empty or the token was copied on another device. Redo Step 6 **on the Counter PC**, then Step 7 |
 | `agent.exe --protect-token refused the token` | Something else was copied after **Copy Token**. Mint a new token (Step 6) and run Step 7 at once |
 | `… exists. Add -Force to replace it.` | Settings already saved. To change them, add `-Force` at the end of the Step 7 command |
+| The Counter screen jumped to `/pair` | Admin was signed in in the normal window instead of a private one. Pair again (counter guide Step 4) |
 | `refusing to start: acl: …` | Redo Step 5 as administrator |
 | `device token: … run --protect-token as the Counter user` | Step 7 was done as another Windows user. Redo Steps 6 and 7 signed in as CounterUser |
 | Agent stops with `device token rejected; pair the agent again` | The token was revoked or is from another server. Mint a new one (Step 6) and redo Step 7 with `-Force` |
