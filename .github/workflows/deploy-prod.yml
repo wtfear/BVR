@@ -110,6 +110,11 @@ jobs:
           VITE_SUPPORT_EMAIL: ${{ vars.VITE_SUPPORT_EMAIL }}
           VITE_GRIEVANCE_OFFICER_NAME: ${{ vars.VITE_GRIEVANCE_OFFICER_NAME }}
         run: |
+          # The site treats any other value as sandbox (sdk.ts), so a missing or mistyped one would take test payments.
+          case "$VITE_CASHFREE_MODE" in
+            sandbox|production) echo "::notice::website payment mode: $VITE_CASHFREE_MODE (CASHFREE_ENV on the server must match)" ;;
+            *) echo "::error::VITE_CASHFREE_MODE must be sandbox or production"; exit 1 ;;
+          esac
           pnpm build:web
           pnpm check:bundle-budget
           tar -czf "$RUNNER_TEMP/web.tar.gz" -C apps/web/dist .
