@@ -249,8 +249,9 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     const user = userEvent.setup();
     admin(<AdminDashboardPage />);
     await user.click(await screen.findByRole('button', { name: 'Shop details' }));
-    expect(await screen.findByLabelText('Delivery charge (₹)')).toHaveValue(31.5); // the server's, not a built-in guess
-    expect(screen.getByLabelText('Smallest order (₹)')).toHaveValue(160);
+    expect(await screen.findByLabelText(/^Largest cash order/)).toHaveValue(1200); // the server's, not a built-in guess
+    expect(screen.getByLabelText(/^Largest online order/)).toHaveValue(5000);
+    expect(screen.queryByLabelText(/^(Smallest order|Delivery charge|Free delivery)/)).toBeNull(); // one place for these: Delivery area (BD-133)
     const save = screen.getByRole('button', { name: 'Save details' });
     const fill = async (label: RegExp, value: string) => { await user.clear(screen.getByLabelText(label)); await user.type(screen.getByLabelText(label), value); };
 
@@ -267,13 +268,18 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     expect(put.mock.calls[0]!.slice(0, 2)).toEqual(['/admin/settings', { merchant_legal: { ...settings.merchant_legal, gstin: '36ABCDE1234F1Z5', fssai_number: '13624012000123', support_phone_e164: '+919848012345',
       grievance_officer: { name: 'The Owner', email: 'new@example.test', phone_e164: '+919848012345' } } }]);
 
-    await fill(/^Delivery charge/, '30');
-    await fill(/^Free delivery above/, '499');
+    await fill(/^Largest online order/, '1000'); // below the largest cash order: said in words, nothing sent
+    await user.click(save);
+    expect(await screen.findByText('The largest cash order cannot be more than the largest online order.')).toBeInTheDocument();
+    expect(put).toHaveBeenCalledTimes(1);
+    await fill(/^Largest online order/, '150'); // below the hidden shop default of ₹160, which the server would refuse
+    await fill(/^Largest cash order/, '0');
+    await fill(/^Cash orders at one time/, '2');
     await fill(/^GST rate/, '5.5');
     await user.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
     const second = put.mock.calls[1]![1] as Partial<StoreSettings>;
-    expect(second.pricing_defaults).toEqual({ ...settings.pricing_defaults, default_delivery_fee_paise: 3000, default_free_delivery_above_paise: 49900 });
+    expect(second.pricing_defaults).toEqual({ ...settings.pricing_defaults, max_order_value_paise: 15000, max_cod_order_value_paise: 0, max_open_cod_orders_per_customer: 2, default_min_order_value_paise: 15000 });
     expect(second.tax_config).toEqual({ ...settings.tax_config, gst_rate_bps: 550 });
     expect(second).not.toHaveProperty('print_slip_config');
   });
@@ -306,6 +312,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
   it('BD-28: the details form lives in sessionStorage while typing; localStorage gets it only after #6 succeeds with DPDP consent', async () => {
     const SID = '11111111-1111-4111-8111-111111111111';
     window.history.replaceState({}, '', '/checkout');
+    window.localStorage.setItem('bvr_cookie_choice', 'all'); // and only with "Accept recommended" (BD-133)
     window.localStorage.setItem('bvr_cart_v1', JSON.stringify({
       items: { v1: { variant_id: 'v1', item_id: 'i1', name: 'Biryani', name_te: 'బిర్యానీ', variant_label: 'Full', variant_label_te: 'ఫుల్', diet_type: 'NON_VEG', unit_price_paise: 32000, qty: 1 } },
       special_instructions: '',

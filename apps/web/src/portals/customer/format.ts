@@ -3,9 +3,12 @@ import { ApiClientError } from '../../api/client';
 import { friendlyError } from '../../api/friendlyError';
 import type { Locale } from '../../i18n/I18nProvider';
 
-export const COD_CAP_PAISE = 150_000; // ₹1,500 statutory COD ceiling
-export const DEFAULT_MOV_PAISE = 14_900; // ₹149 fallback before /api/zones resolves
-export const DEFAULT_DELIVERY_FEE_PAISE = 2_500; // ₹25 fallback
+/**
+ * The minimum before the address is known: the lowest of all areas, as the server's cart does (catalog.ts cartFees).
+ * null while the areas are unknown: the page then names no amount (BD-133).
+ */
+export const smallestOrderPaise = (zones: readonly { min_order_value_paise: number }[]): number | null =>
+  zones.length > 0 ? Math.min(...zones.map((z) => z.min_order_value_paise)) : null;
 export const DPDP_CONSENT_VERSION = 'v1.0';
 
 /** Format integer paise into crisp INR string (e.g. 29000 -> "₹290", 2524 -> "₹25.24"). */
@@ -128,9 +131,9 @@ const TE_ERROR_COPY: Record<Exclude<ErrorCode, StaffOnlyErrorCode>, string> = {
   RATING_WINDOW_EXPIRED: 'ఈ ఆర్డర్‌కు రేటింగ్ ఇచ్చే 7 రోజుల గడువు ముగిసింది.',
   SESSION_EXPIRED: 'మీ చెక్అవుట్ సెషన్ ముగిసింది. కొత్త సెషన్ మొదలవుతోంది.',
   IDEMPOTENCY_HASH_MISMATCH: 'ఒకే అభ్యర్థన కీ వేరే వివరాలతో వచ్చింది. పేజీని రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.',
-  BELOW_MINIMUM_ORDER_VALUE: 'డెలివరీ ఛార్జీ లేకుండా కనీస ఆర్డర్ విలువ ₹149 ఉండాలి.',
-  ORDER_VALUE_EXCEEDS_MAX: 'ఆన్‌లైన్ ఆర్డర్ గరిష్ఠ విలువ ₹5,000.',
-  COD_VALUE_CAP_EXCEEDED: '₹1,500 పైబడిన ఆర్డర్లకు UPI చెల్లింపు తప్పనిసరి.',
+  BELOW_MINIMUM_ORDER_VALUE: 'మీ ఆర్డర్ కనీస విలువ కంటే తక్కువగా ఉంది. దయచేసి మరికొన్ని జోడించండి.',
+  ORDER_VALUE_EXCEEDS_MAX: 'ఈ ఆర్డర్ ఆన్‌లైన్‌కు చాలా పెద్దది. దయచేసి కొన్ని తొలగించండి.',
+  COD_VALUE_CAP_EXCEEDED: 'ఈ ఆర్డర్‌కు క్యాష్ ఆన్ డెలివరీ లేదు. దయచేసి ఆన్‌లైన్‌లో చెల్లించండి.',
   OUT_OF_DELIVERY_ZONE: 'క్షమించండి, ఈ చిరునామా మా డెలివరీ ప్రాంతం బయట ఉంది.',
   DPDP_CONSENT_REQUIRED: 'కొనసాగడానికి ఆర్డర్ డేటా & WhatsApp సమ్మతిని అంగీకరించండి.',
   INVALID_OTP: 'తప్పు OTP. WhatsApp లో వచ్చిన 6-అంకెల OTP నమోదు చేయండి.',
@@ -144,8 +147,28 @@ const TE_ERROR_COPY: Record<Exclude<ErrorCode, StaffOnlyErrorCode>, string> = {
 /** The API's English for this code is written for the rider; a customer types their own WhatsApp code (BD-132). */
 const EN_ERROR_COPY = {
   INVALID_OTP: 'That code is not correct. Enter the 6-digit code we sent you on WhatsApp.',
+  // The API's sentences name the day-0 amounts; the Admin can change them (BD-133).
+  BELOW_MINIMUM_ORDER_VALUE: 'This is below the smallest order. Please add more.',
+  ORDER_VALUE_EXCEEDS_MAX: 'This order is too large to place online. Please remove something.',
+  COD_VALUE_CAP_EXCEEDED: 'This order is too large for cash on delivery. Please pay online.',
 } as const;
 
+/** The same refusals with the amounts in force, which the server sends along. */
+function withAmounts(err: unknown, te: boolean): string | null {
+  if (!(err instanceof ApiClientError)) return null;
+  const inr = (key: string) => (typeof err.details?.[key] === 'number' ? formatInr(err.details[key]) : null);
+  const max = inr('maximum_paise');
+  const min = inr('minimum_paise');
+  const more = inr('shortfall_paise');
+  if (err.code === 'BELOW_MINIMUM_ORDER_VALUE' && min && more) return te ? `కనీస ఆర్డర్ ${min}. దయచేసి ఇంకా ${more} జోడించండి.` : `The smallest order is ${min}. Please add ${more} more.`;
+  if (err.code === 'ORDER_VALUE_EXCEEDS_MAX' && max) return te ? `ఆన్‌లైన్ ఆర్డర్ గరిష్ఠంగా ${max}. దయచేసి కొన్ని తొలగించండి.` : `The largest online order is ${max}. Please remove something.`;
+  if (err.code === 'COD_VALUE_CAP_EXCEEDED' && err.details?.maximum_paise === 0) return te ? 'ప్రస్తుతం క్యాష్ ఆన్ డెలివరీ లేదు. దయచేసి ఆన్‌లైన్‌లో చెల్లించండి.' : 'Cash on delivery is not available right now. Please pay online.';
+  if (err.code === 'COD_VALUE_CAP_EXCEEDED' && max) return te ? `క్యాష్ ఆన్ డెలివరీ ${max} వరకు మాత్రమే. దయచేసి ఆన్‌లైన్‌లో చెల్లించండి.` : `Cash on delivery is for orders up to ${max}. Please pay online.`;
+  return null;
+}
+
 export function formatApiError(err: unknown, locale: Locale): { code?: string; message: string } {
-  return friendlyError(err, locale, locale === 'te' ? TE_ERROR_COPY : EN_ERROR_COPY);
+  const plain = friendlyError(err, locale, locale === 'te' ? TE_ERROR_COPY : EN_ERROR_COPY);
+  const exact = withAmounts(err, locale === 'te');
+  return exact ? { ...plain, message: exact } : plain;
 }

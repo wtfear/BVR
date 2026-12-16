@@ -56,6 +56,7 @@
 
   body {
     margin: 0;
+    padding-bottom: var(--cookie-h, 0px); /* room under the page while the cookie pop-up is open (BD-133) */
     min-height: 100vh;
     background-color: var(--color-royal-ivory);
     color: var(--color-dark-espresso);

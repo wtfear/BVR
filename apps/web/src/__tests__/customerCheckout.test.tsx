@@ -359,9 +359,8 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
       ),
     );
 
-    // Step 2 (>₹1,500): COD cap blocks COD button
-    await screen.findByText(/Orders above ₹1,500 require online UPI payment\./i);
-    expect(screen.queryByRole('button', { name: /Verify & Continue COD|Place COD Order/i })).toBeNull();
+    // Step 2: the cash limit is the Admin's, so the server decides it (adminAmounts.test.tsx, BD-133)
+    await screen.findByText(/Step 2 of 2/i);
 
     // Test double-click mutex + 503 idempotency key reuse on Pay via UPI
     const payBtn = screen.getByRole('button', { name: /Pay via UPI/i });
@@ -690,7 +689,7 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     });
     vi.spyOn(apiClient, 'patch')
       .mockResolvedValueOnce({ session_id: SID_1, menu_version: 9, lines: [], pricing: makePricing(22500, 20000, 2500) })
-      .mockRejectedValue(new ApiClientError(422, 'BELOW_MINIMUM_ORDER_VALUE', 'Minimum order value is ₹149.', { shortfall_paise: 4900 }));
+      .mockRejectedValue(new ApiClientError(422, 'BELOW_MINIMUM_ORDER_VALUE', 'Minimum order value is ₹149.', { minimum_paise: 14900, shortfall_paise: 4900 }));
     render(
       <I18nProvider>
         <CustomerCartProvider>

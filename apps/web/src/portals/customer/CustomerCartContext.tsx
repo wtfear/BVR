@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AddressLabel, DietType, MenuItem, MenuVariant } from '../../api/types';
+import { cookieChoice } from './cookieChoice';
 
 export interface CartItemEntry {
   variant_id: string;
@@ -133,8 +134,9 @@ export function writeCheckoutDraft(draft: CheckoutDraft): void {
   }
 }
 
-/** Only after #6 succeeds with DPDP consent ticked: remembered for the next visit (BD-28). */
+/** Only after #6 succeeds with DPDP consent ticked (BD-28), and only with "Accept recommended" (BD-133). */
 export function commitCheckoutDraft(draft: CheckoutDraft): void {
+  if (cookieChoice() !== 'all') return;
   try {
     window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
   } catch {

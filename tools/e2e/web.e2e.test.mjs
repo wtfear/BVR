@@ -25,7 +25,7 @@ describe('KYC pages with JavaScript off (UX:L126, Slice 3.5)', () => {
       about: /FSSAI License No\./,
       contact: /Grievance Officer/,
       'privacy-policy': /Data Fiduciary/,
-      terms: /₹149/,
+      terms: /shown in your cart before you pay/,
       'refund-policy': /5–7 business days/,
     };
     for (const [view, text] of Object.entries(expectText)) {
@@ -83,6 +83,7 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
       await page.route((u) => u.pathname in answers, (r) => r.fulfill({ json: answers[new URL(r.request().url()).pathname] }));
       await page.goto(`${BASE}/`);
       await page.getByText('Dish 4').waitFor();
+      await page.getByRole('button', { name: 'Only needed' }).click(); // the cookie pop-up covers the end of the page
       const measure = async (state) => {
         await page.getByText('Dish 4').waitFor(); // the menu loads again after a language switch; an empty page would pass
         wrong.push(...(await page.evaluate(() => [...document.querySelectorAll('article')].flatMap((dish) => {
@@ -90,14 +91,20 @@ describe('Portions and ADD share one row (owner 2026-12-16, BD-127)', () => {
         const choices = [...dish.querySelectorAll('button[aria-pressed], button[aria-haspopup="dialog"]')];
         const order = dish.querySelector('[role=group][aria-label$=quantity]') ?? [...dish.querySelectorAll('button')].find((b) => /^ADD|జోడించు/.test(b.textContent));
         if (!choices.length || !order) return [`${name}: portions ${choices.length}, order button ${!!order}`];
-        const row = order.getBoundingClientRect();
         return choices.flatMap((c) => {
+          c.scrollIntoView({ block: 'center' });
+          const row = order.getBoundingClientRect();
           const r = c.getBoundingClientRect();
           const bad = [];
           if (Math.abs(r.top - row.top) > 1 || Math.abs(r.bottom - row.bottom) > 1) bad.push('not in the row');
           if (r.right > row.left) bad.push('overlaps ADD');
-          if (r.height < 44) bad.push('too small to tap');
-          if (c.scrollWidth > c.clientWidth || c.scrollHeight > c.clientHeight) bad.push('text cut off');
+          // 36 px to see, 44 px to press (customer/controls.tsx TAP)
+          const x = r.left + r.width / 2;
+          if (r.height < 36 || ![r.top - 3.5, r.bottom + 3.5].every((y) => c.contains(document.elementFromPoint(x, y)))) bad.push('too small to tap');
+          const words = document.createRange(); // the text itself: the unseen press area is larger than the button
+          words.selectNodeContents(c);
+          const w = words.getBoundingClientRect();
+          if (w.left < r.left || w.right > r.right || w.top < r.top || w.bottom > r.bottom) bad.push('text cut off');
           return bad.map((b) => `${name} "${c.textContent}": ${b}`);
         });
       }).concat(document.documentElement.scrollWidth > innerWidth ? ['page scrolls sideways'] : []))).map((w) => `${width}px ${state}: ${w}`));

@@ -18,7 +18,7 @@ import { clientIp } from '../plugins/clientIp.js';
 import { commandPlain, type BridgeDeps } from '../bridge.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import {
-  activeKotCount, activeZones, checkZone, currentMenuVersion, lookupCart, priceLines, publicLine, storeNow, zoneById, zoneFees,
+  activeKotCount, activeZones, cartFees, checkZone, currentMenuVersion, lookupCart, priceLines, publicLine, storeNow, zoneById, zoneFees,
   type PricedLine, type ZoneCheck, type ZoneRow,
 } from '../checkout/catalog.js';
 
@@ -119,8 +119,8 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     if (!look.ok && look.code === 'ITEM_OUT_OF_STOCK') throw new ApiError('ITEM_OUT_OF_STOCK', { details: { unavailable_variant_ids: look.unavailable } });
     if (!look.ok) throw new ApiError('VALIDATION_ERROR', { details: { reason: 'UNKNOWN_VARIANT' } });
     const zone = s.zone_id ? await zoneById(db, s.zone_id) : undefined;
-    const p = await priceLines(db, look.lines, zone ? zoneFees(zone) : null);
-    if (!p.ok) throw new ApiError(p.code);
+    const p = await priceLines(db, look.lines, zone ? zoneFees(zone) : cartFees(await activeZones(db)));
+    if (!p.ok) throw new ApiError(p.code, { details: p.details });
     const note = body.special_instructions === undefined ? undefined : sanitizeFreeText(body.special_instructions) || null;
     await walkBack(sid, s.status, 'MENU');
     const r = await step(sid, 'UPDATE_CART', { data: { cart: look.lines, menuVersion: mv, ...(note === undefined ? {} : { specialInstructions: note }) } });
@@ -161,7 +161,7 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     let pricing: DetailsResponse['pricing'] | null = null;
     if (z.zone !== null) {
       const p = await priceLines(db, lines, zoneFees(z.zone));
-      if (!p.ok) throw new ApiError(p.code);
+      if (!p.ok) throw new ApiError(p.code, { details: p.details });
       pricing = p.breakdown;
     }
 

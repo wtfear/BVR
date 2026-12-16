@@ -30,6 +30,7 @@ import {
 import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { formatNextOpenIst } from '../../i18n/nextOpenTime';
 import { customerSeesGstLine } from './gstDisplay';
+import { choice, ctl, QtyStepper, TAP } from './controls';
 import { CUSTOMER_COPY } from './copy';
 import {
   clearCheckoutDraft,
@@ -46,9 +47,6 @@ import {
 import { forgetDeviceOrders } from './deviceOrders';
 import { DishPhoto } from './DishPhoto';
 import {
-  COD_CAP_PAISE,
-  DEFAULT_DELIVERY_FEE_PAISE,
-  DEFAULT_MOV_PAISE,
   DPDP_CONSENT_VERSION,
   extractIndian10Digits,
   formatApiError,
@@ -58,6 +56,7 @@ import {
   isValidUuid,
   shouldKeepIdempotencyKeyOnError,
   type ScopedIdempotencyKey,
+  smallestOrderPaise,
 } from './format';
 import { launchCashfreeCheckout } from './sdk';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -126,7 +125,9 @@ export function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
   const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
-  const [movShortfallPaise, setMovShortfallPaise] = useState<number | null>(null);
+  const [belowMin, setBelowMin] = useState<{ more: number; min: number | null } | null>(null);
+  /** The server's words when the order is over the Admin's cash limit; asked again after the details step. */
+  const [codRefusal, setCodRefusal] = useState<string | null>(null);
 
   // Payment Step 2 states
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -211,7 +212,7 @@ export function CheckoutPage() {
           setMenuVersion(nextSummary.menu_version);
           if (!preserveError && stepRef.current === 'details') {
             setUnavailableIds([]);
-            setMovShortfallPaise(null);
+            setBelowMin(null);
             setErrorBox(null);
           }
           return activeSid;
@@ -238,7 +239,7 @@ export function CheckoutPage() {
             setMenuVersion(retried.menu_version);
             if (!preserveError && stepRef.current === 'details') {
               setUnavailableIds([]);
-              setMovShortfallPaise(null);
+              setBelowMin(null);
               setErrorBox(null);
             }
             return recreated.session_id;
@@ -254,11 +255,9 @@ export function CheckoutPage() {
               : [];
             setUnavailableIds(ids);
           } else if (err.code === 'BELOW_MINIMUM_ORDER_VALUE') {
-            const shortfall =
-              typeof err.details?.shortfall_paise === 'number'
-                ? err.details.shortfall_paise
-                : Math.max(0, DEFAULT_MOV_PAISE - subtotalPaise);
-            setMovShortfallPaise(shortfall);
+            const num = (v: unknown) => (typeof v === 'number' ? v : null);
+            const more = num(err.details?.shortfall_paise);
+            setBelowMin(more === null ? null : { more, min: num(err.details?.minimum_paise) });
           } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
             try {
               const latestMenu = await apiClient.get<MenuResponse>('/menu', { staffAuth: false });
@@ -375,10 +374,10 @@ export function CheckoutPage() {
   const activePricing: PricingBreakdown | null =
     detailsResult?.pricing ?? summary?.pricing ?? null;
   const primaryZone = zones[0] ?? null;
-  const movPaise = primaryZone?.min_order_value_paise ?? DEFAULT_MOV_PAISE;
+  const movPaise = smallestOrderPaise(zones);
   const freeThresholdPaise =
     primaryZone?.free_delivery_above_paise ?? null; // the Admin's choice; unknown area, no promise (BD-132)
-  const defaultFeePaise = primaryZone?.delivery_fee_paise ?? DEFAULT_DELIVERY_FEE_PAISE;
+  const areaFeePaise = primaryZone?.delivery_fee_paise ?? null;
   const checkoutAllowed = availability?.checkout_allowed ?? true;
 
   const say = (en: string, te: string) => (locale === 'te' ? te : en);
@@ -569,6 +568,7 @@ export function CheckoutPage() {
       commitCheckoutDraft(draft);
       setDetailsResult(res);
       setCodFirstOrderBlocked(false);
+      setCodRefusal(null);
       setCodOtpPending(false);
       setTurnstileToken(null);
       setStep('payment');
@@ -652,10 +652,9 @@ export function CheckoutPage() {
 
   const codUnlockedViaCookie = detailsResult?.cod_unlocked_via_cookie ?? false;
   const grandTotalPaise = activePricing?.total_paise ?? subtotalPaise;
-  const overCodCap = grandTotalPaise > COD_CAP_PAISE;
 
   const handlePlaceCod = async () => {
-    if (!sid || !isValidUuid(sid) || overCodCap || codFirstOrderBlocked || submitLockRef.current) {
+    if (!sid || !isValidUuid(sid) || codRefusal !== null || codFirstOrderBlocked || submitLockRef.current) {
       return;
     }
     setErrorBox(null);
@@ -702,6 +701,11 @@ export function CheckoutPage() {
     } catch (err) {
       if (!shouldKeepIdempotencyKeyOnError(err)) {
         codKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError && err.code === 'COD_VALUE_CAP_EXCEEDED') {
+        setCodRefusal(formatApiError(err, locale).message); // said where the customer pressed, instead of the button
+        setCodOtpPending(false);
+        return;
       }
       if (err instanceof ApiClientError) {
         if (err.code === 'TURNSTILE_FAILED') {
@@ -758,6 +762,11 @@ export function CheckoutPage() {
     } catch (err) {
       if (!shouldKeepIdempotencyKeyOnError(err)) {
         codOtpKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError && err.code === 'COD_VALUE_CAP_EXCEEDED') {
+        setCodRefusal(formatApiError(err, locale).message); // said where the customer pressed, instead of the button
+        setCodOtpPending(false);
+        return;
       }
       if (err instanceof ApiClientError) {
         if (err.code === 'ITEM_OUT_OF_STOCK') {
@@ -965,29 +974,7 @@ export function CheckoutPage() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2.5">
-                      <div
-                        role="group"
-                        aria-label={`${entry.name} quantity`}
-                        className="flex min-h-[44px] items-center gap-1 rounded bg-burnt-brown px-1 text-sm font-bold text-royal-ivory"
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Decrease ${entry.name}`}
-                          onClick={() => addOrIncrement(entry, -1)}
-                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
-                        >
-                          −
-                        </button>
-                        <span className="w-5 text-center tabular-nums">{entry.qty}</span>
-                        <button
-                          type="button"
-                          aria-label={`Increase ${entry.name}`}
-                          onClick={() => addOrIncrement(entry, 1)}
-                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
-                        >
-                          +
-                        </button>
-                      </div>
+                      <QtyStepper name={entry.name} qty={entry.qty} onChange={(by) => addOrIncrement(entry, by)} />
                       <span className="w-14 text-right text-sm font-bold text-dark-espresso tabular-nums">
                         {formatInr(lineTotal)}
                       </span>
@@ -1053,16 +1040,16 @@ export function CheckoutPage() {
                   <span className="font-bold tabular-nums">
                     {activePricing
                       ? formatInr(activePricing.delivery_fee_paise)
-                      : formatInr(defaultFeePaise)}
+                      : areaFeePaise === null ? '—' : formatInr(areaFeePaise)}
                   </span>
                 </div>
                 <p className="m-0 text-[11px] text-muted-ink tabular-nums">
-                  {locale === 'te' ? 'కనీస ఆర్డర్' : 'Minimum order'} {formatInr(movPaise)}
-                  {freeThresholdPaise
-                    ? locale === 'te'
-                      ? ` · ${formatInr(freeThresholdPaise)} పైన ఉచిత డెలివరీ`
-                      : ` · Free delivery from ${formatInr(freeThresholdPaise)}`
-                    : ''}
+                  {[
+                    movPaise ? `${say('Minimum order', 'కనీస ఆర్డర్')} ${formatInr(movPaise)}` : '',
+                    freeThresholdPaise
+                      ? say(`Free delivery from ${formatInr(freeThresholdPaise)}`, `${formatInr(freeThresholdPaise)} పైన ఉచిత డెలివరీ`)
+                      : '',
+                  ].filter(Boolean).join(' · ')}
                 </p>
               </div>
 
@@ -1092,9 +1079,12 @@ export function CheckoutPage() {
                 </span>
               </div>
 
-              {movShortfallPaise !== null && movShortfallPaise > 0 ? (
+              {belowMin ? (
                 <p className="m-0 rounded bg-danger-soft px-2.5 py-1.5 text-xs font-bold text-non-veg-red tabular-nums">
-                  Add {formatInr(movShortfallPaise)} more to meet {formatInr(movPaise)} minimum order.
+                  {say(
+                    `Add ${formatInr(belowMin.more)} more to meet ${belowMin.min === null ? 'the' : formatInr(belowMin.min)} minimum order.`,
+                    `కనీస ఆర్డర్ ${belowMin.min === null ? '' : formatInr(belowMin.min)} కోసం ఇంకా ${formatInr(belowMin.more)} జోడించండి.`,
+                  )}
                 </p>
               ) : null}
             </section>
@@ -1203,11 +1193,8 @@ export function CheckoutPage() {
                         key={lbl}
                         type="button"
                         onClick={() => setDraft({ ...draft, label: lbl })}
-                        className={`min-h-9 rounded-full border px-3.5 text-xs font-bold ${
-                          draft.label === lbl
-                            ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
-                            : 'border-antique-gold/40 bg-warm-ivory text-dark-espresso'
-                        }`}
+                        aria-pressed={draft.label === lbl}
+                        className={`${TAP} min-h-9 rounded-full border px-3.5 text-[13px] font-semibold ${choice(draft.label === lbl)}`}
                       >
                         {lbl}
                       </button>
@@ -1285,7 +1272,7 @@ export function CheckoutPage() {
                   <button
                     type="button"
                     onClick={handleCaptureGps}
-                    className="min-h-10 rounded-lg border border-royal-gold px-3 py-1.5 text-xs font-bold text-royal-gold hover:bg-soft-cream"
+                    className={`${ctl.outline} px-3`}
                   >
                     {draft.lat !== undefined
                       ? `${copy.gpsCaptured} (${draft.lat}, ${draft.lng})`
@@ -1336,12 +1323,18 @@ export function CheckoutPage() {
             {/* Full-Width Docked Dark Espresso Bar (in-flow below DPDP so zero form fields are obscured) */}
             <div className="mt-4 w-full border-t border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[0_-4px_18px_rgba(48,35,20,0.12)]">
               <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
+              {!dpdpConsent && checkoutAllowed && isOnline ? (
+                <p id="why-off" className="mx-auto mt-0 mb-0 max-w-[640px] px-4 pt-2.5 text-xs font-semibold text-champagne-gold">
+                  {copy.consentNeeded}
+                </p>
+              ) : null}
               <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3 px-4 py-3">
                 <div className="text-sm font-bold tabular-nums">
                   Total {activePricing ? formatInr(grandTotalPaise) : '—'}
                 </div>
                 <button
                   type="submit"
+                  aria-describedby={!dpdpConsent && checkoutAllowed && isOnline ? 'why-off' : undefined}
                   disabled={
                     submitting ||
                     syncingCart ||
@@ -1349,7 +1342,7 @@ export function CheckoutPage() {
                     !isOnline ||
                     !dpdpConsent ||
                     unavailableIds.length > 0 ||
-                    (movShortfallPaise !== null && movShortfallPaise > 0)
+                    belowMin !== null
                   }
                   className="min-h-[44px] rounded-lg bg-golden-champagne px-4 py-2 text-sm font-extrabold text-dark-espresso hover:bg-champagne-gold disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -1402,9 +1395,9 @@ export function CheckoutPage() {
                 <p className="mt-1 mb-0 text-xs text-muted-ink">{copy.codRules}</p>
               </div>
 
-              {overCodCap ? (
+              {codRefusal !== null ? (
                 <div className="rounded-lg border border-cod-orange/50 bg-cod-fill px-3 py-2.5 text-xs font-bold text-rust-brown">
-                  {copy.codAboveCap}
+                  {codRefusal}
                 </div>
               ) : codFirstOrderBlocked ? (
                 <div className="rounded-lg border border-antique-gold bg-warm-ivory px-3 py-2.5 text-xs font-bold text-dark-espresso">

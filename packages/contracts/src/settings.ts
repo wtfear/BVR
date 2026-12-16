@@ -51,7 +51,8 @@ const IndianPhone = z.string().regex(/^\+91\d{10}$/, '+91 and 10 digits'); // ma
 export const TaxConfigSchema = z.strictObject({ gst_mode: z.literal('INCLUSIVE'), gst_rate_bps: z.int().min(0).max(2800), sac_code: z.literal('996331') });
 export const PricingDefaultsSchema = z.strictObject({
   default_packaging_fee_paise: paise, default_delivery_fee_paise: paise, default_free_delivery_above_paise: paise.nullable(), default_min_order_value_paise: paise,
-  max_order_value_paise: paise.positive(), max_cod_order_value_paise: paise, max_open_cod_orders_per_customer: z.int().min(1).max(10),
+  max_order_value_paise: paise.positive().max(500_000), // the payment adapter takes no more (RT-14)
+  max_cod_order_value_paise: paise, max_open_cod_orders_per_customer: z.int().min(1).max(10),
 }).refine((p) => p.default_min_order_value_paise <= p.max_order_value_paise, { path: ['default_min_order_value_paise'], message: 'above the largest order' })
   .refine((p) => p.max_cod_order_value_paise <= p.max_order_value_paise, { path: ['max_cod_order_value_paise'], message: 'above the largest order' });
 /** Printed on every tax invoice. GSTIN and FSSAI may be empty until the owner has them (then the bill leaves them out). */

@@ -220,9 +220,33 @@ describe('#5 PATCH /api/checkout/sessions/:sid/cart (API:L139, C1:L171)', () => 
     expect(code(await cart(sid, [{ variant_id: naan, qty: 1 }]))).toBe('BELOW_MINIMUM_ORDER_VALUE');
     expect(await row(sid)).toMatchObject({ status: 'MENU', cart_snapshot_json: [] });
   });
+  it('the cart uses the delivery area the Admin edits, not the shop default, and says the real amounts (PRD:L78, BD-133)', async () => {
+    const detailsOf = (r: { json: () => unknown }) => (r.json() as { error: { details?: unknown } }).error.details;
+    const sid = await newSession();
+    const naanPaise = (await h.q<{ p: number }>('SELECT price_paise AS p FROM menu_item_variants WHERE id = $1', [naan])).rows[0]!.p;
+    const area2 = randomUUID();
+    const setMin = (id: string, paise: number) => h.q('UPDATE delivery_zones SET min_order_value_paise = $2 WHERE id = $1', [id, paise]);
+    try {
+      await setMin(zoneId, naanPaise); // exactly the minimum passes although the shop default is 14900
+      expect((await cart(sid, [{ variant_id: naan, qty: 1 }])).statusCode).toBe(200);
+      await setMin(zoneId, 20_000); // above the shop default: refused already in the cart
+      expect(detailsOf(await cart(sid, [{ variant_id: naan, qty: 1 }]))).toEqual({ minimum_paise: 20_000, shortfall_paise: 20_000 - naanPaise });
+      // two areas, address not known yet: an order the cheaper area would take is never refused in the cart
+      await h.q(`INSERT INTO delivery_zones (id, name, zone_type, geojson, delivery_fee_paise, min_order_value_paise, est_delivery_min, is_active)
+                 SELECT $2, 'ZZ far area', zone_type, geojson, 9900, $3, est_delivery_min, true FROM delivery_zones WHERE id = $1`, [zoneId, area2, naanPaise]);
+      const r = await cart(sid, [{ variant_id: naan, qty: 1 }]);
+      expect(r.statusCode).toBe(200);
+      expect(CheckoutSummarySchema.parse(r.json()).pricing.delivery_fee_paise).toBe(2500); // the same area #3 lists first
+    } finally {
+      await h.q('DELETE FROM delivery_zones WHERE id = $1', [area2]);
+      await setMin(zoneId, 14_900);
+    }
+  });
   it('above the maximum online order value: 422 ORDER_VALUE_EXCEEDS_MAX', async () => {
     const sid = await newSession();
-    expect(code(await cart(sid, [{ variant_id: biryani.family, qty: 9 }]))).toBe('ORDER_VALUE_EXCEEDS_MAX');
+    const r = await cart(sid, [{ variant_id: biryani.family, qty: 9 }]);
+    expect(code(r)).toBe('ORDER_VALUE_EXCEEDS_MAX');
+    expect((r.json() as { error: { details?: unknown } }).error.details).toEqual({ maximum_paise: 500_000 });
   });
   it('an unavailable variant answers 409 ITEM_OUT_OF_STOCK naming it; an unknown one is a VALIDATION_ERROR (PRD §3.3)', async () => {
     const sid = await newSession();
@@ -369,8 +393,13 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     expect(code(await details(sid))).toBe('SESSION_EXPIRED');
   });
   it('a zone MOV above the cart: 422 BELOW_MINIMUM_ORDER_VALUE (PRD §2)', async () => {
+    const sid = await inCart(); // the Admin raises the minimum while the customer types the address
     await h.q('UPDATE delivery_zones SET min_order_value_paise = 50000 WHERE id = $1', [zoneId]);
-    try { expect(code(await details(await inCart()))).toBe('BELOW_MINIMUM_ORDER_VALUE'); }
+    try {
+      const r = await details(sid);
+      expect(code(r)).toBe('BELOW_MINIMUM_ORDER_VALUE');
+      expect((r.json() as { error: { details?: unknown } }).error.details).toEqual({ minimum_paise: 50_000, shortfall_paise: 16_000 }); // ₹340 in the cart
+    }
     finally { await h.q('UPDATE delivery_zones SET min_order_value_paise = 14900 WHERE id = $1', [zoneId]); }
   });
   it('GST is always inside the price: a tax_config saying EXCLUSIVE is ignored (owner 2026-12-11, BD-68 amends BD-57)', async () => {

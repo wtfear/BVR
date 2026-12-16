@@ -98,16 +98,6 @@ describe('menu', () => {
     window.localStorage.setItem('bvr_my_orders_v1', '{broken');
     expect(readDeviceOrders()).toEqual([]);
   });
-
-  it('shows the cookie notice once', async () => {
-    const first = open('menu');
-    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
-    expect(screen.queryByText(/cookies/i)).toBeNull();
-    first.unmount();
-    open('menu');
-    await screen.findByText('Chicken Biryani');
-    expect(screen.queryByText(/cookies/i)).toBeNull();
-  });
 });
 
 describe('checkout and order page', () => {

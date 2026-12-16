@@ -241,12 +241,19 @@ export const publicLine = (l: PricedLine): CartLine => ({
   diet_type: l.diet_type, qty: l.qty, unit_price_paise: l.unit_price_paise, line_total_paise: l.line_total_paise,
 });
 
-export async function priceLines(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null): Promise<PricingResult> {
+export type LinesPriced = Extract<PricingResult, { ok: true }> | (Extract<PricingResult, { ok: false }> & { details: Record<string, number> });
+export async function priceLines(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null): Promise<LinesPriced> {
   const [tax, d] = await Promise.all([taxConfig(db), pricingDefaults(db)]);
-  return computePricing({
+  const fees = zone ?? d.zone;
+  const p = computePricing({
     lines: lines.map((l) => ({ unitPricePaise: l.unit_price_paise, qty: l.qty, packagingFeePaise: l.packaging_fee_paise })),
-    zone: zone ?? d.zone, limits: d.limits, tax,
+    zone: fees, limits: d.limits, tax,
   });
+  if (p.ok) return p;
+  // The catalog sentences carry the day-0 amounts, so the amounts in force go along (API §3.1 details.shortfall_paise, BD-133).
+  if (p.code === 'ORDER_VALUE_EXCEEDS_MAX') return { ...p, details: { maximum_paise: d.limits.maxOrderValuePaise } };
+  const subtotal = lines.reduce((sum, l) => sum + l.unit_price_paise * l.qty, 0);
+  return { ...p, details: { minimum_paise: fees.minOrderValuePaise, shortfall_paise: fees.minOrderValuePaise - subtotal } };
 }
 
 // ------------------------------------------------------------------------------------------------ zones
@@ -266,6 +273,12 @@ export async function zoneById(db: Exec, id: string): Promise<ZoneRow | undefine
 }
 export const zoneFees = (z: ZoneRow): ZoneFees =>
   ({ deliveryFeePaise: z.delivery_fee_paise, minOrderValuePaise: z.min_order_value_paise, freeDeliveryAbovePaise: z.free_delivery_above_paise });
+/**
+ * The cart before the address is known (BD-133): the area #3 lists first, which is the one the website shows, with the
+ * lowest minimum of all areas. The address step checks the real area, so the cart never refuses what an area would take.
+ */
+export const cartFees = (zones: readonly ZoneRow[]): ZoneFees | null =>
+  zones[0] ? { ...zoneFees(zones[0]), minOrderValuePaise: Math.min(...zones.map((z) => z.min_order_value_paise)) } : null;
 
 const EARTH_MEAN_RADIUS_METRES = 6_371_008.8; // IUGG mean radius
 const rad = (d: number) => (d * Math.PI) / 180;

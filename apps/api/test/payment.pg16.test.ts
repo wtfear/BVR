@@ -475,7 +475,9 @@ describe('#9 POST …/cod (Class A, API:L143, RT-07)', () => {
     await returning(phone);
     const tok = await custCookie(phone);
     const big = await toPaymentMethod(phone, family, 3); // 3 × ₹620 > ₹1,500
-    expect(code(await cod(big.sid, big.mv, {}, { cookies: { ngr_cust_sess: tok } }))).toBe('COD_VALUE_CAP_EXCEEDED');
+    const refused = await cod(big.sid, big.mv, {}, { cookies: { ngr_cust_sess: tok } });
+    expect(code(refused)).toBe('COD_VALUE_CAP_EXCEEDED');
+    expect((refused.json() as { error: { details?: unknown } }).error.details).toEqual({ maximum_paise: 150_000 }); // the Admin's limit, for the sentence (BD-133)
     const one = await toPaymentMethod(phone);
     expect((await cod(one.sid, one.mv, {}, { cookies: { ngr_cust_sess: tok } })).statusCode).toBe(201);
     const two = await toPaymentMethod(phone);

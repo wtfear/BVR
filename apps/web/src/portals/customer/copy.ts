@@ -53,14 +53,14 @@ export const CUSTOMER_COPY = {
     dpdpConsent:
       'I consent to Nagaraju Restaurant collecting my name, mobile number, and delivery address to fulfill this food delivery order, send transactional WhatsApp order updates, and maintain statutory tax records. I can request data erasure anytime via',
     privacyPolicyLink: 'Privacy Policy',
+    consentNeeded: 'Tick the “I consent” box above to continue.',
     continueToPayment: 'Continue to Payment →',
     payViaUpiTitle: 'Pay Online via UPI (Recommended)',
     instantConfirmation: 'Instant Confirmation',
     poweredByCashfree: 'Powered by Cashfree Payments · PhonePe · GPay · Paytm · BHIM',
     payOnlineBtn: 'Pay via UPI',
     codTitle: 'Cash on Delivery (Cash or Doorstep UPI QR)',
-    codRules: 'Returning customers only · Orders up to ₹1,500 · Max 1 active COD order.',
-    codAboveCap: 'Orders above ₹1,500 require online UPI payment.',
+    codRules: 'Returning customers only · Large orders must be paid online.',
     codFirstOrderNotice:
       'First orders require UPI — Cash on Delivery unlocks automatically after your first delivered order.',
     codPlaceVerifiedBtn: 'Place COD Order',
@@ -131,14 +131,14 @@ export const CUSTOMER_COPY = {
     dpdpConsent:
       'ఈ ఆహార డెలివరీ ఆర్డర్‌ను పూర్తి చేయడానికి, WhatsApp ఆర్డర్ అప్‌డేట్‌లు పంపడానికి మరియు చట్టబద్ధమైన పన్ను రికార్డుల కోసం నాగరాజు రెస్టారెంట్ నా పేరు, మొబైల్ నంబర్ మరియు చిరునామాను సేకరించడానికి నేను సమ్మతిస్తున్నాను. ఎప్పుడైనా డేటా తొలగింపు కోసం చూడండి:',
     privacyPolicyLink: 'గోప్యతా విధానం',
+    consentNeeded: 'కొనసాగడానికి పైన ఉన్న సమ్మతి బాక్స్‌ను టిక్ చేయండి.',
     continueToPayment: 'చెల్లింపుకు వెళ్ళండి →',
     payViaUpiTitle: 'ఆన్‌లైన్ UPI చెల్లింపు (సిఫార్సు చేయబడింది)',
     instantConfirmation: 'తక్షణ నిర్ధారణ',
     poweredByCashfree: 'Cashfree Payments ద్వారా · PhonePe · GPay · Paytm · BHIM',
     payOnlineBtn: 'UPI ద్వారా చెల్లించండి',
     codTitle: 'క్యాష్ ఆన్ డెలివరీ (నగదు లేదా డోర్‌స్టెప్ UPI QR)',
-    codRules: 'తిరిగి వచ్చే కస్టమర్లకు మాత్రమే · ₹1,500 వరకు · గరిష్టంగా 1 COD ఆర్డర్.',
-    codAboveCap: '₹1,500 పైబడిన ఆర్డర్లకు ఆన్‌లైన్ UPI చెల్లింపు తప్పనిసరి.',
+    codRules: 'తిరిగి వచ్చే కస్టమర్లకు మాత్రమే · పెద్ద ఆర్డర్లకు ఆన్‌లైన్ చెల్లింపు.',
     codFirstOrderNotice:
       'మొదటి ఆర్డర్లకు UPI అవసరం — మొదటి డెలివరీ తర్వాత COD ఆటోమేటిక్‌గా అన్‌లాక్ అవుతుంది.',
     codPlaceVerifiedBtn: 'COD ఆర్డర్ పెట్టండి',

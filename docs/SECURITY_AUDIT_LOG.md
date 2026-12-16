@@ -882,3 +882,12 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Errors | PASS | Staff pages print no server sentence, code or rule number (`friendlyError.test.tsx`, `tools/e2e/a11y.e2e.test.mjs`). |
 | Cache, CSP | PASS | `/logo.webp` is same-origin and the only new file the service worker stores; `/api` is still never stored (`pwa.test.ts`). |
 | SQL, webhooks, print agent | N/A | Not touched. |
+
+## 2026-12-17: Admin order limits and cookie choice (BD-133)
+
+| Check | Result | Proof |
+|---|---|---|
+| Limits stay server-side | PASS | The website no longer decides the minimum or the cash limit; #5, #6, #9, #10 and #11 refuse. `checkout`, `payment`, `admin-store` pg16 100/100 |
+| Input bounds | PASS | `max_order_value_paise` above 500,000 is refused (RT-14 adapter cap); cash limit above it and a minimum above it stay refused by `PricingDefaultsSchema` |
+| Error details | PASS | Only public amounts (`minimum_paise`, `shortfall_paise`, `maximum_paise`); no PII |
+| Delivery details on the phone | PASS | Written to localStorage only after consent, a successful #6 and "Accept recommended"; no answer counts as no (`adminAmounts.test.tsx`) |

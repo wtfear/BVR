@@ -366,7 +366,7 @@ describe('settings #71, #72 (API:L220, PRD §2.1, BD-68, BD-75)', () => {
     const t = s0['tax_config']!, k = s0['kitchen_mode']!;
     for (const [what, body] of [['exclusive GST', { tax_config: { ...t, gst_mode: 'EXCLUSIVE' } }], ['GST 50%', { tax_config: { ...t, gst_rate_bps: 5000 } }], ['another SAC', { tax_config: { ...t, sac_code: '996332' } }], ['half a part', { tax_config: { gst_rate_bps: 500 } }], ['13-digit FSSAI', { merchant_legal: { ...legal, fssai_number: '1234567890123' } }],
       ['GSTIN', { merchant_legal: { ...legal, gstin: '36ABCDE1234F1Z' } }], ['Telugu on the printer', { merchant_legal: { ...legal, trade_name: 'నాగరాజు' } }], ['COD above the largest order', { pricing_defaults: { ...pricing, max_cod_order_value_paise: 500_001 } }],
-      ['minimum above the largest order', { pricing_defaults: { ...pricing, default_min_order_value_paise: 500_001 } }], ['part of a paisa', { pricing_defaults: { ...pricing, default_delivery_fee_paise: 10.5 } }],
+      ['an order larger than the payment company takes', { pricing_defaults: { ...pricing, max_order_value_paise: 500_001 } }], ['minimum above the largest order', { pricing_defaults: { ...pricing, default_min_order_value_paise: 500_001 } }], ['part of a paisa', { pricing_defaults: { ...pricing, default_delivery_fee_paise: 10.5 } }],
       ['a time that is fixed', { kitchen_mode: { ...k, kot_print_sla_sec: 30 } }], ['a price on the kitchen slip', { print_slip_config: { kot: { title: 'Rs 100.00' } } }], ['an internal key', { WA_BILLING_BLOCKED: { blocked: true } }],
       ['one good part with one bad', { kitchen_mode: { ...k, mode: 'KDS' }, tax_config: { ...t, gst_rate_bps: -1 } }]] as const) await bad(call('PUT', SETTINGS, body), what);
     expect(await read()).toEqual(s1);

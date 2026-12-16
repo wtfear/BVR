@@ -21,14 +21,14 @@ import {
 } from '../../components/ui/StatePrimitives';
 import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { formatNextOpenIst } from '../../i18n/nextOpenTime';
+import { choice, ctl, QtyStepper, TAP } from './controls';
 import { CUSTOMER_COPY } from './copy';
 import { toCartEntry, useCustomerCart } from './CustomerCartContext';
 import { DishPhoto } from './DishPhoto';
 import {
-  DEFAULT_DELIVERY_FEE_PAISE,
-  DEFAULT_MOV_PAISE,
   formatApiError,
   formatInr,
+  smallestOrderPaise,
 } from './format';
 import { merchantFssaiNumber } from './merchantEnv';
 import { PortionSheet } from './PortionSheet';
@@ -51,11 +51,7 @@ const PRICE_BANDS = [
 type PriceBandKey = (typeof PRICE_BANDS)[number]['key'];
 
 const chipClass = (on: boolean) =>
-  `telugu-leading inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-bold whitespace-nowrap ${
-    on
-      ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
-      : 'border-antique-gold/60 bg-crisp-white text-dark-espresso hover:bg-soft-cream'
-  }`;
+  `telugu-leading ${TAP} inline-flex min-h-9 shrink-0 items-center rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap ${choice(on)}`;
 
 function formatOpenTimeIst(raw: string): string {
   const trimmed = formatNextOpenIst(raw);
@@ -76,7 +72,8 @@ export function CustomerMenuPage() {
 
   const [availability, setAvailability] = useState<StoreAvailabilityResponse | null>(null);
   const [menu, setMenu] = useState<MenuResponse | null>(null);
-  const [primaryZone, setPrimaryZone] = useState<PublicZone | null>(null);
+  const [zones, setZones] = useState<PublicZone[]>([]);
+  const primaryZone = zones[0] ?? null;
   const [customerMe, setCustomerMe] = useState<CustomerMeResponse | null>(null);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -127,7 +124,7 @@ export function CustomerMenuPage() {
       setMenuVersion(menuRes.menu_version);
       setCustomerMe(meRes);
       if (zonesRes.zones.length > 0) {
-        setPrimaryZone(zonesRes.zones[0] ?? null);
+        setZones(zonesRes.zones);
       }
     } catch (err) {
       setLoadError(formatApiError(err, locale));
@@ -142,8 +139,8 @@ export function CustomerMenuPage() {
 
   const checkoutAllowed = availability?.checkout_allowed ?? true;
   const isClosingSoon = availability?.state === 'CLOSING_SOON';
-  const movPaise = primaryZone?.min_order_value_paise ?? DEFAULT_MOV_PAISE;
-  const deliveryFeePaise = primaryZone?.delivery_fee_paise ?? DEFAULT_DELIVERY_FEE_PAISE;
+  const movPaise = smallestOrderPaise(zones);
+  const deliveryFeePaise = primaryZone?.delivery_fee_paise ?? null;
   // Free delivery is the Admin's choice per area; until the area is known, nothing is promised (BD-132).
   const freeThresholdPaise = primaryZone?.free_delivery_above_paise ?? null;
   const etaMinutes = menu?.eta_base_min ?? primaryZone?.est_delivery_min ?? 30;
@@ -201,6 +198,7 @@ export function CustomerMenuPage() {
   };
 
   const dockMessage = useMemo(() => {
+    if (movPaise === null || deliveryFeePaise === null) return null; // the areas are unknown: promise nothing (BD-133)
     if (subtotalPaise < movPaise) {
       const rem = movPaise - subtotalPaise;
       return locale === 'te'
@@ -323,7 +321,7 @@ export function CustomerMenuPage() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={copy.searchPlaceholder}
               aria-label="Search menu dishes"
-              className="h-11 w-full rounded border border-antique-gold/50 bg-crisp-white pl-9 pr-3 text-sm text-dark-espresso placeholder:text-muted-ink focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+              className="h-11 w-full rounded-lg border border-antique-gold/50 bg-crisp-white pl-9 pr-3 text-sm text-dark-espresso placeholder:text-muted-ink focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
             />
             <svg
               className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-ink"
@@ -340,7 +338,7 @@ export function CustomerMenuPage() {
             </svg>
           </div>
 
-          <div role="group" aria-label="Filters" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0 lg:pb-0">
+          <div role="group" aria-label="Filters" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 lg:mx-0 lg:px-0">
             {DIET_FILTERS.map((d) => {
               const on = diets.includes(d.key);
               return (
@@ -355,7 +353,7 @@ export function CustomerMenuPage() {
                 </button>
               );
             })}
-            <span aria-hidden="true" className="h-6 w-px shrink-0 bg-antique-gold/50" />
+            <span aria-hidden="true" className="h-5 w-px shrink-0 bg-antique-gold/50" />
             {PRICE_BANDS.map((b) => (
               <button
                 key={b.key}
@@ -371,7 +369,7 @@ export function CustomerMenuPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="telugu-leading min-h-11 shrink-0 px-2 text-[13px] font-bold whitespace-nowrap text-burnt-brown underline"
+                className="telugu-leading relative min-h-9 shrink-0 px-2 text-[13px] font-bold whitespace-nowrap text-burnt-brown underline"
               >
                 {copy.clearFilters}
               </button>
@@ -462,39 +460,11 @@ export function CustomerMenuPage() {
                     );
 
                     const orderControl = !checkoutAllowed ? (
-                      <span className="py-1.5 text-center text-[11px] font-semibold text-muted-ink tabular-nums">
-                        {availability?.next_open_ist
-                          ? `${copy.opensAt} ${formatOpenTimeIst(availability.next_open_ist)}`
-                          : copy.closedLabel}
+                      <span className="inline-flex min-h-9 w-[88px] items-center justify-center rounded-lg border border-antique-gold/40 text-xs font-semibold text-muted-ink">
+                        {copy.closedLabel}
                       </span>
                     ) : activeQty > 0 && activeVariant ? (
-                      <div
-                        role="group"
-                        aria-label={`${item.name} quantity`}
-                        className="flex min-h-[44px] w-full items-center justify-between rounded bg-burnt-brown px-1.5 text-sm font-bold text-royal-ivory"
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Decrease ${item.name}`}
-                          onClick={() =>
-                            addOrIncrement(toCartEntry(item, activeVariant), -1)
-                          }
-                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
-                        >
-                          −
-                        </button>
-                        <span className="tabular-nums">{activeQty}</span>
-                        <button
-                          type="button"
-                          aria-label={`Increase ${item.name}`}
-                          onClick={() =>
-                            addOrIncrement(toCartEntry(item, activeVariant), 1)
-                          }
-                          className="inline-flex h-9 w-7 items-center justify-center rounded hover:bg-white/10"
-                        >
-                          +
-                        </button>
-                      </div>
+                      <QtyStepper name={item.name} qty={activeQty} onChange={(by) => addOrIncrement(toCartEntry(item, activeVariant), by)} />
                     ) : (
                       <button
                         type="button"
@@ -507,9 +477,7 @@ export function CustomerMenuPage() {
                             addOrIncrement(toCartEntry(item, activeVariant), 1);
                           }
                         }}
-                        className={`inline-flex min-h-[44px] w-full items-center justify-center rounded bg-burnt-brown px-1.5 whitespace-nowrap font-bold text-royal-ivory hover:bg-burnt-brown-hover ${
-                          locale === 'te' ? 'text-xs' : 'text-sm'
-                        }`}
+                        className={`${ctl.primary} w-[88px] px-1.5`}
                       >
                         {copy.addBtn}
                       </button>
@@ -541,7 +509,7 @@ export function CustomerMenuPage() {
                             </p>
                           </div>
 
-                          {/* 88x88px photo; a one-portion dish has its 44px CTA below it */}
+                          {/* 88x88px photo; a one-portion dish has its order button below it */}
                           <div className="flex w-[88px] shrink-0 flex-col gap-2">
                             <DishPhoto
                               url={item.image_url}
@@ -562,7 +530,7 @@ export function CustomerMenuPage() {
                               <div
                                 role="group"
                                 aria-label={`${item.name} portions`}
-                                className="flex min-w-0 flex-1 gap-1"
+                                className="flex min-w-0 flex-1 gap-1.5"
                               >
                                 {item.variants.map((variant) => {
                                   const isSelected = activeVariant?.id === variant.id;
@@ -578,11 +546,7 @@ export function CustomerMenuPage() {
                                           [item.id]: variant.id,
                                         }))
                                       }
-                                      className={`flex min-h-[44px] flex-auto flex-col items-center justify-center rounded border px-px py-0.5 text-center text-[11px] font-bold tabular-nums transition-colors ${
-                                        isSelected
-                                          ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
-                                          : 'border-antique-gold/35 bg-soft-cream text-dark-espresso hover:bg-warm-ivory'
-                                      }`}
+                                      className={`${TAP} flex min-h-9 flex-auto flex-col items-center justify-center rounded-lg border px-px py-0.5 text-center text-[11px] leading-[1.35] font-bold tabular-nums ${choice(isSelected)}`}
                                     >
                                       <span>{pickText(variant.label, variant.label_te)}</span>{' '}
                                       <span>
@@ -598,7 +562,7 @@ export function CustomerMenuPage() {
                                 type="button"
                                 aria-haspopup="dialog"
                                 onClick={() => setSheetState({ item, variantId: activeVariant?.id })}
-                                className="flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded border border-antique-gold/50 bg-soft-cream px-1 py-0.5 text-center text-[11px] font-bold text-dark-espresso tabular-nums hover:bg-warm-ivory"
+                                className={`${TAP} flex min-h-9 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border px-1 py-0.5 text-center text-[11px] leading-[1.35] font-bold tabular-nums ${choice(false)}`}
                               >
                                 <span>
                                   {copy.choosePortion} ({variantCount} {copy.optionsLabel})
@@ -658,15 +622,17 @@ export function CustomerMenuPage() {
 
       {/* 5. Single Floating Dark Espresso Checkout Dock (no bottom tab bar) */}
       {totalCount > 0 && checkoutAllowed ? (
-        <div className="fixed inset-x-0 bottom-3 z-40 px-3">
+        <div className="fixed inset-x-0 z-40 px-3" style={{ bottom: 'calc(12px + var(--cookie-h, 0px))' }}>
           <div className="mx-auto max-w-[560px] overflow-hidden rounded-[10px] border border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[var(--shadow-warm)]">
             <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
-            <p
-              aria-live="polite"
-              className="m-0 border-b border-antique-gold/25 px-3.5 py-1.5 text-[11px] font-semibold text-champagne-gold tabular-nums"
-            >
-              {dockMessage}
-            </p>
+            {dockMessage ? (
+              <p
+                aria-live="polite"
+                className="m-0 border-b border-antique-gold/25 px-3.5 py-1.5 text-xs font-semibold text-champagne-gold tabular-nums"
+              >
+                {dockMessage}
+              </p>
+            ) : null}
             <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
               <div className="text-sm font-bold text-royal-ivory tabular-nums">
                 {totalCount} {totalCount === 1 ? 'Item' : 'Items'} · {formatInr(subtotalPaise)}
@@ -674,7 +640,7 @@ export function CustomerMenuPage() {
               <button
                 type="button"
                 onClick={() => setLocation('/checkout')}
-                className="min-h-[44px] rounded-lg bg-golden-champagne px-4 py-2 text-sm font-extrabold text-dark-espresso hover:bg-champagne-gold"
+                className="min-h-10 rounded-lg bg-golden-champagne px-4 text-sm font-extrabold text-dark-espresso hover:bg-champagne-gold"
               >
                 {copy.viewCart}
               </button>

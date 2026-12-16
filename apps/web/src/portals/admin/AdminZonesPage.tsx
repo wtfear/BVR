@@ -197,7 +197,7 @@ export function AdminZonesPage() {
             <Field label="Name of this area"><input type="text" required maxLength={80} value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="For example: Nalgonda town" className={inputClass} /></Field>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label="Delivery charge (₹)"><input {...rupeeBox} value={draft.fee} onChange={(e) => set({ fee: e.target.value })} /></Field>
-              <Field label="Smallest order (₹)"><input {...rupeeBox} value={draft.minOrder} onChange={(e) => set({ minOrder: e.target.value })} /></Field>
+              <Field label="Smallest order (₹)" hint="0 means no minimum."><input {...rupeeBox} value={draft.minOrder} onChange={(e) => set({ minOrder: e.target.value })} /></Field>
               <Field label="Delivery time (minutes)"><input type="number" inputMode="numeric" min={1} max={180} step={1} required value={draft.minutes} onChange={(e) => set({ minutes: e.target.value })} className={inputClass} /></Field>
             </div>
             <div className="rounded-lg bg-warm-ivory px-3 py-2">

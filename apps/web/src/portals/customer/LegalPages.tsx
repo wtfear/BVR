@@ -157,6 +157,12 @@ export function LegalPages({ view, prerendered = false }: { view: LegalPageView;
                 Mumbai (<code>ap-south-1</code>, AWS) behind Cloudflare.
               </p>
               <p className="m-0 text-sm leading-relaxed">
+                <strong>Cookies &amp; Phone Storage:</strong> We use only what an order needs: your
+                cart, your order session and your choices. If you accept recommended cookies, the
+                delivery details you typed are also kept on your phone until you place the order. We
+                use no advertising cookies.
+              </p>
+              <p className="m-0 text-sm leading-relaxed">
                 <strong>Retention &amp; Your Rights (DPDP Rules 6, 8 &amp; 14):</strong> Active
                 customer PII is retained for up to 3 years from your last order; redacted
                 security/access logs are retained for 1 year per DPDP Rule 6; anonymized tax
@@ -186,18 +192,17 @@ export function LegalPages({ view, prerendered = false }: { view: LegalPageView;
                 </li>
                 <li className="tabular-nums">
                   <strong>Pricing, MOV &amp; Fees:</strong> Menu prices are listed in Indian Rupees
-                  (<code>₹</code>) inclusive of applicable 5% restaurant GST (where registered under
-                  regular scheme). Minimum Order Value is <strong>₹149</strong> (excluding delivery
-                  fee). The delivery fee (normally <strong>₹25</strong>) depends on the delivery area and
-                  is shown in your cart before you pay.
-                  Maximum online order value is <strong>₹5,000</strong>.
+                  (<code>₹</code>) inclusive of applicable restaurant GST (where registered under
+                  regular scheme). The minimum order value (before the delivery fee), the delivery fee and
+                  any free delivery offer depend on the delivery area. These amounts and the full price are
+                  shown in your cart before you pay. Very large orders cannot be placed online.
                 </li>
                 <li className="tabular-nums">
                   <strong>Payment Modes:</strong> First-time customers must pay online via
                   UPI/Cashfree (Prepaid-only). Returning customers with at least 1 completed delivery
-                  may unlock Cash on Delivery (cash or doorstep Cashfree Dynamic UPI QR) for orders
-                  up to <strong>₹1,500</strong> (maximum <code>1</code> active open COD order at a
-                  time).
+                  may unlock Cash on Delivery (cash or doorstep Cashfree Dynamic UPI QR). Orders above
+                  our cash limit must be paid online, and the number of open COD orders at a time is
+                  limited; checkout tells you when a limit applies.
                 </li>
                 <li>
                   <strong>Handover PIN Condition:</strong> Every delivery requires sharing the

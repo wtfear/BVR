@@ -67,7 +67,7 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     const zone = s.zone_id ? await zoneById(x, s.zone_id) : undefined;
     if (!zone) throw new ApiError('PRICE_OR_ZONE_CHANGED', { details: { reason: 'ZONE_INACTIVE' } });
     const p = await priceLines(x, lines(s), zoneFees(zone));
-    if (!p.ok) throw new ApiError(p.code);
+    if (!p.ok) throw new ApiError(p.code, { details: p.details });
     const checked = (await sql<{ zone_ok: boolean }>`
       SELECT (SELECT updated_at FROM delivery_zones WHERE id = ${zone.id}::uuid) <= max(created_at) AS zone_ok
         FROM order_state_events WHERE aggregate = 'checkout' AND aggregate_id = ${sid}::uuid AND from_status = 'ADDRESS_CHECK' AND to_status = 'PAYMENT_METHOD'`.execute(x)).rows[0];
@@ -115,6 +115,15 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     if (r.status === 'COD_OTP_PENDING') return { status: 202, body: { status: 'COD_OTP_PENDING' } satisfies CodInitResponse };
     if (r.status === 'LOCKED') return orderAnswer(x, r);
     throw new Error(`unexpected COD result ${r.status}`);
+  }
+  /** The catalog sentence says ₹1,500; the Admin may have chosen another cash limit, so the real one goes along (BD-133). */
+  async function withCashLimit<T>(run: Promise<T>): Promise<T> {
+    try {
+      return await run;
+    } catch (e) {
+      if (!(e instanceof GatewayError) || e.code !== 'COD_VALUE_CAP_EXCEEDED') throw e;
+      throw new ApiError(e.code, { details: { maximum_paise: (await codLimits(db)).maxCodOrderValuePaise } });
+    }
   }
   const fromAnswer = (a: HttpAnswer, replayed: boolean, cookies: HttpOut['cookies'] = []): HttpOut => ({ ...a, replayed, cookies });
 
@@ -257,11 +266,11 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       const sel = await selection(db, sid, s, body.menu_version);
       cmd = { machine: 'checkout', id: sid, event: 'SELECT_COD_UNVERIFIED', actor: 'CUSTOMER', facts: { ...sel.facts, custSessionBound: false } };
     }
-    const out = await commandClassA(bridge, claim, cmd, async (r, x) => {
+    const out = await withCashLimit(commandClassA(bridge, claim, cmd, async (r, x) => {
       const a = await codAnswer(x as Exec, r);
       if ('error' in a) throw new Error('codAnswer: refusals are answered by the bridge');
       return a;
-    });
+    }));
     return sendOut(reply, out);
   } });
 
@@ -280,10 +289,10 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       if (sel.facts.menuAndZoneCurrent !== true) throw new ApiError('PRICE_OR_ZONE_CHANGED');
       cmd = { ...cmd, facts: sel.facts, data: { otp, pricing: sel.pricing } };
     }
-    const out = await commandClassA(bridge, claim, cmd, async (r, x) => {
+    const out = await withCashLimit(commandClassA(bridge, claim, cmd, async (r, x) => {
       const a = await orderAnswer(x as Exec, r);
       return a as { status: number; body: unknown };
-    });
+    }));
     return sendOut(reply, out);
   } });
 
@@ -295,7 +304,7 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
     const claim = claimFor(req);
     const s = await live(db, sid);
     const bound = await codGate(req, s, body.turnstile_token, claim.key);
-    const res = await runClassB<{ answer: HttpAnswer; terminate: string[] }, unknown>(db, bridge.ports, {
+    const res = await withCashLimit(runClassB<{ answer: HttpAnswer; terminate: string[] }, unknown>(db, bridge.ports, {
       claim,
       txn1: async (tx, { reclaimed }) => {
         const cur = (await load(tx.trx, sid))!;
@@ -318,7 +327,7 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
         return { kind: 'ok', value: null };
       },
       txn2: async (_tx, i) => ({ code: i.answer.status, body: { a: i.answer } satisfies Stored }),
-    });
+    }));
     return sendOut(reply, fromAnswer((res.body as Stored).a, res.replayed));
   } });
 

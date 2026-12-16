@@ -1,5 +1,6 @@
 // Prices, the kitchen, the legal details on every bill and the text on printed slips (#71, #72).
 import { useCallback, useEffect, useState, type FormEvent, type InputHTMLAttributes } from 'react';
+import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
 import { friendlyError } from '../../api/friendlyError';
 import type { KitchenMode, PrintSlipConfig, StoreSettings } from '../../api/types';
@@ -32,7 +33,7 @@ function toDraft(s: Partial<StoreSettings>) {
   const m = s.merchant_legal;
   return {
     kitchen: (s.kitchen_mode?.mode ?? 'PRINTER_KOT') as KitchenMode,
-    fee: rupees(p?.default_delivery_fee_paise), freeAbove: rupees(p?.default_free_delivery_above_paise), minOrder: rupees(p?.default_min_order_value_paise), maxCash: rupees(p?.max_cod_order_value_paise),
+    maxOrder: rupees(p?.max_order_value_paise), maxCash: rupees(p?.max_cod_order_value_paise), cashOrders: String(p?.max_open_cod_orders_per_customer ?? 1),
     gst: s.tax_config ? String(s.tax_config.gst_rate_bps / 100) : '',
     legalName: m?.legal_name ?? '', tradeName: m?.trade_name ?? '', address: m?.address_line ?? '', gstin: m?.gstin ?? '', fssai: m?.fssai_number ?? '', phone: m?.support_phone_e164 ?? '',
     officer: m?.grievance_officer?.name ?? '', officerEmail: m?.grievance_officer?.email ?? '', officerPhone: m?.grievance_officer?.phone_e164 ?? '',
@@ -94,6 +95,7 @@ export function ShopDetails() {
     setDone(null);
     setError(null);
     if (slipProblems[0]) return setError(slipProblems[0]);
+    if (Number(draft.maxCash) > Number(draft.maxOrder)) return setError('The largest cash order cannot be more than the largest online order.');
     // A part is saved whole (settings.ts #72), so each starts from what the server holds; an unchanged part is not sent.
     const now: Partial<StoreSettings> = {
       ...(saved.kitchen_mode ? { kitchen_mode: { ...saved.kitchen_mode, mode: draft.kitchen } } : {}),
@@ -101,8 +103,9 @@ export function ShopDetails() {
         ? {
             pricing_defaults: {
               ...saved.pricing_defaults,
-              default_min_order_value_paise: paiseOf(draft.minOrder), default_delivery_fee_paise: paiseOf(draft.fee),
-              default_free_delivery_above_paise: draft.freeAbove.trim() === '' ? null : paiseOf(draft.freeAbove), max_cod_order_value_paise: paiseOf(draft.maxCash),
+              max_order_value_paise: paiseOf(draft.maxOrder), max_cod_order_value_paise: paiseOf(draft.maxCash), max_open_cod_orders_per_customer: Number(draft.cashOrders),
+              // Not shown: the delivery area decides (BD-133). The server refuses it above the largest order.
+              default_min_order_value_paise: Math.min(saved.pricing_defaults.default_min_order_value_paise, paiseOf(draft.maxOrder)),
             },
           }
         : {}),
@@ -150,13 +153,16 @@ export function ShopDetails() {
 
   return (
     <form onSubmit={(e) => void save(e)} className="space-y-4">
-      <Section title="Prices" subtitle="Used where a delivery area has no price of its own.">
-        <div className={grid}>
-          {box('fee', 'Delivery charge (₹)', undefined, { ...money, required: true })}
-          {box('freeAbove', 'Free delivery above (₹)', 'Leave empty: delivery is never free.', money)}
-          {box('minOrder', 'Smallest order (₹)', undefined, { ...money, required: true })}
-          {box('maxCash', 'Largest cash order (₹)', 'Bigger orders must be paid online.', { ...money, required: true })}
+      <Section title="Order limits" subtitle="For the whole shop.">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {box('maxOrder', 'Largest online order (₹)', 'Up to ₹5,000.', { ...money, min: 1, max: 5000, required: true })}
+          {box('maxCash', 'Largest cash order (₹)', 'Bigger orders must be paid online. 0 means no cash orders.', { ...money, max: 5000, required: true })}
+          {box('cashOrders', 'Cash orders at one time', 'For each customer, not yet delivered. 1 is safest.', { type: 'number', inputMode: 'numeric', min: 1, max: 10, step: 1, required: true })}
         </div>
+        <p className="mt-3 text-sm">
+          Smallest order, delivery charge and free delivery are set in{' '}
+          <Link href="/admin/zones" className="font-bold text-burnt-brown underline">Delivery area</Link>.
+        </p>
       </Section>
 
       <Section title="Kitchen" subtitle="How the kitchen gets a new order.">
