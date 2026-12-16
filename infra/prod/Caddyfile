@@ -35,7 +35,7 @@ order.bangaruvakili.in {
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy "default-src 'self'; script-src 'self' https://sdk.cashfree.com https://challenges.cloudflare.com; connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com https://challenges.cloudflare.com; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src https://sdk.cashfree.com https://payments.cashfree.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://sdk.cashfree.com https://challenges.cloudflare.com; connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com https://challenges.cloudflare.com; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 		-Server
 	}
 

@@ -837,3 +837,10 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S4 SQL / inputs | PASS | One parameterised UPDATE inside the existing Admin-only Class A transaction; `image_key` already passed `MenuImageKeySchema`, the URL is built by `publicUrl` from that key only, never taken from the file. |
 | Data changes | PASS | Only rows with no `image_url` and the same `image_key` are written; an uploaded photo survives a re-import (`admin-menu.pg16`). `--photos-only` keeps `overwrite=false` and is still a dry run without `--apply`. |
 | S1-S3, S6-S10 | N/A | No auth, cookie, RBAC, webhook or realtime change. |
+
+### 2026-12-16: BD-123 CSP frame-src for Cashfree's phone checkout
+| Check | Result | Evidence |
+|---|---|---|
+| CSP | PASS | Two exact https hosts of the payment provider added to `frame-src`, no wildcard; `script-src`, `object-src`, `base-uri` and `frame-ancestors 'none'` unchanged. `caddy:check` pins the exact header (failed before, ALL PASS after). |
+| Need | PASS | Real Cashfree script at 375 px in Chromium: the old rule blocks the checkout frame in sandbox and production mode, the new one loads it. |
+| S1-S6, S8-S10 | N/A | No auth, SQL, webhook, upload or realtime change. |

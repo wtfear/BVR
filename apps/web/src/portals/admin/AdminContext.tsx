@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { apiClient } from '../../api/client';
+import { watchPrinters } from '../../api/printers';
 import { createSseClient, type SseConnectionState } from '../../api/sse';
 import type {
   PrinterStatus,
@@ -58,7 +59,7 @@ export function AdminProvider({
   const [printersHealth, setPrintersHealth] = useState<{
     COUNTER_BILL: PrinterStatus;
     KITCHEN_KOT: PrinterStatus;
-  }>({ COUNTER_BILL: 'ONLINE', KITCHEN_KOT: 'ONLINE' });
+  }>({ COUNTER_BILL: 'OFFLINE', KITCHEN_KOT: 'OFFLINE' });
   const [alerts, setAlerts] = useState<AdminAlertItem[]>([]);
   const [liveEventSeq, setLiveEventSeq] = useState(0);
   const [lastOrderSignal, setLastOrderSignal] = useState(0);
@@ -142,12 +143,12 @@ export function AdminProvider({
       setLiveEventSeq((n) => n + 1);
     });
 
-    const unsubPrinter = client.subscribe('PRINTER_HEALTH', (payload) => {
+    const unsubPrinter = watchPrinters(client, (payload) => {
       setPrintersHealth({
         COUNTER_BILL: payload.printers.COUNTER_BILL,
         KITCHEN_KOT: payload.printers.KITCHEN_KOT,
       });
-    });
+    }, () => setPrintersHealth((prev) => ({ ...prev, COUNTER_BILL: 'OFFLINE', KITCHEN_KOT: 'OFFLINE' })));
 
     const unsubKotAlert = client.subscribe('KOT_PRINT_ALERT', (payload) => {
       pushAlert({

@@ -677,5 +677,35 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     expect(postSpy).not.toHaveBeenCalledWith('/checkout/sessions', {}, { staffAuth: false });
     expect(readStoredSessionId()).toBe(SID_1);
   });
+
+  // Found in production on 2026-12-16: the bill kept the total of the cart before the change.
+  it('a cart the server refuses (under the minimum) does not keep the bill of the previous cart', async () => {
+    window.history.replaceState({}, '', '/checkout');
+    seedCart(10000, 2);
+    writeStoredSessionId(SID_1);
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [] });
+      return Promise.reject(new ApiClientError(401, 'UNAUTHORIZED', 'no session'));
+    });
+    vi.spyOn(apiClient, 'patch')
+      .mockResolvedValueOnce({ session_id: SID_1, menu_version: 9, lines: [], pricing: makePricing(22500, 20000, 2500) })
+      .mockRejectedValue(new ApiClientError(422, 'BELOW_MINIMUM_ORDER_VALUE', 'Minimum order value is ₹149.', { shortfall_paise: 4900 }));
+    render(
+      <I18nProvider>
+        <CustomerCartProvider>
+          <CheckoutPage />
+        </CustomerCartProvider>
+      </I18nProvider>,
+    );
+    const bill = await screen.findByRole('region', { name: 'Pricing breakdown' });
+    await waitFor(() => expect(bill).toHaveTextContent('Grand Total₹225'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Chicken Dum Biryani' }));
+
+    await waitFor(() => expect(bill).toHaveTextContent(/₹49 more/));
+    expect(bill).toHaveTextContent('Item Subtotal₹100');
+    expect(bill).toHaveTextContent('Grand Total—');
+  });
 });
 

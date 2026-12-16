@@ -30,7 +30,7 @@ const PROJECT = `bvr-caddy-check-${randomBytes(4).toString('hex')}`;
 const TOKEN = `tok_${randomBytes(12).toString('hex')}`;
 const DIR = mkdtempSync(join(tmpdir(), 'bvr-caddy-'));
 
-const CSP = "default-src 'self'; script-src 'self' https://sdk.cashfree.com https://challenges.cloudflare.com; connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com https://challenges.cloudflare.com; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src https://sdk.cashfree.com https://payments.cashfree.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self' https://sdk.cashfree.com https://challenges.cloudflare.com; connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com https://challenges.cloudflare.com; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
 // The stand-in api: echoes path and client-IP headers, streams SSE, accepts websocket upgrades.
 const ECHO = `

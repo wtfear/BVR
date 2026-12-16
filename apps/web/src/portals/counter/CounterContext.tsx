@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { apiClient } from '../../api/client';
+import { watchPrinters } from '../../api/printers';
 import { createSseClient, type BvrSseClient, type SseConnectionState } from '../../api/sse';
 import type {
   PrinterStatus,
@@ -66,8 +67,8 @@ export function CounterProvider({
   const [sseState, setSseState] = useState<SseConnectionState>('reconnecting');
   const [storeStatus, setStoreStatus] = useState<StoreAvailabilityResponse | null>(null);
   const [printersHealth, setPrintersHealth] = useState<CounterContextValue['printersHealth']>({
-    COUNTER_BILL: 'ONLINE',
-    KITCHEN_KOT: 'ONLINE',
+    COUNTER_BILL: 'OFFLINE',
+    KITCHEN_KOT: 'OFFLINE',
     deviceName: null,
     audioMuted: false,
     lastSeenAt: null,
@@ -144,7 +145,7 @@ export function CounterProvider({
       setWaBillingBlocked(ev.blocked);
     });
 
-    const unsubPrinters = client.subscribe('PRINTER_HEALTH', (ev) => {
+    const unsubPrinters = watchPrinters(client, (ev) => {
       setPrintersHealth({
         COUNTER_BILL: ev.printers.COUNTER_BILL,
         KITCHEN_KOT: ev.printers.KITCHEN_KOT,
@@ -152,7 +153,7 @@ export function CounterProvider({
         audioMuted: ev.audio_muted,
         lastSeenAt: ev.last_seen_at,
       });
-    });
+    }, () => setPrintersHealth((prev) => ({ ...prev, COUNTER_BILL: 'OFFLINE', KITCHEN_KOT: 'OFFLINE' })));
 
     const unsubKotAlert = client.subscribe('KOT_PRINT_ALERT', (ev) => {
       setKotPrintAlerts((prev) => {

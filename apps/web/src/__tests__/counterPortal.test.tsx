@@ -422,4 +422,35 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     expect(patchSpy).toHaveBeenCalledWith('/menu/items/item-1/availability', { is_available: false }, { staffAuth: true });
     expect(patchSpy).toHaveBeenCalledWith('/menu/variants/v-half/availability', { is_available: false }, { staffAuth: true });
   });
+
+  // Found in production on 2026-12-16: both pills said ONLINE with no printer connected.
+  it('printers are OFFLINE until the print agent reports, and again after 45 s without a report', async () => {
+    mockCounterSession();
+    const sse = createControllableSse();
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => Promise.resolve(
+      path === '/store/availability' ? { state: 'OPEN', checkout_allowed: true } : { data: [], pagination: { has_more: false, next_cursor: null } },
+    ));
+    vi.useFakeTimers();
+    try {
+      render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+      const pills = (bill: string, kot: string) => {
+        expect(screen.getByText(`BILL: ${bill}`)).toBeInTheDocument();
+        expect(screen.getByText(`KOT: ${kot}`)).toBeInTheDocument();
+      };
+      const report = () => act(() => sse.emit('PRINTER_HEALTH', {
+        device_name: 'ST-13', printers: { COUNTER_BILL: 'ONLINE', KITCHEN_KOT: 'PAPER_OUT' }, audio_muted: false, last_seen_at: new Date().toISOString(),
+      }));
+      pills('OFFLINE', 'OFFLINE');
+      report();
+      pills('ONLINE', 'PAPER_OUT');
+      act(() => vi.advanceTimersByTime(40_000));
+      report(); // each report starts the 45 s again
+      act(() => vi.advanceTimersByTime(40_000));
+      pills('ONLINE', 'PAPER_OUT');
+      act(() => vi.advanceTimersByTime(5_000));
+      pills('OFFLINE', 'OFFLINE');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

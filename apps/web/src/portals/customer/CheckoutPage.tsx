@@ -244,6 +244,7 @@ export function CheckoutPage() {
           throw err;
         }
       } catch (err) {
+        setSummary(null); // it priced the cart before this change
         if (err instanceof ApiClientError) {
           if (err.code === 'ITEM_OUT_OF_STOCK') {
             const ids = Array.isArray(err.details?.unavailable_variant_ids)
@@ -1069,7 +1070,7 @@ export function CheckoutPage() {
               <div className="flex items-center justify-between pt-0.5 text-base font-extrabold text-dark-espresso">
                 <span>{copy.grandTotal}</span>
                 <span className="tabular-nums">
-                  {syncingCart ? '…' : formatInr(grandTotalPaise)}
+                  {syncingCart ? '…' : activePricing ? formatInr(grandTotalPaise) : '—'}
                 </span>
               </div>
 
@@ -1319,7 +1320,7 @@ export function CheckoutPage() {
               <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
               <div className="mx-auto flex max-w-[390px] items-center justify-between gap-3 px-4 py-3">
                 <div className="text-sm font-bold tabular-nums">
-                  Total {formatInr(grandTotalPaise)}
+                  Total {activePricing ? formatInr(grandTotalPaise) : '—'}
                 </div>
                 <button
                   type="submit"
