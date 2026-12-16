@@ -9,10 +9,11 @@
 #   deploy.sh --rollback     back to the previous image and web release (one command, D3 consequence c)
 # Order (C2 §10.2): install the bundle (web release unpacked, NOT live yet) -> pull the image -> copy the api logs off
 # the old container (BD-110) -> migrations with the new image as app_migrator (additive only, BD-06; a failure stops
-# here and nothing changed) -> `docker compose up -d --no-deps api` with the new tag -> poll /api/readyz -> only on 200
-# flip web-releases/current to the new release (atomic rename) -> record tags. A failure or a dropped SSH session after
-# the api was replaced runs the EXIT trap: the api goes back to the previous tag and `current` is never flipped. The
-# last two releases and images are kept; older ones are pruned. One deploy at a time (flock).
+# here with the api, web and Caddy untouched) -> `docker compose up -d --no-deps api` with the new tag -> poll
+# /api/readyz -> only on 200 install the new Caddyfile and reload Caddy -> flip web-releases/current to the new release
+# (atomic rename) -> record tags. A failure or a dropped SSH session after the api was replaced runs the EXIT trap: api,
+# Caddyfile and web all go back to the previous release (BD-125). The last two releases and images are kept; older ones
+# are pruned. One deploy at a time (flock).
 # Exit: 0 deployed or already live · 1 failed (rolled back when possible) · 2 refused (bad input, nothing changed).
 # Proof: pnpm host-scripts:check.
 set -euo pipefail
@@ -44,22 +45,39 @@ ready() {
 set_state() { echo "$2" >"$STATE/$1.tmp" && mv -f "$STATE/$1.tmp" "$STATE/$1"; }
 flip_web() { ln -sfn "releases/$1" "$DIR/web-releases/current.tmp" && mv -Tf "$DIR/web-releases/current.tmp" "$DIR/web-releases/current"; }
 
-# Replace the api with tag $1, falling back to $2 on any failure until the caller disarms the trap.
+# On any failure, undo whatever the flags say was done. The caller disarms it by clearing ROLLBACK_TO and the flags.
 ROLLBACK_TO=""
+API_REPLACED=0
+CADDY_SWAPPED=0
+WEB_FLIPPED=0
+reload_caddy() { compose "$1" exec -T caddy caddy reload --config /etc/caddy/Caddyfile; }
 on_exit() {
   local code=$?
+  # Finish the rollback even when the SSH session is gone and nobody reads the messages any more.
+  trap '' HUP INT TERM PIPE
+  set +e
   [ "$code" -eq 0 ] && return
-  [ "$code" -eq 2 ] && [ "${API_REPLACED:-0}" != 1 ] && exit 2 # refused before anything changed
+  [ "$code" -eq 2 ] && [ "$API_REPLACED" != 1 ] && exit 2 # refused before anything changed
   if [ -n "$ROLLBACK_TO" ]; then
-    echo "deploy: FAILED; rolling the api back to $ROLLBACK_TO (web release unchanged)" >&2
+    echo "deploy: FAILED; rolling back to $ROLLBACK_TO" >&2
     if compose "$ROLLBACK_TO" up -d --no-deps api && ready; then echo "deploy: rolled back to $ROLLBACK_TO" >&2
     else echo "deploy: ROLLBACK FAILED; the api is not ready on $ROLLBACK_TO" >&2; fi
-  elif [ "${API_REPLACED:-0}" = 1 ]; then
+    if [ "$WEB_FLIPPED" = 1 ]; then flip_web "$ROLLBACK_TO" || echo "deploy: ROLLBACK FAILED; the web release is not back on $ROLLBACK_TO" >&2; fi
+  elif [ "$API_REPLACED" = 1 ]; then
     echo "deploy: FAILED on the first deploy; there is no previous release to roll back to" >&2
+  fi
+  if [ "$CADDY_SWAPPED" = 1 ]; then
+    cat "$STATE/Caddyfile.prev" >"$DIR/Caddyfile"
+    reload_caddy "${ROLLBACK_TO:-none}" || echo "deploy: WARN Caddy did not reload the previous Caddyfile; it keeps what it was running" >&2
   fi
   exit 1
 }
 trap on_exit EXIT
+# Without these a signal reaches the EXIT trap with the last command's status, often 0, and nothing is rolled back.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 141' PIPE
+trap 'exit 143' TERM
 
 # Move the deploy user's upload under root first (rename: the user can no longer swap files in it), then check it.
 adopt_upload() {
@@ -75,8 +93,11 @@ adopt_upload() {
 
 # A web.tar.gz may hold only plain files and folders, with relative names that never climb out.
 check_tarball() {
-  local t=$1
-  if tar -tvzf "$t" | grep -qv '^[-d]' || tar -tzf "$t" | grep -qE '^/|(^|/)\.\.(/|$)'; then
+  local types names
+  # Read both lists whole: `tar | grep -q` under pipefail fails on a long list when grep stops early, hiding a match.
+  types=$(tar -tvzf "$1" 2>/dev/null) || refuse "web.tar.gz cannot be read"
+  names=$(tar -tzf "$1" 2>/dev/null) || refuse "web.tar.gz cannot be read"
+  if grep -qv '^[-d]' <<<"$types" || grep -qE '^/|(^|/)\.\.(/|$)' <<<"$names"; then
     refuse "web.tar.gz has unsafe entries (links, devices, absolute or ../ paths)"
   fi
 }
@@ -97,13 +118,23 @@ install_bundle() {
       [ -e "$f" ] || continue
       install -m 0755 "$f" "$DIR/scripts/.$(basename "$f").new" && mv -f "$DIR/scripts/.$(basename "$f").new" "$DIR/scripts/$(basename "$f")"
     done
-    [ -f "$in/config/docker-compose.yml" ] && install -m 0644 "$in/config/docker-compose.yml" "$DIR/.compose.new" && mv -f "$DIR/.compose.new" "$DIR/docker-compose.yml"
-    # Caddyfile: bind-mounted as a single file, so it must keep its inode: rewrite in place, then reload Caddy.
-    if [ -f "$in/config/Caddyfile" ] && ! cmp -s "$in/config/Caddyfile" "$DIR/Caddyfile"; then
-      cat "$in/config/Caddyfile" >"$DIR/Caddyfile"
-      CADDY_CHANGED=1
+    if [ -f "$in/config/docker-compose.yml" ]; then
+      install -m 0644 "$in/config/docker-compose.yml" "$DIR/.compose.new"
+      mv -f "$DIR/.compose.new" "$DIR/docker-compose.yml"
     fi
   fi
+}
+
+# Runs only once the new api is ready. The Caddyfile is bind-mounted as a single file, so it must keep its inode: rewrite
+# it in place. Always reload: Caddy ignores a config it already runs, and this repairs a reload an earlier run missed.
+install_caddyfile() {
+  local new="$DIR/incoming/$1/config/Caddyfile"
+  if [ -f "$new" ] && ! cmp -s "$new" "$DIR/Caddyfile"; then
+    cp "$DIR/Caddyfile" "$STATE/Caddyfile.prev"
+    CADDY_SWAPPED=1
+    cat "$new" >"$DIR/Caddyfile"
+  fi
+  reload_caddy "$1"
 }
 
 prune() {
@@ -123,22 +154,22 @@ deploy() {
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse "usage: deploy.sh <40-hex sha> | --rollback"
   prev=$(tag_of current-tag)
   [ -s "$RDS_CA" ] || refuse "RDS CA bundle $RDS_CA is missing (see docs/ops/FIRST_DEPLOY_SETUP.md)"
-  CADDY_CHANGED=0
   adopt_upload "$sha"
   install_bundle "$sha"
   docker pull -q "$IMAGE:$sha" >/dev/null
   "$DIR/scripts/audit-logs.sh" collect || echo "deploy: WARN audit log collect failed; continuing" >&2
   docker run --rm --env-file "$MIGRATE_ENV" --mount "type=bind,src=$RDS_CA,dst=/etc/bvr/rds-ca.pem,readonly" "$IMAGE:$sha" node packages/db/dist/cli/migrate.js \
-    || { echo "deploy: migrations failed; nothing was changed" >&2; exit 1; }
+    || { echo "deploy: migrations failed; the api, web and Caddy were not touched" >&2; exit 1; }
   ROLLBACK_TO=$prev
   API_REPLACED=1
   compose "$sha" up -d --no-deps api
   ready || { echo "deploy: $READY_URL not ready within ${READY_TIMEOUT}s" >&2; exit 1; }
+  install_caddyfile "$sha"
+  WEB_FLIPPED=1
   flip_web "$sha"
-  [ "$CADDY_CHANGED" = 1 ] && compose "$sha" exec -T caddy caddy reload --config /etc/caddy/Caddyfile
   [ -n "$prev" ] && [ "$prev" != "$sha" ] && set_state previous-tag "$prev"
   set_state current-tag "$sha"
-  ROLLBACK_TO=""
+  ROLLBACK_TO="" API_REPLACED=0 CADDY_SWAPPED=0 WEB_FLIPPED=0
   prune "$sha" "$(tag_of previous-tag)"
   echo "deploy: $sha is live (previous: ${prev:-none})"
 }
@@ -152,10 +183,11 @@ rollback() {
   ROLLBACK_TO=$cur
   compose "$prev" up -d --no-deps api
   ready || { echo "deploy: $prev not ready" >&2; exit 1; }
+  WEB_FLIPPED=1
   flip_web "$prev"
   set_state previous-tag "$cur"
   set_state current-tag "$prev"
-  ROLLBACK_TO=""
+  ROLLBACK_TO="" WEB_FLIPPED=0
   echo "deploy: rolled back to $prev (the release before was $cur)"
 }
 

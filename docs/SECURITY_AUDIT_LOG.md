@@ -844,3 +844,12 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | CSP | PASS | Two exact https hosts of the payment provider added to `frame-src`, no wildcard; `script-src`, `object-src`, `base-uri` and `frame-ancestors 'none'` unchanged. `caddy:check` pins the exact header (failed before, ALL PASS after). |
 | Need | PASS | Real Cashfree script at 375 px in Chromium: the old rule blocks the checkout frame in sandbox and production mode, the new one loads it. |
 | S1-S6, S8-S10 | N/A | No auth, SQL, webhook, upload or realtime change. |
+
+### 2026-12-16: BD-125 deploy script: full rollback and archive check
+| Check | Result | Evidence |
+|---|---|---|
+| Uploads as root input | PASS | A large web.tar.gz with a link at the start was accepted (pipefail with `grep -q`); now refused, as is an unreadable archive. Test failed first (`host-scripts:check`). |
+| Fail-closed | PASS | Migration, readyz, Caddy reload and tag failures, and TERM, HUP or a closed pipe, all end with api, web, tags and Caddyfile on the old release. |
+| Security headers | PASS | A new CSP can no longer be left on disk but not loaded: every deploy reloads Caddy. |
+| Residual | ACCEPTED | As in BD-115, the deploy key can ship any commit, including host scripts run as root. |
+| S1-S6, S8-S10 | N/A | No auth, SQL, webhook or realtime change. |

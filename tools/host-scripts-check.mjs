@@ -66,7 +66,7 @@ set -euo pipefail
 case "$1" in
   pull) [ "\${STUB_PULL_FAIL:-0}" = 1 ] && exit 1; t=\${*: -1}; echo "\${t##*:}" >> "$STUB_IMAGES"; exit 0;;
   run) case "$*" in *migrate.js*) exit "\${STUB_MIGRATE_RC:-0}";; esac; exit 0;;
-  compose) case "$*" in *" up "*) echo "$IMAGE_TAG" > "$STUB_API_TAG";; esac; exit 0;;
+  compose) case "$*" in *" up "*) echo "$IMAGE_TAG" > "$STUB_API_TAG";; *"caddy reload"*) [ "\${STUB_RELOAD_RC:-0}" = 0 ] || exit 1; cat "$BVR_DIR/Caddyfile" > "$STUB_CADDY_LIVE";; esac; exit 0;;
   image) [ "$2" = ls ] && sort -u "$STUB_IMAGES"; [ "$2" = rm ] && { t=$3; grep -v -x "\${t##*:}" "$STUB_IMAGES" > "$STUB_IMAGES.n" || true; mv "$STUB_IMAGES.n" "$STUB_IMAGES"; }; exit 0;;
   ps) svc=""; for a in "$@"; do case "$a" in label=com.docker.compose.service=*) svc=\${a#*service=};; esac; done
       [ -f "$STUB_LOGS/bvr-prod-$svc-1.log" ] && echo "bvr-prod-$svc-1"; exit 0;;
@@ -312,7 +312,7 @@ async function deployChecks() {
   // The CI uploads as the unprivileged `deploy` user into BVR_UPLOAD_DIR/<sha>; deploy.sh (root via one sudo line) adopts it.
   const bundle = (sha, { index = true, caddy } = {}) => sh(`rm -rf /tmp/w /upload/${sha} && mkdir -p /tmp/w /upload/${sha}/config && ${index ? `echo ${sha} > /tmp/w/index.html` : 'echo x > /tmp/w/other.html'} && tar -czf /upload/${sha}/web.tar.gz -C /tmp/w . ${caddy ? `&& printf '${caddy}\\n' > /upload/${sha}/config/Caddyfile` : ''} && chown -R deployer /upload && chmod 700 /upload`);
   const env = (over = {}) => ({ PATH: '/stubbin:/usr/local/bin:/usr/bin:/bin', BVR_DIR: '/deploy', BVR_STATE_DIR: '/deploy-state', BVR_UPLOAD_DIR: '/upload', BVR_RDS_CA: '/deploy/rds-ca.pem', BVR_MIGRATE_ENV: '/dev/null',
-    BVR_READY_TIMEOUT: '2', STUB_API_TAG: '/tmp/api-tag', STUB_IMAGES: '/tmp/images', STUB_DOCKER_LOG: '/tmp/docker.log', STUB_GOOD_TAGS: [A, B, D].join(','), ...over });
+    BVR_READY_TIMEOUT: '2', STUB_API_TAG: '/tmp/api-tag', STUB_IMAGES: '/tmp/images', STUB_DOCKER_LOG: '/tmp/docker.log', STUB_CADDY_LIVE: '/tmp/caddy-live', STUB_GOOD_TAGS: [A, B, D].join(','), ...over });
   const deploy = (arg, over, allowFail = true) => { sh(': > /tmp/docker.log'); return sh(`/deploy/scripts/deploy.sh ${arg}`, env(over), allowFail); };
   const live = () => sh('readlink /deploy/web-releases/current; cat /deploy/web-releases/current/index.html 2>/dev/null; echo; cat /deploy-state/current-tag /deploy-state/previous-tag 2>/dev/null', {}, true).stdout.split(/\s+/).filter(Boolean);
   const log = () => sh('cat /tmp/docker.log').stdout;
@@ -373,7 +373,7 @@ async function deployChecks() {
     ok(/compose .*exec -T caddy caddy reload/.test(log()), 'no caddy reload');
     bundle(A, { caddy: 'new caddy' });
     eq(deploy(A).status, 0, 'exit');
-    ok(!/caddy reload/.test(log()), 'reloaded an unchanged Caddyfile');
+    ok(/caddy reload/.test(log()), 'every deploy reloads: Caddy ignores a config it already runs, and it repairs a reload that was missed (BD-125)');
     eq(sh('ls /deploy/web-releases/releases | sort').stdout.trim().split('\n'), [A, D], 'pruned to current + previous');
     ok(!sh('cat /tmp/images').stdout.includes(B), 'old image kept');
   });
@@ -412,6 +412,60 @@ async function deployChecks() {
       eq(sh(`test -e /deploy/web-releases/releases/${F} && echo y || echo n`).stdout.trim(), 'n', `${what}: release created`);
     }
     unchanged();
+  });
+
+  // BD-125. "caddy" is [the file on disk, what the running Caddy last loaded].
+  const caddy = () => sh('cat /deploy/Caddyfile /tmp/caddy-live').stdout.trim().split('\n');
+  const allOld = (what) => { unchanged(); eq(sh('cat /tmp/api-tag').stdout.trim(), D, `${what}: running api`); eq(caddy(), ['new caddy', 'new caddy'], `${what}: Caddyfile on disk / loaded`); };
+  await check('deploy: a failure at any step leaves api, web, tags and Caddy all on the old release (BD-125)', () => {
+    sh(`echo ${D} > /tmp/api-tag`); // the first-deploy check above left the broken C running
+    for (const [what, over, before] of [
+      ['migration', { STUB_MIGRATE_RC: '1' }],
+      ['readyz', {}],
+      ['caddy reload', { STUB_GOOD_TAGS: [C, D].join(','), STUB_RELOAD_RC: '1' }],
+      ['recording the tags, after the web flip', { STUB_GOOD_TAGS: [C, D].join(',') }, 'mkdir /deploy-state/previous-tag.tmp'],
+    ]) {
+      bundle(C, { caddy: 'csp v2' });
+      if (before) sh(before);
+      const r = deploy(C, over);
+      if (before) sh('rmdir /deploy-state/previous-tag.tmp');
+      eq(r.status, 1, `${what}: exit`);
+      allOld(what);
+    }
+  });
+  await check('deploy: a dropped SSH session (TERM, HUP or a closed pipe) after the api was replaced still rolls back (BD-125)', () => {
+    for (const [what, run] of [
+      ['TERM', `/deploy/scripts/deploy.sh ${C} & p=$!; sleep 2; kill -TERM $p; wait $p`],
+      ['HUP', `/deploy/scripts/deploy.sh ${C} & p=$!; sleep 2; kill -HUP $p; wait $p`],
+      ['closed pipe', `/deploy/scripts/deploy.sh ${C} 2>&1 | true; flock /deploy-state/.lock true`],
+    ]) {
+      bundle(C, { caddy: 'csp v2' });
+      sh(': > /tmp/docker.log');
+      sh(run, env({ BVR_READY_TIMEOUT: what === 'closed pipe' ? '2' : '5' }), true);
+      eq(ups(), ['c', 'd'], `${what}: api replaced by C, then put back to D`);
+      allOld(what);
+    }
+  });
+  await check('deploy: the retry after a failed deploy puts the new Caddyfile live; so does a deploy after a crash before the reload (BD-125)', () => {
+    const good = { STUB_GOOD_TAGS: [A, C, D].join(',') };
+    bundle(C, { caddy: 'csp v2' });
+    const r = deploy(C, good);
+    eq(r.status, 0, `exit (${r.stderr.trim()})`);
+    eq(caddy(), ['csp v2', 'csp v2'], 'after the retry');
+    eq(live(), [`releases/${C}`, C, C, D], 'live / current / previous');
+    sh("printf 'csp v3\\n' > /deploy/Caddyfile"); // killed between writing the file and reloading
+    bundle(A, { caddy: 'csp v3' });
+    eq(deploy(A, good).status, 0, 'exit after the crash');
+    eq(caddy(), ['csp v3', 'csp v3'], 'after the crash');
+  });
+  await check('deploy: a link at the start of a large web.tar.gz, or an unreadable archive, is refused (BD-125)', () => {
+    sh(`rm -rf /tmp/w /upload/${F} && mkdir -p /tmp/w/z /upload/${F} && cd /tmp/w && echo x > index.html && ln -s /etc/shadow a && (cd z && seq -f 'a-rather-long-file-name-to-fill-the-pipe-%g' 1 6000 | xargs touch) && tar -czf /upload/${F}/web.tar.gz a index.html z && chown -R deployer /upload`);
+    const r = deploy(F);
+    ok(r.status === 2 && /unsafe entries/.test(r.stderr), `large: ${r.status} ${r.stderr.trim()}`);
+    sh(`mkdir -p /upload/${F} && echo junk > /upload/${F}/web.tar.gz && chown -R deployer /upload`);
+    const bad = deploy(F);
+    ok(bad.status === 2 && /cannot be read/.test(bad.stderr), `junk: ${bad.status} ${bad.stderr.trim()}`);
+    eq(live()[0], `releases/${A}`, 'live web');
   });
 }
 
