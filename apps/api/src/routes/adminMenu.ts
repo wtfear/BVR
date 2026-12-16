@@ -228,6 +228,12 @@ export function registerAdminMenuRoutes(routes: Registry, d: { db: Kysely<DB>; b
     const t = MenuImportTemplateSchema.parse(req.body);
     const res = await runClassA(db, d.bridge.ports, claimFor(req), async (tx) => {
       const n = await importMenuTx(tx.trx, t);
+      // BD-120: a photo the file names is shown by the same address rule as an upload; a dish that has a photo keeps it.
+      // The import above already holds every item row of the file.
+      const photos = t.categories.flatMap((c) => c.items).flatMap((i) => (i.image_key === undefined ? [] : [{ sku: i.sku, key: i.image_key, url: d.media.publicUrl(i.image_key) }]));
+      await sql`UPDATE menu_items x SET image_url = f.url, updated_at = now()
+                  FROM jsonb_to_recordset(${JSON.stringify(photos)}::jsonb) AS f(sku text, key text, url text)
+                 WHERE x.sku = f.sku AND x.image_key = f.key AND x.image_url IS NULL`.execute(tx.trx);
       return { code: 200, body: { categories_upserted: n.categories, items_upserted: n.items, variants_upserted: n.variants, menu_version: await currentMenuVersion(tx.trx) } };
     }).catch((e: unknown) => { throw isUnique(e) ? refuse('NAME_TAKEN') : e; });
     if (!res.replayed) {

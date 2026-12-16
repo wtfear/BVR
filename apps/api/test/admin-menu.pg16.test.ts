@@ -285,6 +285,28 @@ describe('#64 bulk import (PRD §3.6, Class A)', () => {
     expect((await onMenu('Renamed Dish'))?.id).toBe(before.id);
   });
 
+  it('links each named photo and the description on the customer menu; a dish without a photo stays without one; an upload is never replaced (BD-120)', async () => {
+    const t = await file();
+    const c0 = t.categories[0]!, i0 = c0.items[0]!;
+    const one = (sku: string, extra: object) => ({ ...i0, image_key: undefined, name: sku, sku, description: `About ${sku}.`, ...extra });
+    const body = { ...t, categories: [{ ...c0, slug: 'linked', name: 'Linked', items: [one('LNK-A', { image_key: 'menu/lnk-a.jpg' }), one('LNK-B', {}), one('LNK-C', { image_key: 'menu/lnk-c.jpg' })] }] };
+    const first = good(await send(body), 200, BulkImportResponseSchema);
+    const get = async () => Object.fromEntries((await menu()).categories.find((c) => c.slug === 'linked')!.items.map((i) => [i.sku!, i]));
+    expect(await onMenu('LNK-A')).toMatchObject({ description: 'About LNK-A.', image_url: `${BASE}/menu/lnk-a.jpg` });
+    expect((await onMenu('LNK-B'))!.image_url).toBeNull();
+    const photo = good(await upload((await get())['LNK-C']!.id, [{ bytes: webp() }]), 200, photoUrl);
+    expect(good(await send(body), 200, BulkImportResponseSchema).menu_version).toBe(first.menu_version);
+    expect((await get())['LNK-C']!.image_url).toBe(photo);
+    expect((await get())['LNK-A']!.image_url).toBe(`${BASE}/menu/lnk-a.jpg`);
+
+    // the real launch file: every dish described, 249 of 256 with a photo, nothing on sale
+    const launch = JSON.parse(await readFile(new URL('../../../packages/db/seed/menu_bangaruvakili.json', import.meta.url), 'utf8')) as MenuImportTemplate;
+    expect(good(await send(launch), 200, BulkImportResponseSchema)).toMatchObject({ categories_upserted: 21, items_upserted: 256, variants_upserted: 263 });
+    const skus = new Set(launch.categories.flatMap((c) => c.items.map((i) => i.sku)));
+    const live = (await menu()).categories.flatMap((c) => c.items).filter((i) => skus.has(i.sku ?? ''));
+    expect([live.length, live.filter((i) => i.description).length, live.filter((i) => i.image_url).length, live.filter((i) => i.is_available).length]).toEqual([256, 256, 249, 0]);
+  });
+
   it('a bad file writes nothing and says where; a large one fits; three at once end as one whole file', async () => {
     const t = await file();
     const state = async () => JSON.stringify((await menu()).categories.filter((c) => c.name !== 'Made by hand'));

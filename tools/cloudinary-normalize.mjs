@@ -4,6 +4,8 @@
 // publicUrl(key)). Rules and tests: tools/lib/cloudinary.mjs, tools/test/cloudinary-normalize.test.mjs.
 //   pnpm cloudinary:normalize                    dry run: lists the folder (read-only) and prints the plan; changes nothing
 //   pnpm cloudinary:normalize --apply            only after the owner reviewed the dry-run table, and after the menu import (T-03)
+//   pnpm cloudinary:normalize --apply --photos-only   rename in Cloudinary without a database, before the Admin import #64,
+//                                                which links the photos itself (BD-120)
 //   --map <file>                                 the reviewed { "SKU": "public_id" } map (default docs/menu/photo-map.json)
 // Reads CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET and (for --apply, optional for the dry run)
 // DATABASE_URL from the environment or, if present, the git-ignored .env.deploy. Never prints a secret.
@@ -16,19 +18,20 @@ const envFile = new URL('.env.deploy', ROOT);
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
+const photosOnly = args.includes('--photos-only');
 const mapAt = args.includes('--map') ? args[args.indexOf('--map') + 1] : 'docs/menu/photo-map.json';
 const { CLOUDINARY_CLOUD_NAME: cloudName, CLOUDINARY_API_KEY: apiKey, CLOUDINARY_API_SECRET: apiSecret, DATABASE_URL: dbUrl } = process.env;
 
 async function main() {
   if (!cloudName || !apiKey || !apiSecret) { console.error('CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are required'); return 1; }
-  if (apply && !dbUrl) { console.error('--apply needs DATABASE_URL (the app_runtime role is enough)'); return 1; }
+  if (apply && !dbUrl && !photosOnly) { console.error('--apply needs DATABASE_URL (the app_runtime role is enough) or --photos-only'); return 1; }
   const map = JSON.parse(readFileSync(new URL(mapAt, ROOT), 'utf8'));
   const problems = validateMap(map);
   if (problems.length) { console.error(`FAIL map ${mapAt}:\n  ${problems.join('\n  ')}`); return 1; }
   const client = createClient({ cloudName, apiKey, apiSecret });
 
   let pool = null;
-  if (dbUrl) {
+  if (dbUrl && !photosOnly) {
     const pg = createRequire(new URL('packages/db/package.json', ROOT))('pg');
     pool = new pg.Pool({ connectionString: dbUrl, max: 1, application_name: 'bvr-cloudinary-normalize' });
   }

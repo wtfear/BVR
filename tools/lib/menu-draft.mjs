@@ -96,8 +96,9 @@ function plan(inventory) {
 /** Photos that no dish uses (left in Cloudinary untouched; BD-102). */
 export function unusedPhotos(inventory) { return plan(inventory).unused; }
 
-/** Sheet rows: one per dish (portion "Standard", default), plus a "Family Pack" portion row under each biryani that has one. */
-export function draftRows(inventory) {
+/** Sheet rows: one per dish (portion "Standard", default), plus a "Family Pack" portion row under each biryani that has one.
+ * BD-120: `descriptions` is { SKU: text }; `skipPhotos` is { SKU: why } for dishes whose photo shows something else. */
+export function draftRows(inventory, { descriptions = {}, skipPhotos = {} } = {}) {
   const used = new Set();
   const rows = [];
   for (const { main, family } of plan(inventory).dishes) {
@@ -106,11 +107,12 @@ export function draftRows(inventory) {
     rows.push({
       category_sort: String(main.catSort), category_slug: main.catSlug, category_name: main.catName, sku, item_name: title(main.dishSlug),
       diet_type: diet, variant_code: 'STD', variant_label: 'Standard', price_rupees: '', is_default: 'yes', prep_time_min: '',
-      packaging_fee_rupees: '0', allergens: '', name_te: '', description: '', photo_public_id: main.id,
+      packaging_fee_rupees: '0', allergens: '', name_te: '', description: descriptions[sku] ?? '', photo_public_id: sku in skipPhotos ? '' : main.id,
       review_notes: sure ? '' : `diet ${diet} guessed from the name: confirm`,
     });
     if (family) rows.push({ ...Object.fromEntries(SHEET_COLUMNS.map((c) => [c, ''])), sku, variant_code: 'FAM', variant_label: 'Family Pack' });
   }
+  for (const sku of [...Object.keys(descriptions), ...Object.keys(skipPhotos)]) if (!used.has(sku)) throw new Error(`${sku} is not a dish on the menu`);
   return rows;
 }
 

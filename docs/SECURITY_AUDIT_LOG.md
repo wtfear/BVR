@@ -830,3 +830,10 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S7 Secrets / federation | PASS | Trust pinned to `repo:wtfear@357245942/BVR@1489967714:environment:production` + `aud=sts.amazonaws.com` (StringEquals, no wildcards); owner and repo numeric ids stop a renamed or recreated namesake from assuming the role. |
 | Fail-closed | PASS | With the old name-only trust, run 49623405035 stopped at the OIDC step: AccessDenied, firewall and host untouched. |
 | Public repo | PASS | Numeric GitHub ids are public metadata; no account id or IP committed (`<ACCOUNT_ID>` placeholder kept). |
+
+### 2026-12-16: BD-120 photo links set by the menu import (#64)
+| Check | Result | Evidence |
+|---|---|---|
+| S4 SQL / inputs | PASS | One parameterised UPDATE inside the existing Admin-only Class A transaction; `image_key` already passed `MenuImageKeySchema`, the URL is built by `publicUrl` from that key only, never taken from the file. |
+| Data changes | PASS | Only rows with no `image_url` and the same `image_key` are written; an uploaded photo survives a re-import (`admin-menu.pg16`). `--photos-only` keeps `overwrite=false` and is still a dry run without `--apply`. |
+| S1-S3, S6-S10 | N/A | No auth, cookie, RBAC, webhook or realtime change. |

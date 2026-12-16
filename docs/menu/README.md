@@ -8,6 +8,8 @@ The real menu comes from the 267 dish photos in Cloudinary (BD-102, BD-103, BD-1
 |---|---|
 | `packages/db/seed/menu_bangaruvakili.json` | The import file. Every dish is **unavailable** at a ₹1 placeholder price, so nothing can be ordered until it is set up in the Admin Portal. |
 | `docs/menu/photo-map.json` | Which Cloudinary photo belongs to which SKU; Slice 4.6 renames each photo to its SKU and links it. |
+| `docs/menu/descriptions.json` | The English description of each dish. **Edit here**, then rebuild (below). Drafted by Claude from the dish names; the restaurant must check them. |
+| `docs/menu/photos-left-out.json` | Dishes whose photo shows something else, and why. They show the first letter of the name until a photo is uploaded. |
 | `docs/menu/menu-sheet.csv` | The generated sheet the two files above are built from. Nobody needs to edit it. |
 
 ## How the photos were used
@@ -18,6 +20,38 @@ The real menu comes from the 267 dish photos in Cloudinary (BD-102, BD-103, BD-1
   Prawns, Special Chicken, Special Mutton, Veg) get a second portion "Family Pack" next to "Standard", sharing the
   biryani's photo. The 7 family-pack photos are not used.
 - The 11 unused photos stay in Cloudinary untouched (`pnpm menu:draft draft --force` lists them).
+
+## Photos that need the owner (checked one by one, 2026-12-16; BD-120)
+
+**Left out (7), take a new photo and upload it in the Admin Portal:**
+
+| Dish | What the old photo shows |
+|---|---|
+| Mushroom Biryani | Rice beside what looks like a chicken curry (this is a veg dish) |
+| Mushroom Masala | No mushrooms |
+| Tandoori Gobi | A patty, not cauliflower |
+| Pista ice cream | Another company's tub |
+| Vanilla Milkshake | Another restaurant's cup |
+| Butter Scotch Milkshake | Another cafe's name |
+| Water 1 Litre | Another brand, in glass bottles |
+
+**Kept, but please look (4):** Malai Paneer Tikka, Tandoori Stuffed Mushroom, Finger Fish, Schezwan Veg Fried Rice (has a
+side bowl that may not be veg).
+
+**Descriptions to check first** (house dishes whose recipe the name does not tell): BVR Spl Veg Starter, BVR Spl Non Veg
+Starter, BVR Spl Veg Curry, BVR Spl Non Veg Curry, Asian Chicken, Chicken 555, Alishan Chicken Tikka, Chicken Maharaja,
+Chicken Noor Jahani, Kasturi Veg, Golden Veg, Special Chicken Biryani, Special Mutton Biryani.
+
+## Putting the menu on the live site (in this order)
+
+1. The website version with BD-120 is deployed.
+2. `pnpm cloudinary:normalize` shows the plan; `pnpm cloudinary:normalize --apply --photos-only` renames the 249 photos.
+   **Before** the import: the import links photos by their new names, so an unrenamed photo would show as broken.
+3. Admin Portal → Menu → Bulk Import → `packages/db/seed/menu_bangaruvakili.json`. Descriptions and photos appear by
+   themselves. Every dish is still off.
+4. Set up each dish (next section).
+
+**Do not import this file again after prices are set:** it puts the ₹1 placeholder back and switches the dishes off.
 
 ## Setting up a dish in the Admin Portal (after the import)
 

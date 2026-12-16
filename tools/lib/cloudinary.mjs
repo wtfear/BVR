@@ -125,6 +125,7 @@ export function createClient({ cloudName, apiKey, apiSecret }, { fetch = globalT
  * --apply. Lists once, plans, and refuses the whole run (renaming nothing) on any map problem, conflict, missing photo
  * or bad format. Then per row: rename (unless already done), and only after Cloudinary confirms it, the menu_items
  * write. A crash between the two is finished by the next run (the row is then `done`, and its write still happens).
+ * db null (--photos-only, BD-120): renames only; the Admin import #64 links the photos by the same names.
  * db: { read(sku) -> { image_key, image_url } | null, write(sku, key, url) }.
  */
 export async function applyNormalize({ map, client, db, cloudName, log = console.log }) {
@@ -141,6 +142,7 @@ export async function applyNormalize({ map, client, db, cloudName, log = console
         r.failed++; log(`FAILED   ${row.sku}: ${e.message}`); continue;
       }
     } else r.skipped++;
+    if (!db) continue;
     const url = publicUrl(cloudName, row.key);
     const action = dbAction(await db.read(row.sku), row.key, url);
     if (action === 'update') { await db.write(row.sku, row.key, url); r.dbUpdated++; }

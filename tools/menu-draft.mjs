@@ -17,6 +17,8 @@ const rel = (p) => new URL(p, ROOT);
 const INVENTORY = 'docs/ops/cloudinary-menu-inventory.csv';
 const SHEET = 'docs/menu/menu-sheet.csv';
 const PHOTO_MAP = 'docs/menu/photo-map.json';
+const DESCRIPTIONS = 'docs/menu/descriptions.json'; // BD-120: edit these two, then draft --force and build --draft
+const SKIP_PHOTOS = 'docs/menu/photos-left-out.json';
 const [cmd] = process.argv.slice(2);
 const flag = (f) => process.argv.includes(f);
 
@@ -26,7 +28,8 @@ if (cmd === 'draft') {
     process.exit(1);
   }
   const inventory = parseCsv(readFileSync(rel(INVENTORY), 'utf8'));
-  const rows = draftRows(inventory);
+  const json = (p) => JSON.parse(readFileSync(rel(p), 'utf8'));
+  const rows = draftRows(inventory, { descriptions: json(DESCRIPTIONS), skipPhotos: json(SKIP_PHOTOS) });
   mkdirSync(rel('docs/menu/'), { recursive: true });
   writeFileSync(rel(SHEET), `\uFEFF${toCsv(rows, SHEET_COLUMNS)}`); // the BOM makes Excel read Telugu as UTF-8
   const cats = new Set(rows.filter((r) => r.item_name).map((r) => r.category_slug)).size;

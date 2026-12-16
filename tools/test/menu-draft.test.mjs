@@ -152,3 +152,28 @@ describe('buildImport', () => {
     expect(buildImport(sheet).problems.join(' | ')).toMatch(re);
   });
 });
+
+describe('the committed launch menu (BD-120)', () => {
+  const json = (p) => JSON.parse(readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8'));
+  it('every dish has a short description, wrong photos are left out, prices stay placeholders, and the files match their sources', () => {
+    const descriptions = json('docs/menu/descriptions.json'), skipPhotos = json('docs/menu/photos-left-out.json');
+    const built = buildImport(draftRows(inventory, { descriptions, skipPhotos }), { draft: true });
+    expect(built.problems).toEqual([]);
+    const launch = json('packages/db/seed/menu_bangaruvakili.json');
+    expect(launch).toEqual(built.template); // a hand edit of the output, or a source edit without a rebuild, fails here
+    expect(json('docs/menu/photo-map.json')).toEqual(built.photoMap);
+    expect(MenuImportTemplateSchema.safeParse(launch).success).toBe(true);
+    const items = launch.categories.flatMap((c) => c.items);
+    for (const i of items) {
+      expect(i.description, i.sku).toMatch(/^[A-Z][^₹<>]{9,109}\.$/); // one short sentence, no price
+      expect(i.image_key, i.sku).toBe(i.sku in skipPhotos ? undefined : `menu/${i.sku.toLowerCase()}.jpg`);
+      expect([i.is_available, ...i.variants.flatMap((v) => [v.price_paise, v.is_available])], i.sku).toEqual([false, ...i.variants.flatMap(() => [100, false])]);
+      if (i.diet_type === 'VEG') expect(i.description, i.sku).not.toMatch(/chicken|mutton|fish|prawn|egg|meat/i);
+    }
+    expect(Object.keys(skipPhotos).every((s) => !(s in built.photoMap))).toBe(true);
+  });
+  it('refuses a description or a left-out photo for a sku that is not on the menu', () => {
+    expect(() => draftRows(inventory, { descriptions: { 'NOPE-1': 'Nothing.' } })).toThrow(/NOPE-1/);
+    expect(() => draftRows(inventory, { skipPhotos: { 'NOPE-2': 'x' } })).toThrow(/NOPE-2/);
+  });
+});

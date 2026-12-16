@@ -37,7 +37,7 @@ describe('validateMap (reviewed sku → public_id map)', () => {
   it('accepts the launch map docs/menu/photo-map.json', () => {
     const map = JSON.parse(readFileSync(new URL('../../docs/menu/photo-map.json', import.meta.url), 'utf8'));
     expect(validateMap(map)).toEqual([]);
-    expect(Object.keys(map)).toHaveLength(256);
+    expect(Object.keys(map)).toHaveLength(249); // 256 dishes less the 7 photos left out (BD-120)
   });
 
   it('refuses a bad sku, a photo outside the menu folder, a photo used twice and skus that collide when lower-cased', () => {
@@ -244,6 +244,13 @@ describe('applyNormalize (--apply)', () => {
     const r = await applyNormalize({ map, client: client(c.fetch), db, cloudName: CLOUD, log: silent });
     expect(r).toMatchObject({ ok: false, renamed: 2, skipped: 1, dbSame: 1, keptUpload: 0, dbMissing: 1, dbUpdated: 1 });
     expect(db.t.get('VSP-TOMATO-SOUP')).toMatchObject(uploaded);
+  });
+
+  it('photos only (no database): renames every mapped photo, touches no row, and a later run with the database only links', async () => {
+    const c = fakeCloudinary(photos()), db = fakeDb(menu());
+    expect(await applyNormalize({ map, client: client(c.fetch), db: null, cloudName: CLOUD, log: silent })).toMatchObject({ ok: true, renamed: 3, dbUpdated: 0, dbMissing: 0 });
+    expect(c.store.has(P('vsp-tomato-soup'))).toBe(true);
+    expect(await applyNormalize({ map, client: client(c.fetch), db, cloudName: CLOUD, log: silent })).toMatchObject({ ok: true, renamed: 0, skipped: 3, dbUpdated: 3 });
   });
 
   it('refuses an invalid map before any network call', async () => {
