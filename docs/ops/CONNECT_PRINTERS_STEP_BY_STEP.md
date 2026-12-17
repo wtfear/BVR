@@ -45,7 +45,7 @@ Admin works on one device at a time, so your phone's Admin is signed out meanwhi
 | 3 | Fix the printer IPs on the router and check them | Counter PC (or any device on the shop Wi-Fi) | any |
 | 4 | Copy the USB folder | Counter PC | any |
 | 5 | Install the agent | Counter PC | the owner's **administrator** account |
-| 6 | Mint and copy the printer token | **Private browser window on the Counter PC** | **CounterUser** |
+| 6 | Make and copy the print key | **Private browser window on the Counter PC** | **CounterUser** |
 | 7 | Save the token and the printer IPs | Counter PC, right after Step 6 | **CounterUser** |
 | 8 | Start the agent, test print both printers | Counter PC | **CounterUser** |
 | 9 | One real order end to end | Phone + Counter screen | **CounterUser** |
@@ -55,7 +55,7 @@ What the two printers do:
 
 | Printer | Prints | When | Beeps |
 |---|---|---|---|
-| **Counter Bill** | The customer bill (tax invoice) | Counter assigns a rider (**Assign Rider & Print Bill**) | No |
+| **Counter Bill** | The customer bill (tax invoice) | Counter presses a rider under **Give to a rider (the bill prints)** | No |
 | **Kitchen KOT** | The kitchen order ticket (items only, no customer phone) | Counter accepts the order (**Accept and print**) | 3 beeps |
 
 ## What you need
@@ -143,6 +143,16 @@ Test-NetConnection 192.168.1.51 -Port 9100
 ```
 
 Both must show `TcpTestSucceeded : True`. If not: check the cable, the power, and the IP. Do not go on until both pass.
+
+**Then check that each printer answers a status question.** The agent asks it before every slip and does not print
+without an answer. With paper in and the cover closed, run this once per printer (change the IP). It prints nothing:
+
+```powershell
+$c=New-Object Net.Sockets.TcpClient('192.168.1.50',9100); $s=$c.GetStream(); $s.ReadTimeout=4000; $s.Write([byte[]](16,4,2,16,4,4),0,6); $s.ReadByte(); $s.ReadByte(); $c.Close()
+```
+
+`18` and `18` means ready. A higher number usually means paper out or cover open: fix it and run it again. An error
+means this printer does not work with our agent: stop here and ask before Step 5.
 
 ## Step 4. Copy the USB folder to the Counter PC
 
