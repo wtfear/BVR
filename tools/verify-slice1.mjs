@@ -7,6 +7,8 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = new URL('../', import.meta.url);
 const pg = createRequire(new URL('packages/db/package.json', ROOT))('pg');
@@ -34,21 +36,22 @@ const pnpm = (script) => () => {
   if (r.status !== 0) throw new Error(`pnpm ${script} exited ${r.status}`);
 };
 
-const steps = [
-  ['static: docs, EOL, typecheck, lint, import DAG (+selftest), unit tests', pnpm('verify:slice0')],
-  ['frozen migrations 0001-0004 match their checksums', pnpm('db:migrations:checksum')],
+// [name, check, id]; the id is how ci-job.mjs shares the steps out between CI jobs (BD-134)
+export const steps = [
+  ['static: docs, EOL, typecheck, lint, import DAG (+selftest), unit tests', pnpm('verify:slice0'), 'static'],
+  ['frozen migrations 0001-0004 match their checksums', pnpm('db:migrations:checksum'), 'checksums'],
   ['PostgreSQL 16 reachable on loopback', async () => {
     const [{ v }] = await query('postgres', "SELECT current_setting('server_version') AS v");
     if (!/^16\./.test(v)) throw new Error(`server is ${v}, expected 16.x`);
     return `PostgreSQL ${v}`;
-  }],
-  ['live PG16 suites (schema, roles, integrity, gateway, races)', pnpm('test:pg16')],
-  ['generated Kysely schema is up to date', pnpm('db:codegen:check')],
+  }, 'pg-version'],
+  ['live PG16 suites (schema, roles, integrity, gateway, races)', pnpm('test:pg16'), 'pg16'],
+  ['generated Kysely schema is up to date', pnpm('db:codegen:check'), 'codegen'],
   ['no throwaway test databases left behind', async () => {
     const left = await query('postgres', "SELECT datname FROM pg_database WHERE datname LIKE 'bvr\\_t\\_%'");
     if (left.length) throw new Error(`${left.length} left: ${left.map((r) => r.datname).join(', ')}; remove them with pnpm db:test:clean`);
     return '0 left';
-  }],
+  }, 'leftover-dbs'],
   ['dev DB ledger equals the migration files (version + sha256)', async () => {
     if (args.has('--no-dev-db')) return 'skipped (--no-dev-db)';
     // Same reader and hash as the migrator (packages/db dist is built by the typecheck step).
@@ -61,23 +64,25 @@ const steps = [
     const extra = ledger.filter((l) => !files.includes(l));
     if (missing.length || extra.length) throw new Error(`pending/changed: [${missing.join('; ')}] unknown to the files: [${extra.join('; ')}]`);
     return `${ledger.length} migrations applied, all hashes match`;
-  }],
+  }, 'ledger'],
 ];
 
-const results = [];
-for (const [name, fn] of steps) {
-  const t0 = Date.now();
-  process.stdout.write(`\n=== ${name}\n`);
-  try {
-    const note = await fn();
-    results.push({ name, ok: true, note: note ?? '', s: (Date.now() - t0) / 1000 });
-  } catch (e) {
-    results.push({ name, ok: false, note: e instanceof Error ? e.message : String(e), s: (Date.now() - t0) / 1000 });
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
+  const results = [];
+  for (const [name, fn] of steps) {
+    const t0 = Date.now();
+    process.stdout.write(`\n=== ${name}\n`);
+    try {
+      const note = await fn();
+      results.push({ name, ok: true, note: note ?? '', s: (Date.now() - t0) / 1000 });
+    } catch (e) {
+      results.push({ name, ok: false, note: e instanceof Error ? e.message : String(e), s: (Date.now() - t0) / 1000 });
+    }
   }
-}
 
-process.stdout.write('\n==================== Slice 1 verification ====================\n');
-for (const r of results) process.stdout.write(`${r.ok ? 'PASS' : 'FAIL'}  ${r.s.toFixed(1).padStart(6)}s  ${r.name}${r.note ? `  (${r.note})` : ''}\n`);
-const failed = results.filter((r) => !r.ok).length;
-process.stdout.write(failed ? `\n${failed} step(s) FAILED\n` : '\nALL PASS\n');
-process.exit(failed ? 1 : 0);
+  process.stdout.write('\n==================== Slice 1 verification ====================\n');
+  for (const r of results) process.stdout.write(`${r.ok ? 'PASS' : 'FAIL'}  ${r.s.toFixed(1).padStart(6)}s  ${r.name}${r.note ? `  (${r.note})` : ''}\n`);
+  const failed = results.filter((r) => !r.ok).length;
+  process.stdout.write(failed ? `\n${failed} step(s) FAILED\n` : '\nALL PASS\n');
+  process.exit(failed ? 1 : 0);
+}

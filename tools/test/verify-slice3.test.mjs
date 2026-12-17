@@ -1,5 +1,5 @@
-// The Slice 3 gate stays wired (BD-90 D6): one command, every step present and in order, CI and the pre-push hook call
-// it, its servers stay on loopback, and the E2E suite stays out of the unit run.
+// The Slice 3 gate stays wired (BD-90 D6): one command, every step present and in order, part of
+// verify:slice4, its servers stay on loopback, and the E2E suite stays out of the unit run.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { loopbackDbUrl } from '../verify-slice3.mjs';
@@ -9,17 +9,13 @@ const pkg = JSON.parse(read('package.json'));
 const gate = read('tools/verify-slice3.mjs');
 
 describe('pnpm verify:slice3', () => {
-  it('is a package script; the pre-push hook runs it; CI runs it inside verify:slice4 (BD-124)', () => {
+  it('is a package script and part of verify:slice4 (BD-124); CI runs its steps in parallel jobs (ci-jobs.test.mjs)', () => {
     expect(pkg.scripts['verify:slice3']).toBe('node tools/verify-slice3.mjs');
-    expect(read('.githooks/pre-push')).toMatch(/exec pnpm verify:slice3\s*$/);
-    const ci = read('.github/workflows/ci.yml');
-    expect(ci).toMatch(/- run: pnpm verify:slice4$/m);
     expect(read('tools/verify-slice4.mjs')).toContain("['verify:slice3']");
-    expect(ci).toMatch(/pnpm build:web\n\s+pnpm check:bundle-budget/);
   });
 
   it('runs verify:slice2, build:web, check:bundle-budget, the seed, then E2E, every step even after a failure', () => {
-    const order = ["['verify:slice2'", "['build:web']", "['check:bundle-budget']", "['db:seed']", 'e2e],'];
+    const order = ["['verify:slice2'", "['build:web']", "['check:bundle-budget']", "['db:seed']", ": e2e, 'e2e'],"];
     const at = order.map((s) => gate.indexOf(s));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

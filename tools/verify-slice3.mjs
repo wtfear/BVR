@@ -124,15 +124,16 @@ export async function agentE2e() {
 // windows-latest runs them (with -race).
 const agentTests = () => (process.platform === 'win32' ? run('pnpm', ['agent:test'])() : 'skipped off Windows (print-agent CI job runs them)');
 
-const steps = [
-  ['Slice 2 gate (verify:slice2)', run('pnpm', ['verify:slice2', ...(noDevDb ? ['--no-dev-db'] : [])])],
-  ['web build + KYC pre-render (build:web)', run('pnpm', ['build:web'])],
-  ['customer bundle budget + build isolation (check:bundle-budget, BD-90 a/b)', run('pnpm', ['check:bundle-budget'])],
-  ['dev seed, idempotent (BD-51)', noDevDb ? () => 'skipped (--no-dev-db)' : () => run('pnpm', ['db:seed'], seedEnv())()],
-  ['E2E: Chromium vs built API + vite preview', noDevDb ? () => 'skipped (--no-dev-db)' : e2e],
-  ['print agent: go vet + go test (agent:test)', agentTests],
-  ['print agent: govulncheck (agent:vuln)', run('pnpm', ['agent:vuln'])],
-  ['E2E: built Go print agent vs print hub + mock printers (3.7g)', noDevDb ? () => 'skipped (--no-dev-db)' : agentE2e],
+// [name, check, id]; the id is how ci-job.mjs shares the steps out between CI jobs (BD-134)
+export const steps = [
+  ['Slice 2 gate (verify:slice2)', run('pnpm', ['verify:slice2', ...(noDevDb ? ['--no-dev-db'] : [])]), 'slice2'],
+  ['web build + KYC pre-render (build:web)', run('pnpm', ['build:web']), 'build-web'],
+  ['customer bundle budget + build isolation (check:bundle-budget, BD-90 a/b)', run('pnpm', ['check:bundle-budget']), 'bundle-budget'],
+  ['dev seed, idempotent (BD-51)', noDevDb ? () => 'skipped (--no-dev-db)' : () => run('pnpm', ['db:seed'], seedEnv())(), 'seed'],
+  ['E2E: Chromium vs built API + vite preview', noDevDb ? () => 'skipped (--no-dev-db)' : e2e, 'e2e'],
+  ['print agent: go vet + go test (agent:test)', agentTests, 'agent-test'],
+  ['print agent: govulncheck (agent:vuln)', run('pnpm', ['agent:vuln']), 'agent-vuln'],
+  ['E2E: built Go print agent vs print hub + mock printers (3.7g)', noDevDb ? () => 'skipped (--no-dev-db)' : agentE2e, 'agent-e2e'],
 ];
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {

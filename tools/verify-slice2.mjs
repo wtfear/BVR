@@ -120,12 +120,13 @@ export async function smoke() {
   }
 }
 
-const steps = [
-  ['Slice 1 gate (static, unit, live PG16 suites, codegen, ledger)', run('pnpm', ['verify:slice1', ...(noDevDb ? ['--no-dev-db'] : [])])],
-  ['routes conformance: exactly the manifest + addendum, through the registry', run('pnpm', ['exec', 'vitest', 'run', 'apps/api/test/routes-conformance.test.ts'])],
-  ['AT ledger: every gate AT is cited by a test', () => atLedger(testFiles(), (f) => readFileSync(rel(f), 'utf8'))],
-  ['RT register: gate rows implemented, cited files exist', () => rtRegister(readFileSync(rel('docs/RT_REGISTER.md'), 'utf8'), (p) => existsSync(rel(p)), new Set(testFiles().map((f) => f.split('/').pop())))],
-  ['dev:api boot smoke (built server, mock adapters, dev DB)', smoke],
+// [name, check, id]; the id is how ci-job.mjs shares the steps out between CI jobs (BD-134)
+export const steps = [
+  ['Slice 1 gate (static, unit, live PG16 suites, codegen, ledger)', run('pnpm', ['verify:slice1', ...(noDevDb ? ['--no-dev-db'] : [])]), 'slice1'],
+  ['routes conformance: exactly the manifest + addendum, through the registry', run('pnpm', ['exec', 'vitest', 'run', 'apps/api/test/routes-conformance.test.ts']), 'routes'],
+  ['AT ledger: every gate AT is cited by a test', () => atLedger(testFiles(), (f) => readFileSync(rel(f), 'utf8')), 'at-ledger'],
+  ['RT register: gate rows implemented, cited files exist', () => rtRegister(readFileSync(rel('docs/RT_REGISTER.md'), 'utf8'), (p) => existsSync(rel(p)), new Set(testFiles().map((f) => f.split('/').pop()))), 'rt-register'],
+  ['dev:api boot smoke (built server, mock adapters, dev DB)', smoke, 'smoke'],
 ];
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {

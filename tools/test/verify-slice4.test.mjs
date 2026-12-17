@@ -1,5 +1,4 @@
-// The Slice 4 exit gate stays wired (SLICE_4_PLAN 4.12, BD-124): one command, every production check present, CI runs
-// it, a scanner that is missing fails instead of passing quietly, and no test is skipped behind its back.
+// The Slice 4 exit gate stays wired (SLICE_4_PLAN 4.12, BD-124): one command, every production check present, a scanner that is missing fails instead of passing quietly, and no test is skipped behind its back.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ALLOWED_SKIPS, findSkips, scannerPlan, steps } from '../verify-slice4.mjs';
@@ -8,12 +7,8 @@ const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('package.json'));
 
 describe('pnpm verify:slice4', () => {
-  it('is a package script that CI runs, and CI keeps the full-history secret scan and the installer test', () => {
+  it('is a package script for the whole suite on one PC; CI runs the same steps in parallel jobs (ci-jobs.test.mjs)', () => {
     expect(pkg.scripts['verify:slice4']).toBe('node tools/verify-slice4.mjs');
-    const ci = read('.github/workflows/ci.yml');
-    expect(ci).toMatch(/playwright install --with-deps chromium[\s\S]*- run: pnpm verify:slice4$/m);
-    expect(ci).toMatch(/gitleaks" git --no-banner --redact --verbose --exit-code 1/);
-    expect(ci).toContain('test-install-agent.ps1');
   });
 
   it('runs verify:slice3 and every production check the plan names; the image is built before it is scanned', () => {

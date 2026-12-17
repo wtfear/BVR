@@ -33,14 +33,16 @@ jobs:
           pnpm build:web
           pnpm check:bundle-budget
 
-  # BD-34 (A4): the full Slice 1 gate against a real PostgreSQL 16, as on a dev box. The test harness makes its
-  # own throwaway databases (BD-31); the dev DB is bootstrapped with the same two files as docker-compose.dev.yml.
-  # The passwords are the local-only dev values of docker-compose.dev.yml / init-roles.sql (DX:L77, L122, L179);
-  # the service is reachable only from this job.
-  pg16:
-    name: verify:slice4 (PostgreSQL 16 + Chromium E2E + print agent E2E + production checks)
+  # BD-134: the checks of `pnpm verify:slice4` in three parallel jobs (tools/ci-job.mjs names the steps of each;
+  # tools/test/ci-jobs.test.mjs fails if one is in no job or in two). deploy-prod.yml starts only when this whole
+  # workflow succeeded, so never give a job `if:` or `continue-on-error`: GitHub counts a skipped job as a success.
+  # BD-34 (A4): a real PostgreSQL 16, as on a dev box. The test harness makes its own throwaway databases (BD-31); the
+  # dev DB is bootstrapped with the same two files as docker-compose.dev.yml. The passwords are the local-only dev
+  # values of docker-compose.dev.yml / init-roles.sql (DX:L77, L122, L179); each service is reachable only from its job.
+  pg16-backend:
+    name: backend (PostgreSQL 16 suites, schema, contracts)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -64,11 +66,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # BD-97: verify:slice3 builds the Go print agent for its end-to-end step (and runs govulncheck).
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: apps/print-agent/go.mod
-          cache-dependency-path: apps/print-agent/go.sum
       - name: Bootstrap roles and the dev DB (infra/dev, BD-31)
         env:
           PGPASSWORD: dev_super_pw
@@ -80,17 +77,99 @@ jobs:
           pnpm db:migrate
           pnpm db:migrate | tee migrate2.log
           grep -q 'OK (0 applied)' migrate2.log
-      # BD-90 D6: Chromium for the E2E suite of verify:slice3 (Playwright's own browser build and its OS libraries).
-      - name: Install Chromium for the E2E suite
-        run: pnpm --filter @bvr/web exec playwright install --with-deps chromium
-      # Slice 4.12 (BD-124): verify:slice3, then the api image (image:smoke, then the pinned Trivy scan, HIGH/CRITICAL
-      # fail), prod-db:check, caddy:check, host-scripts:check, the signed agent release round trip and actionlint.
-      # The full-history secret scan is the gitleaks job below.
-      - run: pnpm verify:slice4
+      - run: node tools/ci-job.mjs pg16-backend
       - name: Dev seed twice (BD-51; must succeed and stay idempotent)
         run: |
           pnpm db:seed
           pnpm db:seed
+
+  # BD-90 D6: the built web app against the built API in Chromium (Playwright's own browser build and its OS
+  # libraries); BD-97: the built Go print agent against the print hub and mock printers.
+  web-e2e:
+    name: web and print agent end to end (Chromium, Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: nagaraju_bvr
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dev_super_pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nagaraju_bvr"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      BVR_PG_PORT: '5432'
+      MIGRATOR_DATABASE_URL: postgres://app_migrator:dev_migrator_pw@127.0.0.1:5432/nagaraju_bvr?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/print-agent/go.mod
+          cache-dependency-path: apps/print-agent/go.sum
+      - name: Bootstrap roles and the dev DB (infra/dev, BD-31)
+        env:
+          PGPASSWORD: dev_super_pw
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f infra/dev/init-roles.sql
+          psql -h 127.0.0.1 -U postgres -d nagaraju_bvr -v ON_ERROR_STOP=1 -f infra/dev/init-db.sql
+      - name: Install Chromium for the E2E suite
+        run: pnpm --filter @bvr/web exec playwright install --with-deps chromium
+      - name: Build the API that the E2E suite starts
+        run: pnpm exec tsc -b tsconfig.build.json
+      - run: node tools/ci-job.mjs web-e2e
+
+  # Slice 4.12 (BD-124): the api image (image:smoke, then the pinned Trivy scan, HIGH/CRITICAL fail), prod-db:check,
+  # caddy:check, host-scripts:check, the signed agent release round trip and actionlint.
+  prod-checks:
+    name: production checks (image, database roles, ingress, host scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: nagaraju_bvr
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dev_super_pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nagaraju_bvr"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      BVR_PG_PORT: '5432'
+      MIGRATOR_DATABASE_URL: postgres://app_migrator:dev_migrator_pw@127.0.0.1:5432/nagaraju_bvr?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/print-agent/go.mod
+          cache-dependency-path: apps/print-agent/go.sum
+      - name: Bootstrap roles and the dev DB (infra/dev, BD-31)
+        env:
+          PGPASSWORD: dev_super_pw
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f infra/dev/init-roles.sql
+          psql -h 127.0.0.1 -U postgres -d nagaraju_bvr -v ON_ERROR_STOP=1 -f infra/dev/init-db.sql
+      - name: Migrate the dev DB (the image's own migrate command must find nothing left to apply)
+        run: pnpm db:migrate
+      - run: node tools/ci-job.mjs prod-checks
 
   # BD-93 (D2): the Go print agent. Windows, because its DPAPI, Win32 overlay and Core Audio code builds and runs
   # only there. govulncheck is pinned as a go.mod tool (OPS:L155).

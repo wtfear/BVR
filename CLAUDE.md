@@ -84,8 +84,9 @@ pnpm verify:slice0            # verify:docs, verify:eol, typecheck, lint, lint:d
 pnpm verify:fast              # per-commit: typecheck, lint, lint:dag, test:unit
 pnpm verify:slice1            # full gate (needs pnpm db:up): verify:slice0 + frozen checksums + test:pg16 + codegen drift + dev ledger
 pnpm verify:slice2            # Slice 2 exit gate: verify:slice1 + routes conformance + AT ledger + RT register + dev:api boot smoke (BD-89)
-pnpm verify:slice3            # Slice 3 gate (pre-push + CI): verify:slice2 + build:web (KYC pre-render) + check:bundle-budget + db:seed + Chromium E2E (BD-90)
-pnpm verify:slice4            # Slice 4 exit gate (CI): verify:slice3 + api image + Trivy + prod-db/caddy/host-scripts checks + signed agent release + actionlint + gitleaks (BD-124)
+node tools/smart-prepush.mjs  # what the pre-push hook runs: only the suites the push can break; --full = verify:slice4 (BD-134)
+pnpm verify:slice3            # Slice 3 gate: verify:slice2 + build:web (KYC pre-render) + check:bundle-budget + db:seed + Chromium E2E (BD-90)
+pnpm verify:slice4            # everything, on one PC (CI runs the same steps in parallel jobs, tools/ci-job.mjs): verify:slice3 + api image + Trivy + prod-db/caddy/host-scripts checks + signed agent release + actionlint + gitleaks (BD-124)
 pnpm build:web ; pnpm measure:web
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1 -Strict
 ```
@@ -94,5 +95,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\preflight.ps1 -Slice 1
 - Go (Slice 3+): `go vet ./...` ; `go test ./...` ; `govulncheck ./...`
 
 ## 10. Git
-- One numbered sub-task = one Conventional Commit. Solo workflow (owner, 2026-12-11): committing directly on `main` is allowed; a feature branch is optional. Every commit on `main` must pass `pnpm verify:slice1` locally first, and `main` must stay green in GitHub CI. Push (fast-forward only, never force) or open a PR only with owner approval (BD-10).
+- One numbered sub-task = one Conventional Commit. Solo workflow (owner, 2026-12-11): committing directly on `main` is allowed; a feature branch is optional. Every push to `main` must pass the pre-push hook (`tools/smart-prepush.mjs`, BD-134), and `main` must stay green in GitHub CI. Push (fast-forward only, never force) or open a PR only with owner approval (BD-10).
 - Pure moves/renames and EOL changes get their own commits. Commit bodies cite doc lines / `BD-xx` and end with the Co-Authored-By trailer.

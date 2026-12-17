@@ -1,4 +1,4 @@
-// The Slice 2 exit gate stays wired (BD-89): one command, every step present, CI and the pre-push hook call it, and its
+// The Slice 2 exit gate stays wired (BD-89): one command, every step present, part of verify:slice3, and its
 // AT-ledger and RT-register checks refuse what they must.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -9,15 +9,13 @@ const pkg = JSON.parse(read('package.json'));
 const gate = read('tools/verify-slice2.mjs');
 
 describe('pnpm verify:slice2', () => {
-  it('is a package script; CI and the pre-push hook run it as the first step of verify:slice3 (Slice 3.6)', () => {
+  it('is a package script and the first step of verify:slice3 (Slice 3.6); CI runs its steps in parallel jobs (ci-jobs.test.mjs)', () => {
     expect(pkg.scripts['verify:slice2']).toBe('node tools/verify-slice2.mjs');
     expect(read('tools/verify-slice3.mjs')).toContain("run('pnpm', ['verify:slice2'");
-    expect(read('.githooks/pre-push')).toMatch(/^#!\/bin\/sh[\s\S]*exec pnpm verify:slice3\s*$/);
-    expect(read('.github/workflows/ci.yml')).toMatch(/^\s+- run: pnpm verify:slice4$/m);
   });
 
   it('runs verify:slice1 first, then routes conformance, the AT ledger, the RT register and the boot smoke', () => {
-    for (const s of ["['verify:slice1'", 'routes-conformance.test.ts', 'atLedger(testFiles()', "rtRegister(readFileSync(rel('docs/RT_REGISTER.md')", ', smoke]']) expect(gate, s).toContain(s);
+    for (const s of ["['verify:slice1'", 'routes-conformance.test.ts', 'atLedger(testFiles()', "rtRegister(readFileSync(rel('docs/RT_REGISTER.md')", ', smoke, ']) expect(gate, s).toContain(s);
     expect(gate).toMatch(/for \(const \[name, fn\] of steps\)[\s\S]*catch \(e\)/);
     expect(gate).toContain('process.exitCode = failed ? 1 : 0;');
   });

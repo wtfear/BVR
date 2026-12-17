@@ -1,4 +1,4 @@
 #!/bin/sh
-# BVR pre-push: the Slice 3 gate (BD-90 D6): verify:slice2 (BD-89), the web build with the KYC pre-render, the
-# customer bundle budget, the dev seed and the Chromium E2E suite. Start the DB first: pnpm db:up.
-exec pnpm verify:slice3
+# BVR pre-push (BD-134, amends BD-90 D6): only the suites this push can break; GitHub CI runs every check before a
+# deploy. Everything here: BVR_FULL_PREPUSH=1 git push. Database suites need the local PostgreSQL 16: pnpm db:up.
+exec node tools/smart-prepush.mjs
