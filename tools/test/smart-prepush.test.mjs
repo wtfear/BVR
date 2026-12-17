@@ -69,5 +69,5 @@ describe('smart pre-push', () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
+  }, 30_000); // a dozen real Git processes: over 5 s on a busy Windows PC
 });

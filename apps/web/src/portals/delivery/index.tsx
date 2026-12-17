@@ -36,6 +36,7 @@ import {
   formatInr,
   getOrCreateScopedKey,
   isTransientDeliveryError,
+  latestAssignment,
   type ScopedKeyRef,
 } from './deliveryI18n';
 import { HandoverModal } from './HandoverModal';
@@ -164,8 +165,8 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
 
         try {
           await apiClient.post<{ status: string; delivered_at: string }>(
-            `/assignments/${encodeURIComponent(rec.assignment_id)}/complete-offline-handover`,
-            body,
+            `/assignments/${encodeURIComponent(rec.assignment_id)}/${rec.pinOnly ? 'submit-otp' : 'complete-offline-handover'}`,
+            rec.pinOnly ? { expected_version: rec.expected_assignment_version, otp: rec.otp } : body,
             { idempotent: true, idempotencyKey: rec.idempotencyKey, staffAuth: true },
           );
           await deleteOfflineHandover(rec.assignment_id);
@@ -176,9 +177,13 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
             break;
           }
           touched = true;
+          // The refused PIN raised the version and left the bag at the PIN step (BD-135).
+          const latest = latestAssignment(err);
+          const next = latest ? { expected_assignment_version: latest.version, pinOnly: latest.status === 'AWAITING_OTP' } : {};
           if (err.code === 'INVALID_OTP_CASH_RECORDED') {
             await upsertOfflineHandover({
               ...rec,
+              ...next,
               status: 'NEEDS_PIN_FIX',
               cashRecordedOnServer: true,
               cash_collected: true,
@@ -187,6 +192,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
           } else if (err.code === 'INVALID_OTP') {
             await upsertOfflineHandover({
               ...rec,
+              ...next,
               status: 'NEEDS_PIN_FIX',
               lastError: extractDeliveryError(err, locale).message,
             });
@@ -421,6 +427,11 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
     );
   }
 
+  // The open window follows the bag list (live events, refreshes), never a copy taken when it was opened (BD-135).
+  const opened = modalState?.bag;
+  const live = opened && bags.find((b) => b.assignment_id === opened.assignment_id);
+  const openBag = live && live.version >= opened.version ? live : opened;
+
   const queueByAid = new Map(offlineRecords.map((r) => [r.assignment_id, r]));
 
   return (
@@ -562,9 +573,9 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
         )}
       </main>
 
-      {modalState ? (
+      {modalState && openBag ? (
         <HandoverModal
-          bag={modalState.bag}
+          bag={openBag}
           isOnline={isOnline}
           initialOffline={modalState.initialOffline}
           onClose={() => setModalState(null)}

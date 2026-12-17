@@ -16,6 +16,7 @@ import {
   formatMmSs,
   getOrCreateScopedKey,
   isTransientDeliveryError,
+  latestAssignment,
   type ScopedKeyRef,
 } from './deliveryI18n';
 import { QrCodeSvg } from './qrSvg';
@@ -65,6 +66,10 @@ export function HandoverModal({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const submitLockRef = useRef(false);
+  const currentBagRef = useRef(currentBag);
+  useEffect(() => {
+    currentBagRef.current = currentBag;
+  }, [currentBag]);
   const confirmCashKeyRef = useRef<ScopedKeyRef | null>(null);
   const qrKeyRef = useRef<ScopedKeyRef | null>(null);
   const switchCashKeyRef = useRef<ScopedKeyRef | null>(null);
@@ -73,11 +78,16 @@ export function HandoverModal({
 
   // Sync if parent refreshes active bag snapshot
   useEffect(() => {
-    setCurrentBag((prev) => {
-      if (bag.assignment_id !== prev.assignment_id) return bag;
-      return bag.version >= prev.version ? bag : prev;
-    });
+    const prev = currentBagRef.current;
+    if (bag.assignment_id === prev.assignment_id && bag.version < prev.version) return; // an older answer arrived late
+    setCurrentBag(bag);
     setAttemptsLeft(bag.otp_attempts_left);
+    if (bag.status !== prev.status) {
+      // The step changed (new PIN from the Counter, UPI paid): old digits and the old message belong to the old step.
+      setDigits([]);
+      setErrorBox(null);
+      setStatusNotice(null);
+    }
   }, [bag]);
 
   useEffect(() => {
@@ -389,6 +399,7 @@ export function HandoverModal({
       return;
     }
 
+    const pinOnly = currentBag.status === 'AWAITING_OTP';
     await upsertOfflineHandover({
       assignment_id: currentBag.assignment_id,
       display_code: currentBag.display_code,
@@ -397,8 +408,12 @@ export function HandoverModal({
       expected_assignment_version: currentBag.version,
       cash_collected: cashRequired,
       otp,
+      pinOnly,
       offline_recorded_at: new Date().toISOString(),
-      idempotencyKey: crypto.randomUUID(),
+      // The same request may have reached the server before the signal dropped: the same key makes it a replay.
+      idempotencyKey: pinOnly
+        ? getOrCreateScopedKey(otpKeyRef, `${currentBag.assignment_id}:${currentBag.version}:${otp}`)
+        : crypto.randomUUID(),
       status: 'PENDING',
       queued_at: new Date().toISOString(),
     });
@@ -451,14 +466,17 @@ export function HandoverModal({
         otpKeyRef.current = null;
       }
       const parsed = extractDeliveryError(err, locale);
+      const latest = latestAssignment(err);
       if (err.code === 'INVALID_OTP') {
+        // The wrong try raised the version: without it the right PIN is refused in this window (BD-135).
+        if (latest) setCurrentBag((prev) => (latest.version > prev.version ? { ...prev, ...latest } : prev));
         setDigits([]);
         setAttemptsLeft((prev) =>
           parsed.attemptsRemaining !== undefined ? parsed.attemptsRemaining : Math.max(0, prev - 1),
         );
       } else if (err.code === 'OTP_LOCKED') {
         setDigits([]);
-        setCurrentBag((prev) => ({ ...prev, status: 'OTP_LOCKED', otp_attempts_left: 0 }));
+        setCurrentBag((prev) => ({ ...prev, version: Math.max(prev.version, latest?.version ?? 0), status: 'OTP_LOCKED', otp_attempts_left: 0 }));
       } else if (err.code === 'ASSIGNMENT_REVOKED') {
         await handleAssignmentRevoked(extractDeliveryError(err, locale).message);
         return;

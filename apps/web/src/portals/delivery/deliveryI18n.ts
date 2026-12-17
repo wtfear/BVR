@@ -1,4 +1,5 @@
 import { ApiClientError } from '../../api/client';
+import type { AssignmentStatus } from '../../api/types';
 import { friendlyError } from '../../api/friendlyError';
 import type { Locale } from '../../i18n/I18nProvider';
 
@@ -132,8 +133,17 @@ export function extractDeliveryError(err: unknown, locale: Locale): {
   attemptsRemaining?: number;
 } {
   const said = friendlyError(err, locale, locale === 'te' ? RIDER_ERRORS_TE : undefined);
-  const left = err instanceof ApiClientError ? err.details?.attempts_remaining : undefined;
+  // The server sends `attempts_left`; API §3 L119 names it `attempts_remaining` (BD-135 d).
+  const left = err instanceof ApiClientError ? (err.details?.attempts_left ?? err.details?.attempts_remaining) : undefined;
   return typeof left === 'number' ? { ...said, attemptsRemaining: left } : said;
+}
+
+/** The assignment's status and version after a refusal: every wrong PIN raises the version (C1 SM4, BD-135). */
+export function latestAssignment(err: unknown): { status: AssignmentStatus; version: number } | null {
+  const l = err instanceof ApiClientError ? (err.details?.latest as { status?: unknown; version?: unknown } | undefined) : undefined;
+  return l && typeof l.status === 'string' && typeof l.version === 'number'
+    ? { status: l.status as AssignmentStatus, version: l.version }
+    : null;
 }
 
 export const DELIVERY_COPY = {

@@ -360,6 +360,14 @@ describe('#47 offline handover (RT-04, AT-04 server side)', () => {
     expect([...status(w2), details(w2)]).toEqual([422, 'INVALID_OTP_CASH_RECORDED', details(w)]);
     expect([await asg(typo.aid), (await cod(typo.order)).status, (await cash(typo.order)).length]).toEqual([{ status: 'AWAITING_OTP', version: 2, otp_attempts: 1 }, 'CASH_COLLECTED', 1]);
     expect((await act(typo.aid, 'submit-otp', { otp: right })).statusCode).toBe(200);
+
+    // BD-135: C1:L354 takes an offline handover only before the PIN step, so the phone sends a corrected PIN as #46.
+    const fix = await out('COD'), f = await pinOf(fix.aid);
+    const bad = await sync(fix.aid, { otp: f.wrong });
+    const { version } = (details(bad) as { latest: { version: number } }).latest;
+    expect((await sync(fix.aid, { otp: f.right, expected_assignment_version: version })).statusCode).toBe(409);
+    const fixed = await act(fix.aid, 'submit-otp', { expected_version: version, otp: f.right });
+    expect([fixed.statusCode, await orderStatus(fix.order), (await cash(fix.order)).length]).toEqual([200, 'DELIVERED', 1]);
   });
 
   it('COD without the cash is refused whole; a live QR must be switched first; prepaid needs no cash; a wrong prepaid PIN is plain INVALID_OTP', async () => {

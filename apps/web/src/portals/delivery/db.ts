@@ -13,6 +13,8 @@ export interface OfflineHandoverRecord extends CompleteOfflineHandoverInput {
   /** The rider who queued it (BD-92). Rows queued before 3.6b have none and stay visible to whoever is signed in. */
   rider_id?: string;
   cashRecordedOnServer?: boolean;
+  /** The server is already at the PIN step: send the PIN as #46, because #47 is refused there (C1:L354, BD-135). */
+  pinOnly?: boolean;
   lastError?: string;
   queued_at: string;
 }
