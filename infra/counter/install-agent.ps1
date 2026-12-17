@@ -10,7 +10,8 @@
        can swap agent.exe), config folder with the same ACL (RT-10), agent.exe copied in, a Windows Defender
        exclusion for the program folder (the updater writes and runs agent.new.exe), and the scheduled task
        "Nagaraju Print Agent": at the counter user's logon, in their desktop session (the alert pill and sounds need
-       it), restarted every minute if it fails, never stopped for running long.
+       it), and checked every minute: started again if it is not running, left alone if it is (BD-137). Never stopped
+       for running long.
 
   2) -User, in a normal PowerShell signed in AS THE COUNTER USER (a DPAPI blob opens only for the user who made it):
        reads the device token from the clipboard (Admin -> Staff -> Mint Token -> Copy Token), turns it into a DPAPI
@@ -85,7 +86,7 @@ function Install-Machine {
     Set-OwnerOnlyAcl $InstallDir $sid
     $target = Join-Path $InstallDir 'agent.exe'
     $running = Get-Process -Name 'agent' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
-    if ($running) { throw "The agent is running from $target. Close it (or sign the counter user out) and run again." }
+    if ($running) { throw "The agent is running from $target. Sign $CounterUser out of Windows and run again (a closed agent starts again within a minute)." }
     Copy-Item -LiteralPath $AgentExe -Destination $target -Force
     Invoke-Native 'icacls.exe' @($target, '/reset', '/Q')
 
@@ -101,14 +102,20 @@ function Install-Machine {
         Write-Warning 'Windows Defender cmdlets are not available; no exclusion added.'
     }
 
-    Step "Scheduled task '$TaskName' at $CounterUser's logon, restart every minute on failure (RT-06)"
+    Step "Scheduled task '$TaskName': starts at $CounterUser's logon, checked every minute (RT-06)"
     $action = New-ScheduledTaskAction -Execute $target -WorkingDirectory $InstallDir
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $CounterUser
+    # Task Scheduler can count a program that crashed or was killed as "completed", so RestartCount alone may not
+    # bring it back (BD-137). The minute trigger does: IgnoreNew drops it while the agent runs, it only starts anything while
+    # the counter user is signed in, and the agent's mutex (BD-119) covers a copy started outside the task.
+    $triggers = @(
+        (New-ScheduledTaskTrigger -AtLogOn -User $CounterUser),
+        (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1))
+    )
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId $CounterUser -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $taskPrincipal `
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Principal $taskPrincipal `
         -Settings $settings -Description 'Nagaraju print agent (BD-119). Installed by infra/counter/install-agent.ps1.' -Force | Out-Null
 
     Write-Host ''
@@ -170,7 +177,7 @@ function Install-User {
     Step 'Checking the config (agent.exe --check-config)'
     Invoke-Native $exe @('--config', $config, '--check-config')
     Write-Host ''
-    Write-Host 'Done. Sign out and in again (or start the task) and open http://127.0.0.1:9191 to test print.'
+    Write-Host 'Done. The agent starts within a minute. Then open http://127.0.0.1:9191 to test print.'
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Machine') { Install-Machine } else { Install-User }

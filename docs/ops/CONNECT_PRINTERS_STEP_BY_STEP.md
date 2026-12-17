@@ -175,7 +175,8 @@ It does, and prints a line for each:
 - The settings folder `C:\ProgramData\NagarajuPrintAgent`, locked the same way (RT-10).
 - A Windows Defender exclusion for `C:\NagarajuPrintAgent` (the self-update downloads and runs the new agent there).
 - The scheduled task **Nagaraju Print Agent**: starts the agent when the counter user signs in, on their screen
-  (the alert pill and alarm need it), and restarts it within a minute if it ever stops with an error.
+  (the alert pill and alarm need it), and checks every minute that it is running. If it crashed or was closed, it is
+  started again within about a minute (BD-137).
 
 It ends with `Installed print agent … for CounterUser.` Running it again is safe. Close the window and **sign out**.
 
@@ -236,6 +237,9 @@ Then **close the private window** (that signs Admin out of the Counter PC) and s
    - Click **Test Print (Kitchen KOT + Buzzer)**. Paper must come out of the **KITCHEN KOT** printer only, with
      **3 beeps**.
 5. Wrong printer? The two addresses are swapped: swap them on the 9191 page (**Save address**) and test again.
+6. **Restart test.** Close the agent's window and touch nothing. Within 2 minutes it must open again by itself, and
+   both test prints must work again. If it does not come back, the PC has an older installer: build a new USB folder
+   and redo Step 5.
 
 Only one agent runs at a time: if you start `agent.exe` by hand while it is already running, the second copy logs
 `another print agent is already running for this config; exiting` and closes (BD-119).
@@ -281,6 +285,7 @@ If the PC stays off or stops at the sign-in screen, redo counter guide Step 6.
 - [ ] Private window closed; Admin signed in again on your phone (Step 7)
 - [ ] Counter test print: counter printer only, no beep
 - [ ] Kitchen test print: kitchen printer only, 3 beeps
+- [ ] Agent window closed on purpose: it opened again by itself within 2 minutes (Step 8)
 - [ ] A real order prints the KOT in the kitchen and the bill at the counter (Step 9)
 - [ ] Petpooja still prints on its own printers, and nothing of ours comes out there
 - [ ] Power-cut drill passed with nobody at the keyboard (Step 10, drill M5)
@@ -298,7 +303,8 @@ If the PC stays off or stops at the sign-in screen, redo counter guide Step 6.
 | `refusing to start: acl: …` | Redo Step 5 as administrator |
 | `device token: … run --protect-token as the Counter user` | Step 7 was done as another Windows user. Redo Steps 6 and 7 signed in as CounterUser |
 | Agent stops with `device token rejected; pair the agent again` | The key was removed in Admin or is from another server. Make a new one (Step 6) and redo Step 7 with `-Force` |
-| http://127.0.0.1:9191 does not open | The agent is not running: sign out and in as CounterUser, or check its window for an error |
+| http://127.0.0.1:9191 does not open | The agent is not running. Wait 2 minutes: Windows starts it again by itself. Still closed? Sign out and in as CounterUser, or check its window for an error |
+| `The agent is running from …` in Step 5 | Closing its window is not enough, it starts again within a minute. Sign CounterUser out of Windows, then run Step 5 again |
 | 9191 page shows 403 | Use exactly http://127.0.0.1:9191 on the Counter PC itself |
 | Our slip comes out of a Petpooja printer | Its address was saved by mistake. Put the right address on http://127.0.0.1:9191 |
 | Bill prints in the kitchen / KOT at the counter | Addresses swapped. Swap them on http://127.0.0.1:9191 |

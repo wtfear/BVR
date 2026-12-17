@@ -19,6 +19,7 @@ $root = 'C:\bvr-ci'
 $prog = Join-Path $root 'prog'
 $cfg = Join-Path $root 'cfg'
 $task = 'BVR CI Print Agent'
+$liveTask = 'BVR CI Print Agent restart'
 $failures = New-Object System.Collections.Generic.List[string]
 
 function Check([bool] $ok, [string] $what) {
@@ -37,6 +38,15 @@ function Invoke-Installer([string[]] $arguments) {
         $ErrorActionPreference = $saved
     }
     return @{ Code = $code; Out = $out }
+}
+
+# The agent running from $exe with a pid other than $not, or $null after $seconds.
+function Wait-Agent([string] $exe, [int] $not, [int] $seconds) {
+    for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 500) {
+        $p = Get-Process -Name 'agent' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.Id -ne $not } | Select-Object -First 1
+        if ($p) { return $p }
+    }
+    return $null
 }
 
 function Get-RuleSids([string] $path) {
@@ -80,7 +90,10 @@ try {
     Check ("$($t.Principal.LogonType)" -eq 'Interactive') 'task runs in the desktop session (pill and sounds need it)'
     Check ("$($t.Principal.RunLevel)" -eq 'Limited') 'task runs without elevation'
     $trig = @($t.Triggers)
-    Check ($trig.Count -eq 1 -and $trig[0].CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $trig[0].UserId -match "(^|\\)$userName$") 'one trigger: at the counter user''s logon'
+    $logon = @($trig | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
+    $minute = @($trig | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' })
+    Check ($trig.Count -eq 2 -and $logon.Count -eq 1 -and $logon[0].UserId -match "(^|\\)$userName$") 'starts at the counter user''s logon'
+    Check ($minute.Count -eq 1 -and $minute[0].Repetition.Interval -eq 'PT1M' -and -not $minute[0].Repetition.Duration -and -not $minute[0].EndBoundary) 'and is checked every minute, for ever (BD-137)'
     Check ($t.Settings.RestartCount -eq 999 -and $t.Settings.RestartInterval -eq 'PT1M') 'restarted every minute on failure (RT-06)'
     Check ($t.Settings.ExecutionTimeLimit -eq 'PT0S') 'never stopped for running long'
     Check ("$($t.Settings.MultipleInstances)" -eq 'IgnoreNew') 'a second start of the task is ignored'
@@ -112,7 +125,34 @@ try {
     } else {
         Write-Host 'SKIP  running-agent refusal (the probe agent exited at once)'
     }
+    # BD-137: a killed agent comes back by itself. Task Scheduler can log a killed or failed program as
+    # "completed", so RestartCount alone may not do it. Runs as this shell's user: the task needs a desktop session.
+    $live = Join-Path $root 'live'
+    $liveCfg = Join-Path $env:ProgramData 'NagarajuPrintAgent' # the agent's default, which the task uses
+    $r = Invoke-Installer @('-Machine', '-CounterUser', $env:USERNAME, '-AgentExe', $AgentExe, '-InstallDir', $live, '-TaskName', $liveTask, '-SkipDefenderExclusion')
+    Check ($r.Code -eq 0) 'installs for the restart test'
+    $json = '{"wss_url":"ws://127.0.0.1:9/api/wss/print-agent","counter_bill_ip":"127.0.0.1","counter_bill_port":9101,"kitchen_kot_ip":"127.0.0.1","kitchen_kot_port":9102,"device_api_token_dpapi_b64":"","dev_plaintext_token":"' + ('x' * 40) + '","update_manifest_url":"","agent_ed25519_public_key":""}'
+    [IO.File]::WriteAllText((Join-Path $liveCfg 'config.json'), $json, (New-Object Text.ASCIIEncoding))
+    $liveExe = Join-Path $live 'agent.exe'
+    Start-ScheduledTask -TaskName $liveTask
+    $first = Wait-Agent $liveExe 0 20
+    if ($first) {
+        Stop-Process -Id $first.Id -Force
+        $second = Wait-Agent $liveExe $first.Id 100
+        Check ($null -ne $second) 'a killed agent is started again within about a minute (RT-06)'
+        if ($second) {
+            Start-Sleep -Seconds 70
+            $now = @(Get-Process -Name 'agent' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $liveExe })
+            Check ($now.Count -eq 1 -and $now[0].Id -eq $second.Id) 'a running agent is left alone by the minute check'
+        }
+    } else {
+        Write-Host "SKIP  restart after a kill: this runner has no desktop session for $env:USERNAME (last result $((Get-ScheduledTaskInfo -TaskName $liveTask).LastTaskResult))"
+    }
 } finally {
+    Unregister-ScheduledTask -TaskName $liveTask -Confirm:$false -ErrorAction SilentlyContinue
+    Get-Process -Name 'agent' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1 # let Windows release agent.exe before the folder is deleted
+    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'NagarajuPrintAgent') -Recurse -Force -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     if (Get-Command Remove-MpPreference -ErrorAction SilentlyContinue) { try { Remove-MpPreference -ExclusionPath $prog } catch { } }
     Remove-LocalUser -Name $userName -ErrorAction SilentlyContinue
