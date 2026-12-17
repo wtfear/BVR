@@ -23,6 +23,7 @@ async function toPayment(phone) {
   page.on('response', (r) => { if (path(r).startsWith('/api/') && r.status() >= 500) errors.push(`${r.status()} ${path(r)}`); });
 
   await page.goto(`${BASE}/`);
+  await page.getByRole('button', { name: 'Accept recommended' }).click();
   await page.locator('article', { hasText: 'Chicken Dum Biryani' }).getByRole('button', { name: 'ADD +' }).click();
   await page.getByRole('button', { name: 'View Cart →' }).click();
   await page.locator('#cust-name').fill('E2E Customer');
@@ -71,6 +72,16 @@ describe('checkout, menu to tracker', () => {
     await page.goto(`${BASE}/`); // the cart is spent: no second order by going back
     await page.getByText('Chicken Dum Biryani').first().waitFor();
     expect(await page.getByRole('button', { name: 'View Cart →' }).count()).toBe(0);
+    // BD-136: the second order starts with the first one's address and map pin; the consent box is empty again.
+    await page.locator('article', { hasText: 'Chicken Dum Biryani' }).getByRole('button', { name: 'ADD +' }).click();
+    await page.getByRole('button', { name: 'View Cart →' }).click();
+    await page.getByText('This is the address from your last order.').waitFor();
+    expect(await Promise.all(['#cust-phone', '#addr-house', '#addr-street', '#addr-landmark'].map((id) => page.locator(id).inputValue())))
+      .toEqual(['9848000002', '4-2-118', 'Ramagiri Main Road', 'Opposite SBI']);
+    expect(await page.locator('section[aria-label="DPDP Act consent"] input').isChecked()).toBe(false);
+    await page.locator('section[aria-label="DPDP Act consent"] input').check();
+    await page.getByRole('button', { name: 'Continue to Payment →' }).click();
+    await page.getByText('Step 2 of 2').waitFor();
     expect(errors).toEqual([]);
     await context.close();
   });

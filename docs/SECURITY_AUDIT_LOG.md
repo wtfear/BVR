@@ -891,3 +891,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Input bounds | PASS | `max_order_value_paise` above 500,000 is refused (RT-14 adapter cap); cash limit above it and a minimum above it stay refused by `PricingDefaultsSchema` |
 | Error details | PASS | Only public amounts (`minimum_paise`, `shortfall_paise`, `maximum_paise`); no PII |
 | Delivery details on the phone | PASS | Written to localStorage only after consent, a successful #6 and "Accept recommended"; no answer counts as no (`adminAmounts.test.tsx`) |
+
+### 2026-12-17 — Rider PIN window and remembered address (BD-135, BD-136)
+
+**Scope.** Web only: which version the rider app sends, and how long the customer's own details stay on the customer's phone. No route, cookie or role changed.
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 IDOR | N/A | No route changed. |
+| S2 PII | PASS | Details stay in `localStorage` only with the customer's own choice; "Only needed" keeps none after an order (`customerAddressMemory` 2). "Clear saved details" still removes both copies (`customerCheckout`). |
+| S6 Replay / race | PASS | A dropped PIN request is sent again with the same key and version (`deliveryPinScreen`); #47 from the PIN step stays 409 and the cash is counted once (`delivery.pg16` #47). Five wrong PINs still lock. |
+| S3–S5, S7–S10 | N/A | Not touched. |

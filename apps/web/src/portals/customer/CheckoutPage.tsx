@@ -35,6 +35,8 @@ import { CUSTOMER_COPY } from './copy';
 import {
   clearCheckoutDraft,
   commitCheckoutDraft,
+  draftIsRemembered,
+  endCheckoutDraft,
   EMPTY_CHECKOUT_DRAFT,
   readCheckoutDraft,
   readStoredSessionId,
@@ -60,6 +62,7 @@ import {
 } from './format';
 import { launchCashfreeCheckout } from './sdk';
 import { TurnstileWidget } from './TurnstileWidget';
+import { chooseCookies, cookieChoice } from './cookieChoice';
 
 const NALGONDA_LOCALITIES = [
   'Ramagiri',
@@ -112,7 +115,13 @@ export function CheckoutPage() {
   const [customerMe, setCustomerMe] = useState<CustomerMeResponse | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<AddressRecord[]>([]);
 
+  const [remembered, setRemembered] = useState(draftIsRemembered); // before the first write below
   const [draft, setDraft] = useState<CheckoutDraft>(readCheckoutDraft);
+  // BD-136: a map pin that came with a kept address belongs to that address only.
+  const pinIsKept = useRef(draft.lat !== undefined);
+  const movePlace = (change: Partial<CheckoutDraft>) =>
+    setDraft((prev) => ({ ...prev, ...change, ...(pinIsKept.current ? { lat: undefined, lng: undefined } : {}) }));
+  const [rememberChecked, setRememberChecked] = useState(false);
   const [saveAddressChecked, setSaveAddressChecked] = useState(false);
   const [dpdpConsent, setDpdpConsent] = useState(false); // Unchecked by default per DPDP Rule 3
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'error'>('idle');
@@ -318,6 +327,7 @@ export function CheckoutPage() {
         setSavedAddresses(addrRes.addresses);
 
         const firstAddr = addrRes.addresses[0];
+        if (firstAddr && !draft.house_no) pinIsKept.current = true;
         setDraft((prev) => ({
           ...prev,
           customer_name: prev.customer_name || meRes.name || '',
@@ -397,6 +407,7 @@ export function CheckoutPage() {
   }, [zones, draft.area_tag]);
 
   const handleSelectSavedAddress = (addr: AddressRecord) => {
+    pinIsKept.current = true;
     setDraft((prev) => ({
       ...prev,
       label: addr.label,
@@ -440,6 +451,7 @@ export function CheckoutPage() {
     setCustomerMe(null);
     setSavedAddresses([]);
     setDraft(EMPTY_CHECKOUT_DRAFT);
+    setRemembered(false);
     setDetailsResult(null);
     setTurnstileToken(null);
     setCodOtpPending(false);
@@ -456,6 +468,7 @@ export function CheckoutPage() {
     setGpsStatus('locating');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        pinIsKept.current = false;
         setDraft((prev) => ({
           ...prev,
           lat: Number(pos.coords.latitude.toFixed(6)),
@@ -565,6 +578,7 @@ export function CheckoutPage() {
       }
 
       // BD-28: #6 accepted the details with DPDP consent, so only now remember them on this device.
+      if (rememberChecked) chooseCookies('all');
       commitCheckoutDraft(draft);
       setDetailsResult(res);
       setCodFirstOrderBlocked(false);
@@ -592,7 +606,7 @@ export function CheckoutPage() {
     codKeyRef.current = null;
     codOtpKeyRef.current = null;
     clearCart();
-    clearCheckoutDraft();
+    endCheckoutDraft();
     setLocation(`/order/${placed.order_id}?t=${encodeURIComponent(placed.status_token)}`);
   };
 
@@ -1115,6 +1129,15 @@ export function CheckoutPage() {
                 </div>
               ) : null}
 
+              {remembered && draft.house_no ? (
+                <p className="m-0 rounded-lg border border-antique-gold/45 bg-soft-cream px-3 py-2 text-xs font-semibold">
+                  {say(
+                    'This is the address from your last order. Please check it, or change it below.',
+                    'ఇది మీ గత ఆర్డర్ చిరునామా. సరిచూసుకోండి, లేదా కింద మార్చండి.',
+                  )}
+                </p>
+              ) : null}
+
               {savedAddresses.length > 0 ? (
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Saved addresses">
                   {savedAddresses.map((addr) => {
@@ -1212,7 +1235,7 @@ export function CheckoutPage() {
                     required
                     maxLength={40}
                     value={draft.house_no}
-                    onChange={(e) => setDraft({ ...draft, house_no: e.target.value })}
+                    onChange={(e) => movePlace({ house_no: e.target.value })}
                     placeholder="H.No 4-2-118"
                     className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
                   />
@@ -1228,7 +1251,7 @@ export function CheckoutPage() {
                     required
                     maxLength={80}
                     value={draft.colony_or_street}
-                    onChange={(e) => setDraft({ ...draft, colony_or_street: e.target.value })}
+                    onChange={(e) => movePlace({ colony_or_street: e.target.value })}
                     placeholder="Ramagiri Main Road"
                     className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
                   />
@@ -1257,7 +1280,7 @@ export function CheckoutPage() {
                   <select
                     id="addr-area"
                     value={draft.area_tag}
-                    onChange={(e) => setDraft({ ...draft, area_tag: e.target.value })}
+                    onChange={(e) => movePlace({ area_tag: e.target.value })}
                     className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
                   >
                     {localityOptions.map((loc) => (
@@ -1286,6 +1309,18 @@ export function CheckoutPage() {
                     </span>
                   ) : null}
                 </div>
+
+                {cookieChoice() !== 'all' ? (
+                  <label className="flex items-center gap-2.5 pt-1 text-xs font-semibold text-dark-espresso">
+                    <input
+                      type="checkbox"
+                      checked={rememberChecked}
+                      onChange={(e) => setRememberChecked(e.target.checked)}
+                      className="h-5 w-5 rounded border-antique-gold text-burnt-brown focus:ring-burnt-brown"
+                    />
+                    <span>{say('Remember these details on this phone for my next order', 'నా తదుపరి ఆర్డర్ కోసం ఈ వివరాలను ఈ ఫోన్‌లో గుర్తుంచుకో')}</span>
+                  </label>
+                ) : null}
 
                 {customerMe && savedAddresses.length < 3 ? (
                   <label className="flex items-center gap-2.5 pt-1 text-xs font-semibold text-dark-espresso">

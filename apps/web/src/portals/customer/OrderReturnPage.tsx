@@ -14,7 +14,7 @@ import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { CUSTOMER_COPY } from './copy';
 import {
-  clearCheckoutDraft,
+  endCheckoutDraft,
   readStoredPaymentAttempt,
   useCustomerCart,
   writeStoredPaymentAttempt,
@@ -105,7 +105,7 @@ export function OrderReturnPage() {
       switchCodKeyRef.current = null;
       switchOtpKeyRef.current = null;
       clearCart();
-      clearCheckoutDraft();
+      endCheckoutDraft();
       const qs = statusToken ? `?t=${encodeURIComponent(statusToken)}` : '';
       setLocation(`/order/${orderId}${qs}`);
     },

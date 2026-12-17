@@ -144,6 +144,25 @@ export function commitCheckoutDraft(draft: CheckoutDraft): void {
   }
 }
 
+/** The order is placed: what was typed in this tab goes; the copy the customer agreed to keep stays (BD-136). */
+export function endCheckoutDraft(): void {
+  if (cookieChoice() !== 'all') return clearCheckoutDraft();
+  try {
+    window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/** True when the form starts with the details kept from an earlier order, not with what was typed in this tab. */
+export function draftIsRemembered(): boolean {
+  try {
+    return !window.sessionStorage.getItem(DRAFT_STORAGE_KEY) && window.localStorage.getItem(DRAFT_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function clearCheckoutDraft(): void {
   for (const store of [window.sessionStorage, window.localStorage]) {
     try {
