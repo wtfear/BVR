@@ -52,7 +52,7 @@ export function CounterShell({ activeTab, children }: { activeTab: CounterTab; c
           {staff.role === 'ADMIN' ? (
             <Link href="/admin" aria-label="Back to Admin" className={`${QUIET}text-champagne-gold`}>
               <BackIcon size={18} />
-              <span className="whitespace-nowrap"><span className="hidden min-[360px]:inline">Back to </span>Admin</span>
+              <span className="whitespace-nowrap"><span className="hidden min-[420px]:inline">Back to </span>Admin</span>
             </Link>
           ) : (
             <span className="inline-flex min-h-11 items-center gap-2 px-1 font-brand text-lg font-bold text-champagne-gold">
