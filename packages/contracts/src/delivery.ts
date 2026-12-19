@@ -25,7 +25,11 @@ export const RiderBagSchema = z.strictObject({
   /** The QR on show, for "Check Payment Status" (#12). */
   doorstep_attempt_id: z.uuid().nullable(),
   otp_attempts_left: z.number().int().min(0).max(5),
-  customer: z.strictObject({ name: z.string(), phone_e164: z.string(), address: z.record(z.string(), z.unknown()) }),
+  customer: z.strictObject({
+    name: z.string(), phone_e164: z.string(), address: z.record(z.string(), z.unknown()),
+    /** BD-145: the customer's order note (it is no longer on the bill or the KOT); null = none. */
+    note: z.string().nullable().optional(),
+  }),
 });
 export const RiderBagsResponseSchema = z.strictObject({ assignments: z.array(RiderBagSchema), cash_in_hand_paise: paise });
 export type RiderBag = z.infer<typeof RiderBagSchema>;

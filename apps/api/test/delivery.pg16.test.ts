@@ -74,11 +74,14 @@ describe('#40 / #41 what a rider sees', () => {
   it('only their own live bags, with what to collect and whom to call, never the PIN; history and cash in hand carry no customer data', async () => {
     const [cashBag, prepaid, other] = [await out('COD'), await out('PREPAID'), await out('COD', RIDER2)];
     const before = (await bags()).cash_in_hand_paise;
+    // BD-145 (owner 2026-12-20): the customer's order note left the bill and the KOT, so the rider app shows it
+    await h.q('UPDATE orders SET special_instructions = $2 WHERE id = $1', [cashBag.order, 'Ring the bell twice']);
     const r = await call(RIDER, 'GET', '/api/delivery/assignments');
     const mine = RiderBagsResponseSchema.parse(r.json()).assignments;
     expect(mine.map((b) => [b.assignment_id, b.payment_mode, b.collect_paise])).toEqual([[cashBag.aid, 'COD', cashBag.total], [prepaid.aid, 'PREPAID', 0]]); // oldest first
     expect(mine[0]).toMatchObject({ status: 'ASSIGNED', version: 1, cod_status: 'UNCOLLECTED', otp_attempts_left: 5, doorstep_attempt_id: null,
-      customer: { name: 'Lakshmi Devi', phone_e164: cashBag.phone, address: { house_no: '4-2' } } });
+      customer: { name: 'Lakshmi Devi', phone_e164: cashBag.phone, address: { house_no: '4-2' }, note: 'Ring the bell twice' } });
+    expect(mine[1]!.customer.note).toBeNull();
     for (const secret of [(await pinOf(cashBag.aid)).right, 'otp_hash', 'otp_cipher', cashBag.token, other.phone, other.aid]) expect(r.body, secret).not.toContain(secret);
 
     await act(cashBag.aid, 'start-handover');
@@ -89,7 +92,7 @@ describe('#40 / #41 what a rider sees', () => {
     const hist = await call(RIDER, 'GET', '/api/delivery/history?limit=1');
     const page = RiderHistoryResponseSchema.parse(hist.json());
     expect(page).toMatchObject({ data: [{ assignment_id: cashBag.aid, status: 'COMPLETED', payment_mode: 'COD', cash_collected_paise: cashBag.total }], pagination: { limit: 1 } });
-    for (const secret of ['Lakshmi', cashBag.phone.slice(3), 'Prakasham', other.aid]) expect(hist.body).not.toContain(secret);
+    for (const secret of ['Lakshmi', cashBag.phone.slice(3), 'Prakasham', 'Ring the bell', other.aid]) expect(hist.body).not.toContain(secret);
     expect(RiderHistoryResponseSchema.parse((await call(RIDER, 'GET', '/api/delivery/history?date_ist=2020-01-01')).json()).data).toEqual([]);
     for (const q of ['limit=101', 'date_ist=2026-13-01', `rider_id=${ids[RIDER2]}`]) expect(code(await call(RIDER, 'GET', `/api/delivery/history?${q}`)), q).toBe('VALIDATION_ERROR');
   });

@@ -5,6 +5,7 @@ import { ApiClientError, apiClient } from '../api/client';
 import * as sseModule from '../api/sse';
 import * as staffSessionModule from '../api/staffSession';
 import type { RiderBag } from '../api/types';
+import { DeliveryBagCard } from '../portals/delivery/DeliveryBagCard';
 import { I18nProvider } from '../i18n/I18nProvider';
 import DeliveryPortal from '../portals/delivery';
 import {
@@ -362,5 +363,18 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
     );
     await screen.findByText(/NLG-HIST-99/);
     expect(document.body.textContent).not.toMatch(/9848012345|Ramesh|4-2-118/i);
+  });
+});
+
+// BD-145 (owner 2026-12-20): the customer's order note is no longer on the bill, so the rider app shows it
+describe('the customer note on the rider card', () => {
+  it('shows the note when there is one, and nothing when there is none', () => {
+    const base = makeBag();
+    const { unmount } = render(<I18nProvider><DeliveryBagCard bag={makeBag({ customer: { ...base.customer, note: 'Ring the bell twice' } })} busy={false} onStartHandover={vi.fn()} /></I18nProvider>);
+    expect(screen.getByText('Ring the bell twice')).toBeInTheDocument();
+    expect(screen.getByText(/Customer note/i)).toBeInTheDocument();
+    unmount();
+    render(<I18nProvider><DeliveryBagCard bag={makeBag({ customer: { ...base.customer, note: null } })} busy={false} onStartHandover={vi.fn()} /></I18nProvider>);
+    expect(screen.queryByText(/Customer note/i)).not.toBeInTheDocument();
   });
 });

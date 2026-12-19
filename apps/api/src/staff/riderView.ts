@@ -17,17 +17,18 @@ export async function riderDuty(db: Kysely<DB>, riderId: string): Promise<DutyRe
 
 /** #40: live bags, oldest first, and the cash still to hand over at the Counter (a DISPUTED row is the Admin's to settle). */
 export async function riderBags(db: Kysely<DB>, riderId: string): Promise<{ assignments: RiderBag[]; cash_in_hand_paise: number }> {
-  const rows = (await sql<Omit<RiderBag, 'assigned_at' | 'started_at' | 'otp_attempts_left' | 'customer'> & { at: Date; started: Date | null; tries: number; name: string; phone: string; address: Record<string, unknown> }>`
+  const rows = (await sql<Omit<RiderBag, 'assigned_at' | 'started_at' | 'otp_attempts_left' | 'customer'> & { at: Date; started: Date | null; tries: number; name: string; phone: string; address: Record<string, unknown>; note: string | null }>`
     SELECT a.id::text AS assignment_id, o.id::text AS order_id, o.display_code, o.area_tag, a.status, a.version, a.created_at AS at, a.started_at AS started, o.payment_mode,
            CASE WHEN c.status IN ('UNCOLLECTED', 'UPI_QR_PENDING') THEN c.expected_paise ELSE 0 END AS collect_paise, c.status AS cod_status,
            CASE WHEN c.status = 'UPI_QR_PENDING' THEN c.payment_attempt_id::text END AS doorstep_attempt_id,
-           a.otp_attempts AS tries, o.customer_name AS name, o.customer_phone_e164 AS phone, o.delivery_address_json AS address
+           a.otp_attempts AS tries, o.customer_name AS name, o.customer_phone_e164 AS phone, o.delivery_address_json AS address,
+           o.special_instructions AS note
       FROM delivery_assignments a JOIN orders o ON o.id = a.order_id LEFT JOIN cod_settlements c ON c.order_id = o.id
      WHERE a.rider_id = ${riderId}::uuid AND a.status = ANY(${[...BAG_STATES]}::text[]) ORDER BY a.id`.execute(db)).rows;
   const cash = (await sql<{ n: number }>`SELECT COALESCE(sum(amount_paise), 0)::int AS n FROM cash_handover_ledger WHERE rider_id = ${riderId}::uuid AND status = 'PENDING_HANDOVER'`.execute(db)).rows[0]!.n;
   return {
-    assignments: rows.map(({ at, started, tries, name, phone, address, ...r }) => ({
-      ...r, assigned_at: at.toISOString(), started_at: started === null ? null : started.toISOString(), otp_attempts_left: Math.max(0, OTP_MAX_ATTEMPTS - tries), customer: { name, phone_e164: phone, address },
+    assignments: rows.map(({ at, started, tries, name, phone, address, note, ...r }) => ({
+      ...r, assigned_at: at.toISOString(), started_at: started === null ? null : started.toISOString(), otp_attempts_left: Math.max(0, OTP_MAX_ATTEMPTS - tries), customer: { name, phone_e164: phone, address, note }, // BD-145
     })),
     cash_in_hand_paise: cash,
   };

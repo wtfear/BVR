@@ -943,3 +943,11 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S2 PII on KOT | PASS | The order note no longer reaches the KOT or the kitchen view at all; dish notes are screened (BD-59) and a name hidden in a word too long for one line is now caught before printing (`kotPrivacy.test`, `slips.pg16` long-word case). |
 | S2 PII on bill | PASS (reduced) | The bill view has no address, landmark, note or rider field and the query no longer reads them; only the name and the masked phone remain (`slips.test`, `slips.pg16`). |
 | S1, S3–S10 | N/A | No route, role, input, cookie, upload, webhook, SSE/WSS or loopback change. |
+
+### 2026-12-20 — Order note in the rider app (BD-145)
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 IDOR / scope | PASS | The note rides inside the rider's own live bags only (existing `rider_id` filter); another rider's order and history never carry it (`delivery.pg16` #40/#41). |
+| S2 PII | PASS | Same audience that already sees the customer's name, phone and address; history stays free of customer data. Rendered as text by React (no HTML). |
+| S3–S10 | N/A | No new route, input, cookie, upload, webhook, SSE/WSS or loopback change. |

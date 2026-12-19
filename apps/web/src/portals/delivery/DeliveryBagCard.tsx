@@ -137,6 +137,14 @@ export function DeliveryBagCard({
           </p>
         </div>
 
+        {/* BD-145 (owner): the customer's note is no longer on the bill, so the rider reads it here (dark on white, AAA) */}
+        {bag.customer.note ? (
+          <p className="m-0 rounded-lg border-2 border-dark-espresso bg-crisp-white px-3 py-2 text-base text-dark-espresso">
+            <span className="font-bold">Customer note: </span>
+            <span>{bag.customer.note}</span>
+          </p>
+        ) : null}
+
         {/* Utility Buttons (>= 56px touch targets) */}
         <div className="grid grid-cols-2 gap-2.5">
           <a
