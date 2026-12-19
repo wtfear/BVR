@@ -87,6 +87,8 @@ the Great Indian Restaurant Festival. None of them publish how they build it, so
 - **Also on the bill and WhatsApp?** A one-line festival greeting on the Counter bill is cheap (batch 2 layout).
   WhatsApp festival messages need a Meta marketing template and the customer's consent (same as 4d), so later.
 
+**Owner choices (19 Dec 2026):** ready-made festivals **Christmas, New Year and Sankranti**, and "open style": the Admin can also add any other festival. Each festival has an **on/off switch** (plus its dates). Christmas is 25 Dec, so the owner decides whether this moves ahead of the rest of batch 4.
+
 **Cost and limits.** One small table (festival: titles, text, picture, colour set, start, end, dish ids), a
 public read in the existing menu answer (no new customer request), one Admin page. The customer page budget
 (105 KiB gzip for `/`) must still pass: the card is small, the picture is not counted but must be lazy and sized.
