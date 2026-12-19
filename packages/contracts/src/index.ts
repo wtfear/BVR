@@ -4,6 +4,7 @@ export const PACKAGE = '@bvr/contracts' as const;
 export const DEPENDS_ON = [] as const;
 
 export * from './enums.js';
+export * from './address.js';
 export * from './errors.js';
 export * from './rest.js';
 export * from './sse.js';

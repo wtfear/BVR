@@ -74,8 +74,10 @@ function bill(v: BillView, supportHost: string): string {
 
   const house = t(v.houseNo);
   p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
-  p.lines(field('Address  : ', `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}, ${t(v.colonyOrStreet)}`));
-  if (c.show_landmark !== false) p.lines(field('Landmark : ', t(v.landmark)));
+  // BD-138 f: an address given as a map pin may have no words; print only what was typed, never "H.No , "
+  const words = [house === '' ? '' : `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}`, t(v.colonyOrStreet)].filter((w) => w !== '');
+  p.lines(field('Address  : ', words.length > 0 ? words.join(', ') : 'Map pin - see rider app'));
+  if (c.show_landmark !== false && t(v.landmark) !== '') p.lines(field('Landmark : ', t(v.landmark)));
   const note = v.note === null || c.show_note === false ? '' : t(v.note);
   if (note !== '') p.lines(field('Note     : ', note));
 

@@ -25,6 +25,17 @@ describe('CartBodySchema (#5)', () => {
 });
 
 describe('AddressInputSchema / DetailsBodySchema (#6, PRD §4.1)', () => {
+  // BD-138 f (owner, 19 Dec 2026): a map pin (GPS or a pasted map link) makes the words optional; without one the PRD minimums stay.
+  it('with a map pin the address words may be empty; without one they are still required', () => {
+    const blank = { label: 'Home', house_no: '', colony_or_street: '', landmark: '', area_tag: '' };
+    expect(AddressInputSchema.safeParse({ ...blank, lat: 17.05, lng: 79.26 }).success).toBe(true);
+    expect(AddressInputSchema.safeParse(blank).success).toBe(false);
+    expect(AddressInputSchema.safeParse({ ...addr, landmark: 'ab', lat: 17.05, lng: 79.26 }).success).toBe(true);
+    const r = AddressInputSchema.safeParse({ ...addr, landmark: 'ab' });
+    expect(r.success ? [] : r.error.issues.map((i) => i.path.join('.'))).toEqual(['landmark']);
+    expect(AddressInputSchema.safeParse({ ...blank, house_no: 'x'.repeat(41), lat: 17.05, lng: 79.26 }).success).toBe(false);
+  });
+
   it('lat and lng are optional but travel together', () => {
     expect(AddressInputSchema.safeParse(addr).success).toBe(true);
     expect(AddressInputSchema.safeParse({ ...addr, lat: 17.05, lng: 79.26 }).success).toBe(true);

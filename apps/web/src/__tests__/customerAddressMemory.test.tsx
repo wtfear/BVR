@@ -112,4 +112,30 @@ describe('the delivery details of the last order (BD-136)', () => {
     await waitFor(() => expect(details).toHaveLength(1));
     expect(details[0]!.address).toEqual({ label: 'Home', house_no: '4-2-118', colony_or_street: 'Station Road', landmark: 'Opposite Bank', area_tag: 'Ramagiri' });
   });
+
+  // BD-138 f (owner, 19 Dec 2026): "if given the map link make remaining fields as not mandatory"
+  it('a pasted Google Maps link is the pin, and then house, street and landmark may stay empty; a short link asks for the long one', async () => {
+    fillCart();
+    window.history.replaceState({}, '', '/checkout');
+    const user = userEvent.setup();
+    open('checkout');
+    await waitFor(() => expect(field('addr-house')).toBeTruthy());
+    fireEvent.change(field('cust-name'), { target: { value: 'Srinivas' } });
+    fireEvent.change(field('cust-phone'), { target: { value: '9848000021' } });
+    await user.click(screen.getByRole('checkbox', { name: /Privacy Policy/i }));
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    expect(details).toHaveLength(0); // no pin: the words are still needed
+    expect(field('addr-house').required).toBe(true);
+
+    const link = screen.getByLabelText(/Google Maps link/i);
+    fireEvent.change(link, { target: { value: 'https://maps.app.goo.gl/AbCd' } });
+    expect(await screen.findByText(/open the link and copy the long link/i)).toBeInTheDocument();
+    fireEvent.change(link, { target: { value: 'https://www.google.com/maps/@17.0575,79.2684,17z' } });
+    expect(screen.getByText(/17\.0575, 79\.2684/)).toBeInTheDocument();
+    expect(field('addr-house').required).toBe(false);
+    expect(field('addr-landmark').required).toBe(false);
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await waitFor(() => expect(details).toHaveLength(1));
+    expect(details[0]!.address).toMatchObject({ house_no: '', colony_or_street: '', landmark: '', lat: 17.0575, lng: 79.2684 });
+  });
 });

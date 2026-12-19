@@ -47,6 +47,10 @@ import {
   type CheckoutDraft,
 } from './CustomerCartContext';
 import { forgetDeviceOrders } from './deviceOrders';
+import { pinFromMapLink } from './mapLink';
+import { channelJoined, whatsappChannelUrl, WhatsAppChannelPrompt } from './whatsappChannel';
+
+const CHANNEL_URL = whatsappChannelUrl(); // BD-138 g: null until the owner sets the link
 import { DishPhoto } from './DishPhoto';
 import {
   DPDP_CONSENT_VERSION,
@@ -125,6 +129,11 @@ export function CheckoutPage() {
   const [saveAddressChecked, setSaveAddressChecked] = useState(false);
   const [dpdpConsent, setDpdpConsent] = useState(false); // Unchecked by default per DPDP Rule 3
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'error'>('idle');
+  // BD-138 f: a pasted Google Maps link is a map pin too; with a pin, house, street and landmark are optional
+  const [mapLink, setMapLink] = useState('');
+  const [mapLinkNote, setMapLinkNote] = useState<'SHORT_LINK' | 'NO_PIN' | null>(null);
+  const hasPin = draft.lat !== undefined && draft.lng !== undefined;
+  const [channelAsk, setChannelAsk] = useState(false);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -460,6 +469,16 @@ export function CheckoutPage() {
     setStep('details');
   };
 
+  const handleMapLink = (value: string) => {
+    setMapLink(value);
+    if (value.trim() === '') return setMapLinkNote(null);
+    const r = pinFromMapLink(value);
+    if (!r.ok) return setMapLinkNote(r.reason);
+    pinIsKept.current = false;
+    setMapLinkNote(null);
+    setDraft((prev) => ({ ...prev, lat: r.lat, lng: r.lng }));
+  };
+
   const handleCaptureGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGpsStatus('error');
@@ -514,10 +533,11 @@ export function CheckoutPage() {
       return;
     }
     if (
-      !draft.house_no.trim() ||
+      !hasPin &&
+      (!draft.house_no.trim() ||
       draft.colony_or_street.trim().length < 3 ||
       draft.landmark.trim().length < 3 ||
-      draft.area_tag.trim().length < 2
+      draft.area_tag.trim().length < 2)
     ) {
       setErrorBox({
         code: 'VALIDATION_ERROR',
@@ -1227,12 +1247,12 @@ export function CheckoutPage() {
 
                 <div>
                   <label htmlFor="addr-house" className="mb-1 block text-xs font-bold">
-                    {copy.houseLabel}
+                    {hasPin ? optionalLabel(copy.houseLabel) : copy.houseLabel}
                   </label>
                   <input
                     id="addr-house"
                     type="text"
-                    required
+                    required={!hasPin}
                     maxLength={40}
                     value={draft.house_no}
                     onChange={(e) => movePlace({ house_no: e.target.value })}
@@ -1243,12 +1263,12 @@ export function CheckoutPage() {
 
                 <div>
                   <label htmlFor="addr-street" className="mb-1 block text-xs font-bold">
-                    {copy.streetLabel}
+                    {hasPin ? optionalLabel(copy.streetLabel) : copy.streetLabel}
                   </label>
                   <input
                     id="addr-street"
                     type="text"
-                    required
+                    required={!hasPin}
                     maxLength={80}
                     value={draft.colony_or_street}
                     onChange={(e) => movePlace({ colony_or_street: e.target.value })}
@@ -1259,12 +1279,12 @@ export function CheckoutPage() {
 
                 <div>
                   <label htmlFor="addr-landmark" className="mb-1 block text-xs font-bold">
-                    {copy.landmarkLabel}
+                    {hasPin ? optionalLabel(copy.landmarkLabel) : copy.landmarkLabel}
                   </label>
                   <input
                     id="addr-landmark"
                     type="text"
-                    required
+                    required={!hasPin}
                     maxLength={80}
                     value={draft.landmark}
                     onChange={(e) => setDraft({ ...draft, landmark: e.target.value })}
@@ -1307,6 +1327,38 @@ export function CheckoutPage() {
                     <span className="text-[11px] font-semibold text-non-veg-red">
                       GPS permission unavailable — landmark is sufficient.
                     </span>
+                  ) : null}
+                </div>
+
+                <div>
+                  <label htmlFor="addr-map-link" className="mb-1 block text-xs font-bold">
+                    {say('Or paste a Google Maps link (optional)', 'లేదా Google Maps లింక్ పేస్ట్ చేయండి (ఐచ్ఛికం)')}
+                  </label>
+                  <input
+                    id="addr-map-link"
+                    type="url"
+                    inputMode="url"
+                    maxLength={2048}
+                    value={mapLink}
+                    onChange={(e) => handleMapLink(e.target.value)}
+                    placeholder="https://www.google.com/maps/…"
+                    className="h-12 w-full rounded border border-antique-gold/50 bg-crisp-white px-3 text-sm text-dark-espresso focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                  />
+                  {mapLinkNote === 'SHORT_LINK' ? (
+                    <p role="status" className="mt-1 text-[11px] font-semibold text-non-veg-red">
+                      {say(
+                        'This short link cannot be read here. Please open the link and copy the long link from the address bar, or tap “Use My GPS Pin”.',
+                        'ఈ చిన్న లింక్ ఇక్కడ చదవలేము. లింక్ తెరిచి పై అడ్రస్ బార్‌లోని పొడవైన లింక్ కాపీ చేయండి, లేదా “నా GPS పిన్ వాడండి” నొక్కండి.',
+                      )}
+                    </p>
+                  ) : mapLinkNote === 'NO_PIN' ? (
+                    <p role="status" className="mt-1 text-[11px] font-semibold text-non-veg-red">
+                      {say('This link has no map pin. Please share the location from Google Maps and paste that link.', 'ఈ లింక్‌లో మ్యాప్ పిన్ లేదు. Google Maps నుండి లొకేషన్ షేర్ చేసి ఆ లింక్ పేస్ట్ చేయండి.')}
+                    </p>
+                  ) : hasPin ? (
+                    <p className="mt-1 text-[11px] font-semibold text-dark-espresso">
+                      {say('Your map pin is attached, so house, street and landmark are optional.', 'మీ మ్యాప్ పిన్ జత అయింది, కాబట్టి ఇల్లు, వీధి, ల్యాండ్‌మార్క్ ఐచ్ఛికం.')}
+                    </p>
                   ) : null}
                 </div>
 
@@ -1518,7 +1570,7 @@ export function CheckoutPage() {
                       !checkoutAllowed ||
                       (!codUnlockedViaCookie && !turnstileToken)
                     }
-                    onClick={() => void handlePlaceCod()}
+                    onClick={() => (CHANNEL_URL !== null && !channelJoined() ? setChannelAsk(true) : void handlePlaceCod())}
                     className="min-h-12 w-full rounded-lg border-2 border-burnt-brown bg-crisp-white px-4 py-2.5 text-sm font-bold text-burnt-brown hover:bg-warm-ivory disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {submitting
@@ -1529,10 +1581,25 @@ export function CheckoutPage() {
                   </button>
                 </div>
               )}
+              {channelAsk && CHANNEL_URL !== null ? (
+                <WhatsAppChannelPrompt
+                  url={CHANNEL_URL}
+                  onClose={() => setChannelAsk(false)}
+                  onPlace={() => {
+                    setChannelAsk(false);
+                    void handlePlaceCod();
+                  }}
+                />
+              ) : null}
             </section>
           </div>
         )}
       </div>
     </div>
   );
+}
+
+/** BD-138 f: a field label without its "required" marks, as "(optional)". */
+function optionalLabel(label: string): string {
+  return `${label.replace(/\s*\((?:Required|తప్పనిసరి)\)/, '').replace(/\s*\*\s*$/, '')} (optional)`;
 }

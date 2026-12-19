@@ -492,6 +492,12 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
               >
                 {view === 'history' ? copy.backToBags : copy.historyBtn}
               </Link>
+              <Link
+                href="/delivery/change-pin"
+                className="inline-flex min-h-[56px] items-center justify-center rounded-lg border border-antique-gold bg-soft-cream px-3 text-xs font-extrabold text-dark-espresso no-underline hover:bg-champagne-gold"
+              >
+                {copy.changePinBtn}
+              </Link>
               <button
                 type="button"
                 onClick={() => void logoutRider()}

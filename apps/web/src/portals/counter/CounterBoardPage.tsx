@@ -54,10 +54,10 @@ function OrderCard({ order, right, urgent, pills, onOpen, children }: {
       <div className="flex flex-wrap items-center gap-1.5">
         <span
           className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
-            order.payment_mode === 'PREPAID' ? 'bg-veg-green text-crisp-white' : 'border border-rust-brown bg-cod-fill text-dark-espresso'
+            payment(order).paid ? 'bg-veg-green text-crisp-white' : 'border border-rust-brown bg-cod-fill text-dark-espresso'
           }`}
         >
-          {plain(order.payment_mode)} {formatInr(order.pricing.total_paise)}
+          {payment(order).label}
         </span>
         {pills}
       </div>
@@ -66,6 +66,29 @@ function OrderCard({ order, right, urgent, pills, onOpen, children }: {
       {children}
     </article>
   );
+}
+
+/**
+ * BD-138 h (owner, 19 Dec 2026): what the Counter must know about the money at a glance. A paid order (online, cash
+ * already with the rider, or UPI at the door) never mentions collecting; an unpaid cash order says how much to collect.
+ */
+export function payment(order: OrderDetail): { label: string; paid: boolean; cashDue: boolean } {
+  const total = formatInr(order.pricing.total_paise);
+  if (order.payment_mode !== 'COD') return { label: `Paid online ${total}`, paid: true, cashDue: false };
+  switch (order.cod?.status ?? 'UNCOLLECTED') {
+    case 'CASH_COLLECTED':
+    case 'HANDED_OVER_TO_COUNTER':
+      return { label: `Cash collected by rider ${total}`, paid: true, cashDue: false };
+    case 'UPI_CONFIRMED':
+    case 'SETTLED_VIA_PG':
+      return { label: `Paid by UPI ${total}`, paid: true, cashDue: false };
+    case 'UPI_QR_PENDING':
+      return { label: `Customer paying by UPI ${total}`, paid: false, cashDue: false };
+    case 'VOIDED_ON_FAILURE':
+      return { label: `Not paid ${total}`, paid: false, cashDue: false };
+    default:
+      return { label: `Collect ${total} cash`, paid: false, cashDue: true };
+  }
 }
 
 function Column({ title, count, empty, children }: { title: string; count: number; empty: string; children: ReactNode }) {
@@ -292,9 +315,14 @@ export function CounterBoardPage() {
                     {failing ? (
                       <button type="button" onClick={() => setOverride({ order: o, mode: 'confirm-failed' })} className={btn.danger}>Not delivered</button>
                     ) : null}
-                    <button type="button" onClick={() => setOverride({ order: o, mode: o.payment_mode === 'COD' ? 'record-cash-override' : 'manual-override' })} className={btn.primary}>
-                      Mark delivered
-                    </button>
+                    {o.payment_mode === 'COD' && o.cod?.status === 'UPI_QR_PENDING' ? (
+                      <span className="inline-flex min-h-11 items-center text-sm font-semibold">Waiting for the customer’s UPI payment</span>
+                    ) : (
+                      // C1:L353 records cash only while it is uncollected; once paid, C1:L352 / BD-03 just complete the delivery
+                      <button type="button" onClick={() => setOverride({ order: o, mode: payment(o).cashDue ? 'record-cash-override' : 'manual-override' })} className={btn.primary}>
+                        Mark delivered
+                      </button>
+                    )}
                     <button type="button" onClick={() => setDispatch({ order: o, mode: 'reassign' })} className={btn.secondary}>Change rider</button>
                     <button type="button" disabled={busy} onClick={() => void send(o, 'COUNTER_RESEND_OTP')} className={btn.secondary}>Send code again</button>
                     <button type="button" disabled={busy} onClick={() => void print(o, 'REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Print bill</button>

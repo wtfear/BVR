@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
-import { BackIcon, CashIcon, DishIcon, ExitIcon, HistoryIcon, OrdersIcon, PrinterIcon, RefundIcon } from '../../components/staff/icons';
+import { BackIcon, CashIcon, DishIcon, ExitIcon, HistoryIcon, OrdersIcon, PrinterIcon } from '../../components/staff/icons';
 import { NotificationBell } from '../../components/staff/NotificationBell';
 import { btn } from '../../components/staff/ui';
 import { plain, shopStateWords } from '../../components/staff/words';
@@ -13,20 +13,20 @@ import { useCounter } from './CounterContext';
 import { extractCounterError } from './counterFormat';
 import { QuickOosDrawer } from './QuickOosDrawer';
 
-export type CounterTab = 'board' | 'settlements' | 'menu' | 'refunds' | 'history';
+// BD-138 b: refunds are the Admin's job only (owner, 19 Dec 2026).
+export type CounterTab = 'board' | 'settlements' | 'menu' | 'history';
 
 const PAGES: ReadonlyArray<{ tab: CounterTab; href: string; label: string; Icon: typeof OrdersIcon }> = [
   { tab: 'board', href: '/counter', label: 'Orders', Icon: OrdersIcon },
   { tab: 'settlements', href: '/counter/settlements', label: 'Rider cash', Icon: CashIcon },
   { tab: 'menu', href: '/counter/menu', label: 'Menu', Icon: DishIcon },
-  { tab: 'refunds', href: '/counter/refunds', label: 'Refunds', Icon: RefundIcon },
   { tab: 'history', href: '/counter/history', label: 'Past orders', Icon: HistoryIcon },
 ];
 
 const QUIET = 'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-bold no-underline hover:bg-white/10 ';
 
 export function CounterShell({ activeTab, children }: { activeTab: CounterTab; children: ReactNode }) {
-  const { staff, logout, sseState, reconnectSse, storeStatus, printersHealth, kotPrintAlerts, waBillingBlocked, quickOosOpen, setQuickOosOpen, dismissKotAlert } =
+  const { staff, logout, sseState, reconnectSse, refreshAll, storeStatus, printersHealth, kotPrintAlerts, waBillingBlocked, quickOosOpen, setQuickOosOpen, dismissKotAlert } =
     useCounter();
   const [reprintBusyOrder, setReprintBusyOrder] = useState<string | null>(null);
   const [alertError, setAlertError] = useState<string | null>(null);
@@ -71,13 +71,16 @@ export function CounterShell({ activeTab, children }: { activeTab: CounterTab; c
               {storeStatus.checkout_allowed ? shopStateWords(storeStatus.state, true) : 'Closed'}
             </span>
           ) : null}
+          <button type="button" onClick={refreshAll} aria-label="Refresh the Counter" title="Load the latest orders and menu" className={`${QUIET}text-royal-ivory`}>
+            Refresh
+          </button>
           <NotificationBell scope="counter" />
           <button type="button" aria-label="Sign out" title={`Signed in as ${staff.name}`} onClick={() => void logout()} className={`${QUIET}text-royal-ivory`}>
             <ExitIcon size={20} />
           </button>
         </div>
 
-        <nav aria-label="Counter menu" className="grid grid-cols-5 gap-1 pb-1.5 sm:flex">
+        <nav aria-label="Counter menu" className="grid grid-cols-4 gap-1 pb-1.5 sm:flex">
           {PAGES.map(({ tab, href, label, Icon }) => (
             <Link
               key={tab}

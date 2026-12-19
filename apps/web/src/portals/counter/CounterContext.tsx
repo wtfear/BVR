@@ -24,6 +24,8 @@ interface CounterContextValue {
   logout: () => Promise<void>;
   sseState: SseConnectionState;
   reconnectSse: () => void;
+  /** The Refresh button (BD-138 c): reconnect live updates and reload orders, riders and the menu. */
+  refreshAll: () => void;
   storeStatus: StoreAvailabilityResponse | null;
   printersHealth: {
     COUNTER_BILL: PrinterStatus;
@@ -173,6 +175,11 @@ export function CounterProvider({
     setRiderRevision((r) => r + 1);
   }, []);
 
+  const refreshAll = useCallback(() => {
+    reconnectSse();
+    setMenuRevision((r) => r + 1);
+  }, [reconnectSse]);
+
   const dismissKotAlert = useCallback((orderId: string) => {
     setKotPrintAlerts((prev) => prev.filter((a) => a.order_id !== orderId));
   }, []);
@@ -188,6 +195,7 @@ export function CounterProvider({
       logout,
       sseState,
       reconnectSse,
+      refreshAll,
       storeStatus,
       printersHealth,
       kotPrintAlerts,
@@ -205,6 +213,7 @@ export function CounterProvider({
       logout,
       sseState,
       reconnectSse,
+      refreshAll,
       storeStatus,
       printersHealth,
       kotPrintAlerts,

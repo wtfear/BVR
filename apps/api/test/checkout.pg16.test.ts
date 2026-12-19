@@ -349,6 +349,21 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
       expect(code(await details(await inCart(), { address: address(FAR) }))).toBe('OUT_OF_DELIVERY_ZONE');
     } finally { await h.q('UPDATE delivery_zones SET allow_manual_verify = false WHERE id = $1', [zoneId]); }
   });
+  // BD-138 f (owner, 19 Dec 2026): a map pin makes the address words optional; the area shows as "Map pin" when none was typed.
+  it('a map pin with no words reaches PAYMENT_METHOD as "Map pin"; blank words without a pin are refused', async () => {
+    const blank = { house_no: '  ', colony_or_street: '', landmark: '', area_tag: '' };
+    const sid = await inCart();
+    const r = await details(sid, { address: address(NEAR, blank) });
+    expect(r.statusCode).toBe(200);
+    expect((r.json() as { area_tag: string }).area_tag).toBe('Map pin');
+    const addr = (await h.q<{ a: Record<string, unknown> }>('SELECT delivery_addr_json AS a FROM checkout_sessions WHERE id = $1', [sid])).rows[0]!.a;
+    expect(addr).toMatchObject({ house_no: '', colony_or_street: '', landmark: '', area_tag: 'Map pin', lat: NEAR.lat, lng: NEAR.lng });
+    const noPin = await inCart();
+    expect(code(await details(noPin, { address: address(null, blank) }))).toBe('VALIDATION_ERROR');
+    expect((await row(noPin)).status).toBe('CART');
+    // words that sanitize to nothing are still refused without a pin
+    expect(code(await details(await inCart(), { address: address(null, { landmark: '\t\t\t' }) }))).toBe('VALIDATION_ERROR');
+  });
   it('lat without lng is a VALIDATION_ERROR', async () => {
     expect(code(await details(await inCart(), { address: { ...address(null), lat: 17.06 } }))).toBe('VALIDATION_ERROR');
   });

@@ -32,6 +32,7 @@ import {
 } from './format';
 import { rememberDeviceOrder } from './deviceOrders';
 import { merchantSupportPhone } from './merchantEnv';
+import { whatsappChannelUrl, WhatsAppChannelButton } from './whatsappChannel';
 import { PopularDishes } from './PopularDishes';
 import { STAGE_WORDS } from './stageWords';
 
@@ -840,6 +841,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
             ) : null}
 
             {/* 5. Popular dishes (owner 2026-12-15, BD-08.13): replaces the on-screen GST invoice; the printed bill is the invoice */}
+            <WhatsAppChannelButton url={whatsappChannelUrl()} />
             <PopularDishes />
 
             {/* Footer */}

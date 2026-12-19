@@ -92,6 +92,7 @@ export function DishEditor({ item, categories, onClose, reload }: {
   }));
   const [sizes, setSizes] = useState<SizeDraft[]>([{ label: 'Full', label_te: '', price: '' }]); // a new dish only
   const [extra, setExtra] = useState<SizeDraft | null>(null); // one more size for an old dish
+  const [newPhoto, setNewPhoto] = useState<File | null>(null); // a new dish only (BD-138 d)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -129,7 +130,13 @@ export function DishEditor({ item, categories, onClose, reload }: {
         ...fields(),
         variants: sizes.map((s, i): VariantCreateBody => ({ label: s.label.trim(), ...(s.label_te.trim() ? { label_te: s.label_te.trim() } : {}), price_paise: paiseOf(s.price), is_default: i === 0, sort_order: i + 1, is_available: true })),
       };
-      if (await run(() => apiClient.post('/admin/menu/items', body, { staffAuth: true }), '')) onClose(`${body.name} is on the menu. Open it to add a photo.`);
+      // BD-138 d: the photo chosen with a new dish goes up once the dish exists; a failed photo never loses the dish
+      let created: { id: string } | null = null;
+      if (!(await run(async () => { created = await apiClient.post<{ id: string }>('/admin/menu/items', body, { staffAuth: true }); }, ''))) return;
+      if (!newPhoto || !created) return onClose(`${body.name} is on the menu. Open it to add a photo.`);
+      const id = (created as { id: string }).id;
+      const saved = await run(() => uploadPhoto(id, newPhoto), '');
+      onClose(saved ? `${body.name} is on the menu with its photo.` : `${body.name} is on the menu, but the photo did not save. Open the dish to add it again.`);
       return;
     }
     const patch = Object.fromEntries(Object.entries(fields()).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(item[key as keyof AdminItem]))) as ItemPatchBody;
@@ -137,13 +144,13 @@ export function DishEditor({ item, categories, onClose, reload }: {
     await run(() => apiClient.patch(`/admin/menu/items/${item.id}`, patch, { staffAuth: true }), 'Saved.');
   };
 
-  const addPhoto = (file: File) =>
-    run(async () => {
-      const photo = await prepareMenuWebpUpload(file);
-      const form = new FormData();
-      form.append('file', photo, photo.name);
-      await apiClient.upload(`/admin/menu/${item!.id}/image`, form, { staffAuth: true });
-    }, 'The photo is saved.');
+  const uploadPhoto = async (id: string, file: File) => {
+    const photo = await prepareMenuWebpUpload(file);
+    const form = new FormData();
+    form.append('file', photo, photo.name);
+    await apiClient.upload(`/admin/menu/${id}/image`, form, { staffAuth: true });
+  };
+  const addPhoto = (file: File) => run(() => uploadPhoto(item!.id, file), 'The photo is saved.');
 
   const addSize = async (e: FormEvent) => {
     e.preventDefault();
@@ -183,7 +190,22 @@ export function DishEditor({ item, categories, onClose, reload }: {
               />
             </label>
           </div>
-        ) : null}
+        ) : (
+          <label className={`${btn.secondary} cursor-pointer focus-within:ring-2 focus-within:ring-burnt-brown`}>
+            {newPhoto ? `Photo: ${newPhoto.name}` : 'Photo (optional)'}
+            <input
+              type="file"
+              aria-label="Photo (optional)"
+              accept="image/webp,image/png,image/jpeg"
+              disabled={busy}
+              className="sr-only"
+              onChange={(e) => {
+                setNewPhoto(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
 
         <form onSubmit={(e) => void save(e)} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

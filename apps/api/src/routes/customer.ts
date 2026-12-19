@@ -2,7 +2,7 @@
 // A-10 me, A-11 orders, A-12 logout. API:L154, L157-L159; BD-08.1-3; BD-28; C1:L552; PRD §4.1-4.2; C2:L577.
 import { uuidv7 } from 'uuidv7';
 import { sql, type DB, type Kysely } from '@bvr/db';
-import { publicStage, sanitizeFreeText } from '@bvr/fsm';
+import { cleanAddressWords, publicStage } from '@bvr/fsm';
 import {
   AddressIdParamsSchema, AddressInputSchema, AddressRecordSchema, CustomerOrdersQuerySchema, MAX_SAVED_ADDRESSES, OrderIdParamsSchema,
   ReauthWaBodySchema, StatusTokenQuerySchema,
@@ -140,10 +140,9 @@ export function registerCustomerRoutes(routes: Registry, deps: { db: Kysely<DB>;
     const pin = a.lat !== undefined && a.lng !== undefined ? { lat: a.lat, lng: a.lng } : null;
     const z = checkZone(await activeZones(db), pin);
     if (!z.zone) throw new ApiError('VALIDATION_ERROR', { details: { fields: ['address'], reason: 'OUT_OF_DELIVERY_ZONE' } });
-    const rec: AddressRecord = AddressRecordSchema.parse({
-      id: uuidv7(), label: a.label, house_no: sanitizeFreeText(a.house_no), colony_or_street: sanitizeFreeText(a.colony_or_street),
-      landmark: sanitizeFreeText(a.landmark), area_tag: sanitizeFreeText(a.area_tag), zone_id: z.zone.id, ...(pin ?? {}),
-    });
+    const words = cleanAddressWords(a, pin !== null); // BD-138 f
+    if (words === null) throw new ApiError('VALIDATION_ERROR', { details: { fields: ['address'], reason: 'BLANK_AFTER_SANITIZING' } });
+    const rec: AddressRecord = AddressRecordSchema.parse({ id: uuidv7(), label: a.label, ...words, zone_id: z.zone.id, ...(pin ?? {}) });
     await db.transaction().execute(async (trx) => {
       const c = (await sql<{ saved: unknown }>`SELECT saved_addresses_json AS saved FROM customers WHERE id = ${s.customerId}::uuid FOR UPDATE`.execute(trx)).rows[0];
       const next = [rec, ...savedList(c?.saved)].slice(0, MAX_SAVED_ADDRESSES);

@@ -289,7 +289,7 @@ describe('#18-#20 saved addresses (PRD §4.1: ≤ 3, LRU, 1-tap delete)', () => 
     expect(far.statusCode).toBe(400);
     expect(code(far)).toBe('VALIDATION_ERROR');
     expect(reason(far)).toBe('OUT_OF_DELIVERY_ZONE');
-    for (const bad of [{ ...ADDR, label: 'Office' }, { ...ADDR, landmark: 'ab' }, { ...ADDR, lat: undefined }, { ...ADDR, extra: 1 }, { ...ADDR, house_no: 'a\u0000' }]) {
+    for (const bad of [{ ...ADDR, label: 'Office' }, { ...ADDR, landmark: 'x'.repeat(81) } /* a short landmark is fine with a pin (BD-138 f) */, { ...ADDR, lat: undefined }, { ...ADDR, extra: 1 }, { ...ADDR, house_no: 'a\u0000' }]) {
       expect(code(await addAddr(c, bad)), JSON.stringify(bad)).toBe('VALIDATION_ERROR');
     }
     expect(labels(await addrs(c))).toEqual(['4-2']);

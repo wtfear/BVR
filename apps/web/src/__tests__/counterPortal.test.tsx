@@ -6,6 +6,7 @@ import * as sseModule from '../api/sse';
 import * as staffSessionModule from '../api/staffSession';
 import type { OrderDetail, SseEventType, SsePayload } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { RefundsPage } from '../components/staff/RefundsPage';
 import CounterPortal from '../portals/counter';
 
 function makeOrder(overrides: Partial<OrderDetail> = {}): OrderDetail {
@@ -65,6 +66,7 @@ function makeOrder(overrides: Partial<OrderDetail> = {}): OrderDetail {
 
 function createControllableSse() {
   const listeners = new Map<SseEventType, Set<(p: unknown, meta: { eventId: string | null; receivedAt: number }) => void>>();
+  const reconnect = vi.fn();
 
   vi.spyOn(sseModule, 'createSseClient').mockReturnValue({
     getSnapshot: () => ({
@@ -88,11 +90,12 @@ function createControllableSse() {
         set?.delete(fn as (p: unknown, meta: { eventId: string | null; receivedAt: number }) => void);
       };
     },
-    reconnect: vi.fn(),
+    reconnect,
     close: vi.fn(),
   } as unknown as sseModule.BvrSseClient);
 
   return {
+    reconnect,
     emit<T extends SseEventType>(eventType: T, payload: SsePayload<T>) {
       const fns = listeners.get(eventType);
       if (!fns) return;
@@ -464,6 +467,92 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     return hit ? Promise.resolve(rest[hit]) : Promise.reject(new Error(`Unexpected GET ${path}`));
   };
 
+  // BD-138 b/c (owner, 19 Dec 2026): refunds are the Admin's job only; the Counter gets a Refresh button.
+  it('the Counter has no Refunds page, and Refresh reconnects live updates and reloads the orders', async () => {
+    mockCounterSession();
+    const sse = createControllableSse();
+    let orderLoads = 0;
+    vi.spyOn(apiClient, 'get').mockImplementation(((path: string) => {
+      if (path.startsWith('/orders?')) orderLoads += 1;
+      return ready(path, { '/orders?': { data: [], pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] } });
+    }) as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+
+    const nav = await screen.findByRole('navigation', { name: 'Counter menu' });
+    expect(within(nav).queryByRole('link', { name: /Refunds/ })).toBeNull();
+    await waitFor(() => expect(orderLoads).toBeGreaterThan(0));
+    const before = orderLoads;
+    await user.click(screen.getByRole('button', { name: 'Refresh the Counter' }));
+    expect(sse.reconnect).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(orderLoads).toBeGreaterThan(before));
+  });
+
+  // Owner asked 19 Dec 2026: does the Counter update after the rider's handover? Every live event (order, assignment, cash)
+  // reaches the Counter channel (sseHub maySee) and reloads the board and the rider-cash page; no button press needed.
+  it('a rider cash or delivery event reloads the board by itself', async () => {
+    mockCounterSession();
+    const sse = createControllableSse();
+    let loads = 0;
+    vi.spyOn(apiClient, 'get').mockImplementation(((path: string) => {
+      if (path.startsWith('/orders?')) loads += 1;
+      return ready(path, { '/orders?': { data: [], pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] } });
+    }) as never);
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+    await waitFor(() => expect(loads).toBeGreaterThan(0));
+    const before = loads;
+    act(() => sse.emit('ORDER_EVENT', {
+      event_seq: '901', order_id: '019b0000-0000-7000-8000-000000000009', display_code: 'NLG-9', area_tag: 'Ramagiri', aggregate: 'cod',
+      from_status: 'UNCOLLECTED', to_status: 'CASH_COLLECTED', version: 2, updated_at: '2026-12-19T10:00:00Z',
+    }));
+    await waitFor(() => expect(loads).toBeGreaterThan(before));
+  });
+
+  // BD-138 h (owner, 19 Dec 2026): the card says "paid already" or "collect cash", and Mark delivered sends the event the
+  // server takes in that state (C1:L352 manual override once cash is collected; C1:L353 record cash only while UNCOLLECTED).
+  it('out for delivery: paid orders say so and never ask for cash; unpaid cash orders say collect; Mark delivered sends the right event', async () => {
+    mockCounterSession();
+    createControllableSse();
+    const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0 };
+    const prepaid = makeOrder({ id: 'o-pre', display_code: 'NLG-P', status: 'DISPATCHED', version: 5, payment_mode: 'PREPAID', cod: null,
+      assignment: { id: 'a-pre', status: 'ASSIGNED', version: 1, ...rider } });
+    const cashDue = makeOrder({ id: 'o-due', display_code: 'NLG-D', status: 'DISPATCHED', version: 5, payment_mode: 'COD', cod: { status: 'UNCOLLECTED', expected_paise: 29000 },
+      assignment: { id: 'a-due', status: 'AWAITING_COD_SETTLEMENT', version: 2, ...rider } });
+    const cashTaken = makeOrder({ id: 'o-got', display_code: 'NLG-G', status: 'DISPATCHED', version: 5, payment_mode: 'COD', cod: { status: 'CASH_COLLECTED', expected_paise: 29000 },
+      assignment: { id: 'a-got', status: 'AWAITING_OTP', version: 3, ...rider } });
+    const upiPaid = makeOrder({ id: 'o-upi', display_code: 'NLG-U', status: 'DISPATCHED', version: 5, payment_mode: 'COD', cod: { status: 'UPI_CONFIRMED', expected_paise: 29000 },
+      assignment: { id: 'a-upi', status: 'AWAITING_OTP', version: 3, ...rider } });
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/orders?': { data: [prepaid, cashDue, cashTaken, upiPaid], pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] },
+    }) as never);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+
+    const card = async (code: string) => within((await screen.findByRole('button', { name: new RegExp(code) })).closest('article')!);
+    expect((await card('NLG-P')).getByText(/Paid online/)).toBeInTheDocument();
+    expect((await card('NLG-P')).queryByText(/Collect/)).toBeNull();
+    expect((await card('NLG-D')).getByText('Collect ₹315 cash')).toBeInTheDocument();
+    expect((await card('NLG-G')).getByText(/Cash collected by rider/)).toBeInTheDocument();
+    expect((await card('NLG-G')).queryByText(/Collect ₹/)).toBeNull();
+    expect((await card('NLG-U')).getByText(/Paid by UPI/)).toBeInTheDocument();
+
+    const deliver = async (code: string) => {
+      await user.click((await card(code)).getByRole('button', { name: 'Mark delivered' }));
+      const d = within(screen.getByRole('dialog'));
+      await user.click(d.getByRole('checkbox'));
+      await user.type(d.getByLabelText('Why are you doing it from here?'), 'Phone dead');
+      const text = d.getByRole('checkbox').closest('label')!.textContent ?? '';
+      await user.click(d.getByRole('button', { name: 'Yes, delivered' }));
+      return text;
+    };
+    expect(await deliver('NLG-G')).toMatch(/already paid/i); // cash already with the rider: nothing to collect
+    expect(post).toHaveBeenLastCalledWith('/orders/o-got/transition', expect.objectContaining({ event: 'COUNTER_MANUAL_OVERRIDE', expected_version: 3 }), expect.anything());
+    expect(post.mock.lastCall![1]).not.toHaveProperty('reason');
+    expect(await deliver('NLG-D')).toMatch(/paid ₹315 in cash/);
+    expect(post).toHaveBeenLastCalledWith('/orders/o-due/transition', expect.objectContaining({ event: 'COUNTER_RECORD_CASH_AND_OVERRIDE', reason: 'RIDER_DEVICE_DEAD' }), expect.anything());
+  });
+
   // C1:L295. Until 2026-12-16 the dialog left out voice_verified and custody_confirmed, so the server refused every one.
   it('“Not delivered” asks for the call, the bag and the cash, and sends all three answers', async () => {
     mockCounterSession();
@@ -516,7 +605,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     expect(await screen.findByRole('button', { name: 'Sold out (1)' })).toBeInTheDocument();
   });
 
-  it.each([['COUNTER', false], ['ADMIN', true]] as const)('Refunds for %s: plain words, one safe key per try, Instant only for the Admin (BD-R24)', async (role, admin) => {
+  it.each([['ADMIN', true]] as const)('Refunds for %s: plain words, one safe key per try, Instant only for the Admin (BD-R24)', async (role, admin) => {
     mockCounterSession();
     vi.mocked(staffSessionModule.useStaffSession).mockReturnValue({
       ...staffSessionModule.useStaffSession(['COUNTER']), user: { id: 's', name: 'Asha', role, is_on_duty: true, phone_e164: '+910000000013', pin_change_required: false },
@@ -532,11 +621,10 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     }) as never);
     const post = vi.spyOn(apiClient, 'post').mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ refund_id: 'rf_1', cf_refund_id: 'c', status: 'REFUND_INITIATED' } as never);
     const user = userEvent.setup();
-    render(<I18nProvider><CounterPortal view="refunds" /></I18nProvider>);
+    render(<I18nProvider><RefundsPage isAdmin refreshKey={0} /></I18nProvider>);
 
     await user.click(await screen.findByRole('button', { name: 'Send refund' }));
     expect(document.body.textContent).not.toMatch(/[A-Z]{2,}_[A-Z]|#\d{2}|A-\d/);
-    expect(screen.queryByRole('link', { name: 'Back to Admin' }) !== null).toBe(admin);
     expect(screen.queryByRole('button', { name: 'Give a refund' }) !== null).toBe(admin);
     expect(screen.queryByRole('radio', { name: /Instant/ }) !== null).toBe(admin);
     const dialog = screen.getByRole('dialog');

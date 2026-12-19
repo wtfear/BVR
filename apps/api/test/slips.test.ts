@@ -80,6 +80,15 @@ describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
 
 describe('Layout B — BILL OF SUPPLY (NFR §6.2)', () => {
   const b = (gstMode: BillView['gstMode'], o: Partial<BillView> = {}) => text(slips.bill(bill({ gstMode, cgstPaise: 0, sgstPaise: 0, taxableValuePaise: 42300, ...o })));
+  // BD-138 f: an address given only as a map pin prints no empty "H.No , " and no blank landmark
+  it('a map-pin address prints "Map pin - see rider app" and only the words that were typed', () => {
+    const t = text(slips.bill(bill({ houseNo: '', colonyOrStreet: '', landmark: '', areaTag: 'Map pin' })));
+    expect(t).toContain('Address  : Map pin - see rider app');
+    expect(t.join('\n')).not.toMatch(/H\.No|Landmark :/);
+    const some = text(slips.bill(bill({ houseNo: '', colonyOrStreet: 'Ramagiri', landmark: '' })));
+    expect(some).toContain('Address  : Ramagiri');
+    expect(some.join('\n')).not.toMatch(/H\.No|Landmark :/);
+  });
   it('COMPOSITION: the declaration and the GSTIN, no tax lines', () => {
     const t = b('COMPOSITION');
     expect(t.map((l) => l.trim()).join(' ')).toContain('DIRECT DELIVERY - BILL OF SUPPLY');

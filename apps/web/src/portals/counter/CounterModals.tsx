@@ -1,6 +1,5 @@
 // The Counter's dialogs: cancel, give to a rider, finish a delivery by phone call, and the order's details.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'wouter';
 import { ApiClientError, apiClient } from '../../api/client';
 import type { DispatchableResponse, FailureFaultClass, OrderDetail, RiderChip, StaffTransitionEvent } from '../../api/types';
 import { btn, Done, Field, inputClass, Modal } from '../../components/staff/ui';
@@ -251,6 +250,8 @@ export function OverrideOrFailureModal({ order, mode, onClose, onDone }: {
               expected_version: order.assignment?.version ?? order.version,
               override_reason: reason.trim(),
               voice_verified: true,
+              // C1:L353: the server records cash only when the rider's phone is dead (BD-138 a)
+              ...(mode === 'record-cash-override' ? { reason: 'RIDER_DEVICE_DEAD' } : {}),
             },
       );
       onDone();
@@ -296,7 +297,7 @@ export function OverrideOrFailureModal({ order, mode, onClose, onDone }: {
           </>
         ) : (
           <MustConfirm checked={called} onChange={setCalled}>
-            I called the customer. They got the food{mode === 'record-cash-override' ? ` and paid ${formatInr(order.pricing.total_paise)} in cash` : ''}.
+            I called the customer. They got the food{mode === 'record-cash-override' ? ` and paid ${formatInr(order.pricing.total_paise)} in cash` : '. It was already paid, so there is nothing to collect'}.
           </MustConfirm>
         )}
         <Field label={failed ? 'What happened?' : 'Why are you doing it from here?'}>
@@ -393,7 +394,7 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClo
             {order.refund ? (
               <section className={`${block} flex flex-wrap items-center justify-between gap-2`}>
                 <p>Refund {formatInr(order.refund.amount_paise)}: <strong>{plain(order.refund.status)}</strong></p>
-                <Link href="/counter/refunds" className={`${btn.secondary} no-underline`}>Open Refunds</Link>
+                <span className="text-muted-ink">The Admin handles refunds.</span>
               </section>
             ) : null}
 

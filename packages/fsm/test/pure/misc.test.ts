@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { ORDER_STATUSES, PUBLIC_STAGES } from '@bvr/contracts/types';
 import {
-  normalizeIndianMobile, maskPhone, sanitizeFreeText, toThermalAscii, FREE_TEXT_LIMITS, formatDisplayCode, computeEta, publicStage,
+  normalizeIndianMobile, maskPhone, sanitizeFreeText, cleanAddressWords, toThermalAscii, FREE_TEXT_LIMITS, formatDisplayCode, computeEta, publicStage,
 } from '../../src/pure/index.js';
 
 describe('normalizeIndianMobile', () => {
@@ -85,5 +85,23 @@ describe('publicStage (Decision 2B, BD-R08)', () => {
   });
   it('total over every status × mode and always a contracts PUBLIC_STAGE', () => {
     for (const s of ORDER_STATUSES) for (const m of ['PRINTER_KOT', 'KDS', null] as const) expect(PUBLIC_STAGES).toContain(P(s, m));
+  });
+});
+
+// BD-138 f (owner, 19 Dec 2026): a map pin makes the address words optional; the PRD minimums stand without one.
+describe('cleanAddressWords', () => {
+  const words = { house_no: ' 4-2 ', colony_or_street: 'Ramagiri\tRoad', landmark: 'SBI Main', area_tag: 'Ramagiri' };
+  it('sanitizes the words and keeps them, pin or not', () => {
+    expect(cleanAddressWords(words, false)).toEqual({ house_no: '4-2', colony_or_street: 'Ramagiri Road', landmark: 'SBI Main', area_tag: 'Ramagiri' });
+  });
+  it('with a pin, blank words are fine and the area becomes "Map pin"', () => {
+    expect(cleanAddressWords({ house_no: ' ', colony_or_street: '', landmark: '\u0007', area_tag: ' ' }, true))
+      .toEqual({ house_no: '', colony_or_street: '', landmark: '', area_tag: 'Map pin' });
+    expect(cleanAddressWords({ ...words, area_tag: 'x' }, true)?.area_tag).toBe('Map pin'); // one letter is no area name
+  });
+  it('without a pin, a word that sanitizes below its minimum is refused (null)', () => {
+    expect(cleanAddressWords({ ...words, landmark: '\t ab \n' }, false)).toBeNull();
+    expect(cleanAddressWords({ ...words, house_no: '\u0000' }, false)).toBeNull();
+    expect(cleanAddressWords({ ...words, area_tag: 'R' }, false)).toBeNull();
   });
 });

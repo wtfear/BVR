@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import pkgJson from '../package.json?raw';
 import {
   ShiftSettlementInputSchema, PricingBreakdownSchema, AddressRecordSchema, CustomerMeResponseSchema, CustomerOrdersQuerySchema,
-  CustomerOrdersResponseSchema,
+  CustomerOrdersResponseSchema, MAP_PIN_AREA,
 } from '../src/index.js';
 
 describe('API §5 DTOs', () => {
@@ -30,8 +30,13 @@ describe('PRD §4.1 address + BD-08.1-3', () => {
     const { lat: _lat, lng: _lng, ...noGps } = addr;
     expect(AddressRecordSchema.safeParse(noGps).success).toBe(true);
     expect(AddressRecordSchema.safeParse({ ...addr, label: 'Office' }).success).toBe(false);
-    expect(AddressRecordSchema.safeParse({ ...addr, landmark: 'ab' }).success).toBe(false);
+    expect(AddressRecordSchema.safeParse({ ...noGps, landmark: 'ab' }).success).toBe(false); // no pin: the PRD minimum stands
     expect(AddressRecordSchema.safeParse({ ...addr, house_no: 'x'.repeat(41) }).success).toBe(false);
+    // BD-138 f: a saved address with a pin may have no words; it always has an area to show (MAP_PIN_AREA when none was typed)
+    const pinOnly = { ...addr, house_no: '', colony_or_street: '', landmark: '', area_tag: MAP_PIN_AREA };
+    expect(AddressRecordSchema.safeParse(pinOnly).success).toBe(true);
+    expect(AddressRecordSchema.safeParse({ ...pinOnly, area_tag: '' }).success).toBe(false);
+    expect(AddressRecordSchema.safeParse({ ...noGps, landmark: '' }).success).toBe(false);
   });
   it('BD-08.1 /customer/me: phone is masked, at most 3 addresses, no extra fields', () => {
     const me = { customer_id: addr.id, name: 'Ramesh', phone_masked: '+91******8002', saved_addresses: [addr], cod_eligible: true };

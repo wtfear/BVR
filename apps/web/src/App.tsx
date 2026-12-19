@@ -92,7 +92,7 @@ function AppRoutes() {
           {() => <CounterPortal view="settlements" />}
         </Route>
         <Route path="/counter/menu">{() => <CounterPortal view="menu" />}</Route>
-        <Route path="/counter/refunds">{() => <CounterPortal view="refunds" />}</Route>
+        <Route path="/counter/refunds">{() => <Redirect to="/counter" />}</Route>
         <Route path="/counter/history">{() => <CounterPortal view="history" />}</Route>
 
         {/* Delivery Boy PWA */}

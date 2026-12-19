@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly VITE_MERCHANT_GSTIN?: string;
   readonly VITE_SUPPORT_PHONE?: string;
   readonly VITE_SUPPORT_EMAIL?: string;
+  readonly VITE_WHATSAPP_CHANNEL_URL?: string;
   readonly VITE_GRIEVANCE_OFFICER_NAME?: string;
 }
 

@@ -2,6 +2,7 @@
 // (API §3), and BD-08.1-3. Other per-route DTOs are added with their routes in Slice 2 (BD-08.x first).
 import { z } from 'zod';
 import { ERROR_CATALOG, type ErrorCode } from './errors.js';
+import { ADDRESS_WORD_MINIMUMS } from './address.js';
 import { PAYMENT_MODES, PUBLIC_STAGES } from './enums.js';
 
 // ---- API §5, verbatim (z.string().uuid()/datetime() kept as written; zod 4 still supports them).
@@ -70,13 +71,19 @@ export function errorEnvelope(code: ErrorCode, requestId: string, details?: Reco
 export const AddressRecordSchema = z.strictObject({
   id: z.uuid(),
   label: z.enum(['Home', 'Work', 'Other']),
-  house_no: z.string().trim().min(1).max(40),
-  colony_or_street: z.string().trim().min(3).max(80),
-  landmark: z.string().trim().min(3).max(80),
+  house_no: z.string().trim().max(40),
+  colony_or_street: z.string().trim().max(80),
+  landmark: z.string().trim().max(80),
   area_tag: z.string().min(1),
   zone_id: z.uuid(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
+}).superRefine((a, ctx) => {
+  // the PRD minimums hold for an address without a pin (BD-138 f)
+  if (a.lat !== undefined) return;
+  for (const key of ['house_no', 'colony_or_street', 'landmark'] as const) {
+    if (a[key].length < ADDRESS_WORD_MINIMUMS[key]) ctx.addIssue({ code: 'custom', message: `at least ${ADDRESS_WORD_MINIMUMS[key]} characters`, path: [key] });
+  }
 });
 export type AddressRecord = z.infer<typeof AddressRecordSchema>;
 

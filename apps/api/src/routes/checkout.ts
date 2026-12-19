@@ -11,7 +11,7 @@ import {
   CartBodySchema, DetailsBodySchema, EmptyBodySchema, SessionIdParamsSchema,
   type CheckoutSessionStatus, type CheckoutSummary, type DetailsResponse,
 } from '@bvr/contracts';
-import { computeEta, GatewayError, sanitizeFreeText, type Command, type CommandData, type ExecResult, type Facts } from '@bvr/fsm';
+import { cleanAddressWords, computeEta, GatewayError, sanitizeFreeText, type Command, type CommandData, type ExecResult, type Facts } from '@bvr/fsm';
 import type { Registry } from '../registry.js';
 import type { Adapters } from '../adapters/index.js';
 import { clientIp } from '../plugins/clientIp.js';
@@ -138,15 +138,14 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     const { sid } = SessionIdParamsSchema.parse(req.params);
     const body = DetailsBodySchema.parse(req.body);
     const a = body.address;
-    const clean = {
-      customer_name: sanitizeFreeText(body.customer_name), house_no: sanitizeFreeText(a.house_no), colony_or_street: sanitizeFreeText(a.colony_or_street),
-      landmark: sanitizeFreeText(a.landmark), area_tag: sanitizeFreeText(a.area_tag),
-    };
+    // BD-138 f: with a map pin the words are optional (a missing area becomes "Map pin"); without one, the PRD minimums
+    const words = cleanAddressWords(a, a.lat !== undefined && a.lng !== undefined);
+    const clean = { customer_name: sanitizeFreeText(body.customer_name), ...(words ?? { house_no: '', colony_or_street: '', landmark: '', area_tag: '' }) };
     // BD-R20: a token sent is checked before anything is read or written; fail closed (an unreachable check is a failure)
     if (body.turnstile_token !== undefined && !(await deps.adapters.turnstile.verify(body.turnstile_token, clientIp(req)).catch(() => false))) {
       throw new ApiError('TURNSTILE_FAILED');
     }
-    if (clean.customer_name.length < 1 || clean.house_no.length < 1 || clean.colony_or_street.length < 3 || clean.landmark.length < 3 || clean.area_tag.length < 2) {
+    if (clean.customer_name.length < 1 || words === null) {
       throw new ApiError('VALIDATION_ERROR', { details: { reason: 'BLANK_AFTER_SANITIZING' } });
     }
     let s = await live(sid);

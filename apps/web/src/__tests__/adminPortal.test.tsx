@@ -261,7 +261,11 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     await user.click(dialog().getByRole('button', { name: 'Add another size' }));
     await user.type(dialog().getByLabelText('Size 2 name'), 'Half');
     await user.type(dialog().getByLabelText('Size 2 price'), '160.50');
+    // BD-138 d: a new dish can take its photo at once; it goes up after the dish exists
+    await user.upload(dialog().getByLabelText('Photo (optional)'), new File(['RIFF....WEBP'], 'paneer.webp', { type: 'image/webp' }));
+    expect(uploadSpy).toHaveBeenCalledTimes(1); // nothing is sent before the dish is saved
     await user.click(dialog().getByRole('button', { name: 'Add to menu' }));
+    await waitFor(() => expect(uploadSpy).toHaveBeenLastCalledWith('/admin/menu/item-new/image', expect.any(FormData), { staffAuth: true }));
 
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(

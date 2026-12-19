@@ -3,6 +3,7 @@
 // in BD-67, built from PRD §3.1–§3.4 (variants, items_snapshot line objects, ETA) and PRD §4.1 (address).
 import { z } from 'zod';
 import { PricingBreakdownSchema } from './dto.js';
+import { ADDRESS_WORD_MINIMUMS } from './address.js';
 import { freeText, PhoneInSchema } from './input.js';
 
 // ---- #1
@@ -71,15 +72,23 @@ export const CheckoutSummarySchema = z.strictObject({
 export type CheckoutSummary = z.infer<typeof CheckoutSummarySchema>;
 
 // ---- #6 (PRD §4.1; lat/lng optional but together; the server fills id and zone_id)
+// BD-138 f (owner, 19 Dec 2026): with a map pin the words are optional; without one, the PRD minimums apply.
+const WORD_MESSAGE = { house_no: 'required', colony_or_street: 'at least 3 characters', landmark: 'at least 3 characters', area_tag: 'at least 2 characters' } as const;
 export const AddressInputSchema = z.strictObject({
   label: z.enum(['Home', 'Work', 'Other']),
-  house_no: freeText(40).refine((s) => s.trim().length >= 1, { message: 'required' }),
-  colony_or_street: freeText(80).refine((s) => s.trim().length >= 3, { message: 'at least 3 characters' }),
-  landmark: freeText(80).refine((s) => s.trim().length >= 3, { message: 'at least 3 characters' }),
-  area_tag: freeText(40).refine((s) => s.trim().length >= 2, { message: 'at least 2 characters' }),
+  house_no: freeText(40),
+  colony_or_street: freeText(80),
+  landmark: freeText(80),
+  area_tag: freeText(40),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
-}).refine((a) => (a.lat === undefined) === (a.lng === undefined), { message: 'lat and lng go together', path: ['lat'] });
+}).superRefine((a, ctx) => {
+  if ((a.lat === undefined) !== (a.lng === undefined)) ctx.addIssue({ code: 'custom', message: 'lat and lng go together', path: ['lat'] });
+  if (a.lat !== undefined) return;
+  for (const [key, min] of Object.entries(ADDRESS_WORD_MINIMUMS) as Array<[keyof typeof ADDRESS_WORD_MINIMUMS, number]>) {
+    if (a[key].trim().length < min) ctx.addIssue({ code: 'custom', message: WORD_MESSAGE[key], path: [key] });
+  }
+});
 export type AddressInput = z.infer<typeof AddressInputSchema>;
 export const DetailsBodySchema = z.strictObject({
   customer_name: freeText(60).refine((s) => s.trim().length >= 1, { message: 'required' }),

@@ -1,12 +1,11 @@
 import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { useStaffSession } from '../../api/staffSession';
-import { RefundsPage } from '../../components/staff/RefundsPage';
 import { btn } from '../../components/staff/ui';
 import { plain } from '../../components/staff/words';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { CounterBoardPage } from './CounterBoardPage';
-import { CounterProvider, useCounter } from './CounterContext';
+import { CounterProvider } from './CounterContext';
 import { CounterHistoryPage } from './CounterHistoryPage';
 import { CounterMenuPage } from './CounterMenuPage';
 import { CounterSettlementsPage } from './CounterSettlementsPage';
@@ -14,16 +13,10 @@ import { CounterShell, type CounterTab } from './CounterShell';
 
 const COUNTER_ALLOWED_ROLES = ['COUNTER', 'ADMIN'] as const;
 
-function CounterRefunds() {
-  const { staff, orderRevision } = useCounter();
-  return <RefundsPage isAdmin={staff.role === 'ADMIN'} refreshKey={orderRevision} />;
-}
-
 const VIEWS: Record<CounterTab, ComponentType> = {
   board: CounterBoardPage,
   settlements: CounterSettlementsPage,
   menu: CounterMenuPage,
-  refunds: CounterRefunds,
   history: CounterHistoryPage,
 };
 

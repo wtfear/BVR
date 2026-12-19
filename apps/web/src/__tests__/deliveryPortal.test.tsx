@@ -145,6 +145,8 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
     );
 
     await screen.findByText('NLG-261212-301');
+    // BD-138 e: the rider can change their own PIN at any time
+    expect(screen.getByRole('link', { name: 'Change PIN' })).toHaveAttribute('href', '/delivery/change-pin');
 
     // Color-blind-safe COD vs Prepaid banners & >= 56px button rule
     expect(screen.getByText(/COLLECT ₹540 CASH/i)).toBeInTheDocument();
