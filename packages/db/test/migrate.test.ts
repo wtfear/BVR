@@ -21,6 +21,7 @@ describe('readMigrationFiles', () => {
       '0007_bvr_fk_indexes_and_stats_checks',
       '0008_bvr_staff_auth_v2',
       '0009_bvr_assignment_started_at',
+      '0010_bvr_checkout_gst_mode',
     ]);
     for (const f of files) expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
   });

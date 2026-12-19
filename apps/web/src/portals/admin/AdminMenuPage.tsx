@@ -2,7 +2,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../api/client';
 import { PlainMessage } from '../../api/friendlyError';
-import type { AdminCategory, AdminItem, AdminMenuResponse, BulkImportResponse, CategoryCreateBody } from '../../api/types';
+import type { AdminCategory, AdminItem, AdminMenuResponse, BulkImportResponse, CategoryCreateBody, MenuRepriceResponse } from '../../api/types';
+import { repriceBody } from '../../api/menuReprice';
+// BD-141: the server's own rounding rule (zod-free entry, BD-33)
+import { repricePaise } from '@bvr/contracts/types';
 import { formatInr, useSafePost } from '../../components/staff/format';
 import { btn, Choices, Done, Field, inputClass, Modal, Row, Switch } from '../../components/staff/ui';
 import { FssaiIcon } from '../../components/ui/FssaiIcon';
@@ -133,6 +136,76 @@ function ImportDialog({ onClose, reload }: { onClose: (said?: string) => void; r
   );
 }
 
+/** BD-141 (A-29): raise or lower prices by a percentage. Every new price is shown before anything is sent. */
+function PriceChangeDialog({ menu, onClose, reload }: { menu: AdminMenuResponse; onClose: (said?: string) => void; reload: () => Promise<void> }) {
+  const post = useSafePost();
+  const [way, setWay] = useState<'up' | 'down'>('up');
+  const [percent, setPercent] = useState('');
+  const [group, setGroup] = useState('ALL');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const typed = Number(percent);
+  const bps = Number.isFinite(typed) && typed > 0 && typed <= 50 ? Math.round(typed * 100) * (way === 'up' ? 1 : -1) : 0;
+  const groups = live(menu.categories);
+  const rows = bps === 0 ? [] : groups
+    .filter((c) => group === 'ALL' || c.id === group)
+    .flatMap((c) => live(c.items).flatMap((i) => live(i.variants).map((v) => ({ id: v.id, name: live(i.variants).length > 1 || v.label !== 'Standard' ? `${i.name} · ${v.label}` : i.name, old: v.price_paise, now: repricePaise(v.price_paise, bps) }))))
+    .filter((r) => r.now !== r.old);
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const body = repriceBody(bps, menu, group);
+      const res = await post<MenuRepriceResponse>('/admin/menu/reprice', body);
+      await reload();
+      onClose(`${res.changed} ${res.changed === 1 ? 'price' : 'prices'} changed. Customers see them now.`);
+    } catch (err) {
+      setError(menuError(err));
+      await reload(); // a refused change (prices moved meanwhile) shows the menu as it is now
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Change prices" subtitle="Raise or lower many prices at once. New prices are rounded to whole rupees." onClose={() => onClose()} maxWidthClass="max-w-2xl">
+      <form onSubmit={(e) => void send(e)} className="space-y-3">
+        {error ? <ErrorBanner message={error} /> : null}
+        <Choices label="Raise or lower" options={[['up', 'Raise prices'], ['down', 'Lower prices']] as const} value={way} onChange={setWay} />
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+          <Field label="By how much (%)" hint="For example 3. Up to 50.">
+            <input type="number" inputMode="decimal" min={0.01} max={50} step="0.01" required value={percent} onChange={(e) => setPercent(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Which dishes">
+            <select value={group} onChange={(e) => setGroup(e.target.value)} className={inputClass}>
+              <option value="ALL">The whole menu</option>
+              {groups.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+        </div>
+        {bps !== 0 ? (
+          <div className="max-h-72 overflow-y-auto rounded-lg border border-antique-gold/35">
+            <p className="m-0 bg-soft-cream px-3 py-2 text-sm font-bold">{rows.length === 0 ? 'No price changes.' : `${rows.length} ${rows.length === 1 ? 'price' : 'prices'} will change:`}</p>
+            <ul className="m-0 list-none p-0">
+              {rows.map((r) => (
+                <li key={r.id} className="flex justify-between gap-3 border-t border-antique-gold/25 px-3 py-1.5 text-sm">
+                  <span>{r.name}</span><span className="shrink-0 tabular-nums">{formatInr(r.old)} → <strong>{formatInr(r.now)}</strong></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <button type="submit" disabled={busy || rows.length === 0} className={`${btn.primary} w-full`}>
+          {busy ? 'Please wait…' : `Change ${rows.length} ${rows.length === 1 ? 'price' : 'prices'}`}
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
 export function AdminMenuPage() {
   const [menu, setMenu] = useState<AdminMenuResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +214,7 @@ export function AdminMenuPage() {
   const [group, setGroup] = useState('ALL');
   const [show, setShow] = useState<'all' | 'off' | 'nophoto'>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ kind: 'dish'; id: string | null } | { kind: 'groups' } | { kind: 'import' } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'dish'; id: string | null } | { kind: 'groups' } | { kind: 'import' } | { kind: 'prices' } | null>(null);
 
   // SLICE_4_PLAN 4.10: only the newest request may write the menu (an older, slower reply is dropped).
   const loadSeqRef = useRef(0);
@@ -209,6 +282,7 @@ export function AdminMenuPage() {
           <button type="button" disabled={groups.length === 0} onClick={() => setDialog({ kind: 'dish', id: null })} className={btn.primary}>Add dish</button>
           <button type="button" onClick={() => setDialog({ kind: 'groups' })} className={btn.secondary}>Menu groups</button>
           <button type="button" onClick={() => setDialog({ kind: 'import' })} className={btn.secondary}>Import menu file</button>
+          <button type="button" disabled={groups.length === 0} onClick={() => setDialog({ kind: 'prices' })} className={btn.secondary}>Change prices</button>
         </div>
       </div>
 
@@ -244,6 +318,7 @@ export function AdminMenuPage() {
       {dialog?.kind === 'dish' && (openItem || !dialog.id) ? <DishEditor key={dialog.id ?? 'new'} item={openItem} categories={groups} onClose={close} reload={load} /> : null}
       {dialog?.kind === 'groups' ? <GroupsDialog categories={groups} onClose={() => close()} reload={load} /> : null}
       {dialog?.kind === 'import' ? <ImportDialog onClose={close} reload={load} /> : null}
+      {dialog?.kind === 'prices' ? <PriceChangeDialog menu={menu} onClose={close} reload={load} /> : null}
     </div>
   );
 }

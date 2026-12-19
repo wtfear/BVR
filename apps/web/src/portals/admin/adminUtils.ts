@@ -105,6 +105,13 @@ export function validatePrintSlipConfig(cfg: PrintSlipConfig): string[] {
       errs.push('Beep length: choose a whole number from 1 to 9.');
     }
   }
+  // BD-142: the bill's copies and the WhatsApp channel link printed as a QR code (settings.ts BillConfig)
+  if (bill.copies !== undefined && (!Number.isInteger(bill.copies) || bill.copies < 1 || bill.copies > 3)) {
+    errs.push('Bill copies: choose 1, 2 or 3.');
+  }
+  if (bill.qr_url !== undefined && (bill.qr_url.length > 120 || !/^https:\/\/(www\.)?whatsapp\.com\/channel\/[A-Za-z0-9]+$/.test(bill.qr_url))) {
+    errs.push('WhatsApp channel link: paste the link of your channel, starting https://whatsapp.com/channel/');
+  }
   if (kot.copies !== undefined) {
     if (!Number.isInteger(kot.copies) || kot.copies < 1 || kot.copies > 3) {
       errs.push('Copies: choose 1, 2 or 3.');

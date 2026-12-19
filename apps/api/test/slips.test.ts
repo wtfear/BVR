@@ -153,6 +153,39 @@ describe('the payment box (NFR:L154-L157)', () => {
   });
 });
 
+// BD-142 (owner 2026-12-19): the restaurant name and the dish names in big bold letters, two copies of the bill, and
+// a QR code to the WhatsApp channel once the owner saves its link. The printed words stay the frozen layout (NFR §6.1).
+describe('bill style, copies and channel QR (BD-142)', () => {
+  const BIG = (s: string) => `\x1BE\x01\x1D!\x01${s}\x1D!\x00\x1BE\x00\n`;
+  it('prints the restaurant name and every dish line in big bold letters, and the words are still the frozen layout', () => {
+    const raw = slips.bill(bill());
+    expect(raw).toContain(BIG(A.find((l) => l.includes('NAGARAJU RESTAURANT'))!));
+    expect(raw).toContain(BIG(A.find((l) => l.includes('Chicken Dum Biryani'))!));
+    expect(raw).toContain(BIG(A.find((l) => l.includes('Butter Naan'))!));
+    expect(text(raw)).toEqual(A.filter((l) => !l.startsWith('(For Prepaid')));
+  });
+  it('prints as many copies as set, each cut; a reprint is always one', () => {
+    const one = slips.bill(bill());
+    expect(slips.bill(bill({ template: { copies: 2 } }))).toBe(one.repeat(2));
+    expect(slips.bill(bill({ template: { copies: 2 }, reprint: true }))).toBe(one);
+    // a very long order: fewer copies, never a job too big to queue (which would print nothing)
+    const long = bill({ template: { copies: 3 }, items: Array.from({ length: 80 }, (_, n) => ({ qty: 1, name: `Dish number ${n} with a long name`, variant: 'Full', totalPaise: 10_000 })) });
+    const raw = slips.bill(long);
+    expect(raw.length).toBeLessThanOrEqual(16_384);
+    expect(raw.split('\x1DVB\x00').length - 1).toBeGreaterThanOrEqual(1);
+    expect(raw.split('\x1DVB\x00').length - 1).toBeLessThan(3);
+  });
+  it('prints a QR code of the WhatsApp channel link under a caption, only when the link is set', () => {
+    const url = 'https://whatsapp.com/channel/0029VaTestChannel123';
+    const raw = slips.bill(bill({ template: { qr_url: url } }));
+    const n = url.length + 3;
+    expect(raw).toContain('Scan to join our WhatsApp channel');
+    expect(raw).toContain(`\x1D(k\x04\x00\x31\x41\x32\x00\x1D(k\x03\x00\x31\x43\x06\x1D(k\x03\x00\x31\x45\x31\x1D(k${String.fromCharCode(n % 256, Math.floor(n / 256))}\x31\x50\x30${url}\x1D(k\x03\x00\x31\x51\x30`);
+    expect(raw.endsWith('\x1DVB\x00')).toBe(true);
+    expect(slips.bill(bill())).not.toContain('\x1D(k');
+  });
+});
+
 describe('print_slip_config (BD-75)', () => {
   const tpl = { header_name: 'Bangaru Vakili', address_line: 'Clock Tower, Nalgonda', phone_line: 'Call 90000 00000', footer_lines: ['Come again', 'Parcels till 11 PM'], support_url: 'help.example.in' };
 

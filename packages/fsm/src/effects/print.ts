@@ -78,7 +78,7 @@ export interface SlipRequest { orderId: string; jobType: PrintJobType; printerRo
 export async function queueSlip(tx: TxCtx, slips: SlipRenderer, r: SlipRequest): Promise<{ id: string; inserted: boolean; noteWithheld: boolean }> {
   requireParentLock(tx, 'queueSlip', 'orders');
   const { orderId, jobType, printerRole } = r;
-  if (!isKotJob(jobType)) return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload: await renderBill(tx, slips, orderId) })), noteWithheld: false };
+  if (!isKotJob(jobType)) return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload: await renderBill(tx, slips, orderId, jobType === 'REPRINT') })), noteWithheld: false };
 
   const o = (await sql<{ display_code: string; area_tag: string; items: unknown; note: string | null; at_ms: number; config: unknown }>`
     SELECT display_code, area_tag, items_snapshot_json AS items, special_instructions AS note, (extract(epoch FROM now()) * 1000)::float8 AS at_ms,
@@ -114,7 +114,7 @@ function slipLines(items: unknown): Array<SlipLine & { totalPaise: number }> {
 /** The customer has paid: a reprinted bill must not send the rider to collect again (BD-76). */
 const COD_PAID = ['CASH_COLLECTED', 'UPI_CONFIRMED', 'SETTLED_VIA_PG', 'HANDED_OVER_TO_COUNTER'];
 
-async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string): Promise<string> {
+async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string, reprint: boolean): Promise<string> {
   const o = (await sql<{
     display_code: string; area_tag: string; at_ms: number; payment_mode: PaymentMode; items: unknown; gst_mode: GstMode; note: string | null; customer_name: string;
     customer_phone_e164: string; address: unknown; subtotal_paise: number; packaging_fee_paise: number; delivery_fee_paise: number; taxable_value_paise: number;
@@ -138,7 +138,7 @@ async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string): Prom
     gstRateBps: typeof tax['gst_rate_bps'] === 'number' ? tax['gst_rate_bps'] : null, sacCode: str(tax['sac_code']), note: o.note,
     customerName: o.customer_name, customerPhone: o.customer_phone_e164, houseNo: str(address['house_no']), colonyOrStreet: str(address['colony_or_street']), landmark: str(address['landmark']),
     merchant: { name: str(legal['trade_name']) || str(legal['legal_name']), legalName: str(legal['legal_name']), addressLine: str(legal['address_line']), phone: str(legal['support_phone_e164']), gstin: str(legal['gstin']), fssai: str(legal['fssai_number']) },
-    template: readPrintSlipConfig(o.config).bill,
+    template: readPrintSlipConfig(o.config).bill, reprint,
   });
 }
 

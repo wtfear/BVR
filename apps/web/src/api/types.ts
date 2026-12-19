@@ -523,6 +523,8 @@ export type ItemCreateBody = InferIn<typeof C.ItemCreateBodySchema>;
 export type ItemPatchBody = InferIn<typeof C.ItemPatchBodySchema>;
 
 export type BulkImportResponse = Infer<typeof C.BulkImportResponseSchema>;
+export type MenuRepriceBody = InferIn<typeof C.MenuRepriceBodySchema>;
+export type MenuRepriceResponse = Infer<typeof C.MenuRepriceResponseSchema>;
 
 // Slice 3.6c (audit P2): the contract's own slip types instead of hand-copied ones.
 export type BillSlipConfig = C.BillSlipConfig;

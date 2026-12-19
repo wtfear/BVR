@@ -35,6 +35,7 @@ function toDraft(s: Partial<StoreSettings>) {
     kitchen: (s.kitchen_mode?.mode ?? 'PRINTER_KOT') as KitchenMode,
     maxOrder: rupees(p?.max_order_value_paise), maxCash: rupees(p?.max_cod_order_value_paise), cashOrders: String(p?.max_open_cod_orders_per_customer ?? 1),
     gst: s.tax_config ? String(s.tax_config.gst_rate_bps / 100) : '',
+    gstMode: (s.tax_config?.gst_mode ?? 'INCLUSIVE') as 'INCLUSIVE' | 'EXCLUSIVE',
     legalName: m?.legal_name ?? '', tradeName: m?.trade_name ?? '', address: m?.address_line ?? '', gstin: m?.gstin ?? '', fssai: m?.fssai_number ?? '', phone: m?.support_phone_e164 ?? '',
     officer: m?.grievance_officer?.name ?? '', officerEmail: m?.grievance_officer?.email ?? '', officerPhone: m?.grievance_officer?.phone_e164 ?? '',
   };
@@ -44,7 +45,7 @@ function toSlip(c: PrintSlipConfig | undefined) {
   const k = c?.kot;
   return {
     header: b?.header_name ?? '', address: b?.address_line ?? '', phone: b?.phone_line ?? '', website: b?.support_url ?? '', footer: b?.footer_lines?.join('\n') ?? '',
-    note: b?.show_note ?? true, landmark: b?.show_landmark ?? true,
+    note: b?.show_note ?? true, landmark: b?.show_landmark ?? true, billCopies: String(b?.copies ?? 1), channel: b?.qr_url ?? '',
     title: k?.title ?? '', kitchenFooter: k?.footer_line ?? '', beeps: String(k?.buzzer?.beeps ?? 3), beepLength: String(k?.buzzer?.length ?? 2), copies: String(k?.copies ?? 1),
   };
 }
@@ -55,7 +56,8 @@ function slipConfig(s: Slip): PrintSlipConfig {
   const text = <K extends string>(key: K, value: string) => (value.trim() ? ({ [key]: value.trim() } as Record<K, string>) : {});
   const footer_lines = s.footer.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   return {
-    bill: { ...text('header_name', s.header), ...text('address_line', s.address), ...text('phone_line', s.phone), ...text('support_url', s.website), ...(footer_lines.length > 0 ? { footer_lines } : {}), show_note: s.note, show_landmark: s.landmark },
+    bill: { ...text('header_name', s.header), ...text('address_line', s.address), ...text('phone_line', s.phone), ...text('support_url', s.website), ...(footer_lines.length > 0 ? { footer_lines } : {}), show_note: s.note, show_landmark: s.landmark,
+      copies: Number(s.billCopies), ...text('qr_url', s.channel) },
     kot: { ...text('title', s.title), ...text('footer_line', s.kitchenFooter), buzzer: { beeps: Number(s.beeps), length: Number(s.beepLength) }, copies: Number(s.copies) },
   };
 }
@@ -109,7 +111,7 @@ export function ShopDetails() {
             },
           }
         : {}),
-      ...(saved.tax_config ? { tax_config: { ...saved.tax_config, gst_rate_bps: paiseOf(draft.gst) } } : {}),
+      ...(saved.tax_config ? { tax_config: { ...saved.tax_config, gst_rate_bps: paiseOf(draft.gst), gst_mode: draft.gstMode } } : {}),
       ...(saved.merchant_legal
         ? {
             merchant_legal: {
@@ -169,12 +171,22 @@ export function ShopDetails() {
         <Choices label="How the kitchen gets orders" options={[['PRINTER_KOT', 'Printed slip'], ['KDS', 'Kitchen screen']] as const} value={draft.kitchen} onChange={(kitchen) => setDraft({ ...draft, kitchen })} />
       </Section>
 
+      <Section title="GST" subtitle="Changes new orders only. Orders already placed keep their GST.">
+        {/* BD-140 (owner 2026-12-19): GST inside the menu price, or added on top */}
+        <Choices label="GST on menu prices" options={[['INCLUSIVE', 'Inside the menu price'], ['EXCLUSIVE', 'Added on top']] as const} value={draft.gstMode} onChange={(gstMode) => setDraft({ ...draft, gstMode })} />
+        <p className="mt-2 text-sm">
+          {draft.gstMode === 'EXCLUSIVE'
+            ? `Customers pay ${draft.gst || '0'}% more than the menu price. The bill shows it as CGST and SGST.`
+            : 'The menu price already includes GST. The bill shows the GST inside it.'}
+        </p>
+      </Section>
+
       <Section title="Business details" subtitle="Printed on every bill and shown on the website.">
         <div className={grid}>
           {box('tradeName', 'Shop name', undefined, { maxLength: 48, required: true })}
           {box('legalName', 'Registered business name', 'As on your GST certificate.', { maxLength: 80, required: true })}
           {box('gstin', 'GST number (GSTIN)', '15 characters.')}
-          {box('gst', 'GST rate (%)', 'Already inside your prices.', { type: 'number', min: 0, max: 28, step: '0.01', required: true })}
+          {box('gst', 'GST rate (%)', draft.gstMode === 'EXCLUSIVE' ? 'Added on top of your prices.' : 'Already inside your prices.', { type: 'number', min: 0, max: 28, step: '0.01', required: true })}
           {box('fssai', 'Food licence number (FSSAI)', '14 digits.', { inputMode: 'numeric' })}
           {box('phone', 'Phone for customers', undefined, { type: 'tel', required: true })}
           <div className="sm:col-span-2">{box('address', 'Address', undefined, { maxLength: 160, required: true })}</div>
@@ -202,6 +214,9 @@ export function ShopDetails() {
               <Check label="Print the customer’s note" checked={slip.note} onChange={(note) => setSlip({ ...slip, note })} />
               <Check label="Print the landmark" checked={slip.landmark} onChange={(landmark) => setSlip({ ...slip, landmark })} />
             </div>
+            {/* BD-142 (owner 2026-12-19): two copies, and the WhatsApp channel as a QR code */}
+            {slipBox('billCopies', 'Bill copies', '1 to 3. A reprint is always one.', { type: 'number', min: 1, max: 3, required: true })}
+            {slipBox('channel', 'WhatsApp channel link', 'Printed as a QR code at the bottom of the bill. Leave empty for none.', { type: 'url', maxLength: 120 })}
           </div>
           <div className="space-y-3">
             <h3 className="font-sans text-sm font-bold">Kitchen slip</h3>

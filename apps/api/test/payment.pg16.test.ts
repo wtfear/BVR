@@ -254,17 +254,18 @@ describe('#7 POST …/prepaid (Class B, API:L141, C1:L176)', () => {
     expect(code(await prepaid(sid, mv, { key: null }))).toBe('VALIDATION_ERROR');
   });
 
-  it('GST is always inside the price (owner, BD-68): a tax_config saying EXCLUSIVE does not change the frozen total', async () => {
+  it('GST added on top (owner, BD-140 amends BD-68): the payment asks for the EXCLUSIVE total and the session freezes the mode', async () => {
     await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"EXCLUSIVE"') WHERE key = 'tax_config'`);
     try {
-      const { sid, total, mv } = await toPaymentMethod(newPhone());
-      expect((await prepaid(sid, mv)).statusCode).toBe(201);
-      const inclusive = computePricing({ lines: [{ unitPricePaise: 34000, qty: 1, packagingFeePaise: 0 }], zone: { deliveryFeePaise: 2500, minOrderValuePaise: 14900, freeDeliveryAbovePaise: 39900 },
-        limits: { maxOrderValuePaise: 500_000, maxCodOrderValuePaise: 150_000 }, tax: { gstMode: 'INCLUSIVE', gstRateBps: 500 } });
-      if (!inclusive.ok) throw new Error('pricing');
-      expect(total).toBe(inclusive.breakdown.total_paise);
-      expect(await q1('SELECT total_paise, gst_paise FROM checkout_sessions WHERE id = $1', [sid]))
-        .toEqual({ total_paise: inclusive.breakdown.total_paise, gst_paise: inclusive.breakdown.cgst_paise + inclusive.breakdown.sgst_paise });
+      const { sid, mv } = await toPaymentMethod(newPhone());
+      const r = await prepaid(sid, mv);
+      expect(r.statusCode).toBe(201);
+      const onTop = computePricing({ lines: [{ unitPricePaise: 34000, qty: 1, packagingFeePaise: 0 }], zone: { deliveryFeePaise: 2500, minOrderValuePaise: 14900, freeDeliveryAbovePaise: 39900 },
+        limits: { maxOrderValuePaise: 500_000, maxCodOrderValuePaise: 150_000 }, tax: { gstMode: 'EXCLUSIVE', gstRateBps: 500 } });
+      if (!onTop.ok) throw new Error('pricing');
+      expect((r.json() as { amount_paise: number }).amount_paise).toBe(onTop.breakdown.total_paise);
+      expect(await q1('SELECT total_paise, gst_paise, gst_mode FROM checkout_sessions WHERE id = $1', [sid]))
+        .toEqual({ total_paise: onTop.breakdown.total_paise, gst_paise: onTop.breakdown.cgst_paise + onTop.breakdown.sgst_paise, gst_mode: 'EXCLUSIVE' });
     } finally { await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"INCLUSIVE"') WHERE key = 'tax_config'`); }
   });
 });

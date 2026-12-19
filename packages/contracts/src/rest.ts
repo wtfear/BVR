@@ -163,6 +163,8 @@ export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
   { id: 'A-27', method: 'GET', path: '/api/menu/popular', decision: 'BD-08.13', auth: 'Public', roles: [], idempotency: 'NONE', rateLimit: '120/m/IP' },
   // "Start delivery": the rider says they have left, so the Counter can see it and warn after 5 minutes (owner 2026-12-19)
   { id: 'A-28', method: 'POST', path: '/api/assignments/:aid/start-trip', decision: 'BD-08.14', auth: 'DELIVERY_BOY', roles: ['DELIVERY_BOY'], idempotency: 'CLASS_A', rateLimit: '60/m/user' },
+  // Change menu prices by a percentage, previewed by the Admin first (owner 2026-12-19)
+  { id: 'A-29', method: 'POST', path: '/api/admin/menu/reprice', decision: 'BD-08.15', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'CLASS_A', rateLimit: '10/m/user' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

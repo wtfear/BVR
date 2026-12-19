@@ -6,7 +6,7 @@
 //   4. append every state event LAST (event_seq is rank 9, BD-07a); post-commit effects run after COMMIT.
 // External calls never happen inside the transaction: they come back in the result or go to pg-boss.
 import { uuidv7 } from 'uuidv7';
-import type { ErrorCode, PaymentMode, PrintJobType } from '@bvr/contracts/types';
+import { GST_MODES, type ErrorCode, type GstMode, type PaymentMode, type PrintJobType } from '@bvr/contracts/types';
 import { sql, type DB, type Kysely } from '@bvr/db';
 import { casTransition, lockRows } from '../gateway/cas.js';
 import { GatewayError } from '../gateway/errors.js';
@@ -236,12 +236,13 @@ async function finishCreate(run: Run, m: ExecMachine, id: string, to: string, ac
 }
 
 async function insertOrder(run: Run, sessionId: string, mode: PaymentMode, status: string): Promise<string> {
-  const s = (await sql<{ customer_phone_e164: string | null; delivery_addr_json: Record<string, unknown> | null; cart_snapshot_json: unknown; subtotal_paise: number | null; packaging_fee_paise: number | null; delivery_fee_paise: number | null; gst_paise: number | null; round_off_paise: number | null; total_paise: number | null; special_instructions: string | null }>`
-    SELECT customer_phone_e164, delivery_addr_json, cart_snapshot_json, subtotal_paise, packaging_fee_paise, delivery_fee_paise, gst_paise, round_off_paise, total_paise, special_instructions
+  const s = (await sql<{ customer_phone_e164: string | null; delivery_addr_json: Record<string, unknown> | null; cart_snapshot_json: unknown; subtotal_paise: number | null; packaging_fee_paise: number | null; delivery_fee_paise: number | null; gst_paise: number | null; round_off_paise: number | null; total_paise: number | null; special_instructions: string | null; gst_mode: GstMode | null }>`
+    SELECT customer_phone_e164, delivery_addr_json, cart_snapshot_json, subtotal_paise, packaging_fee_paise, delivery_fee_paise, gst_paise, round_off_paise, total_paise, special_instructions, gst_mode
       FROM checkout_sessions WHERE id = ${sessionId}::uuid`.execute(run.tx.trx)).rows[0];
   if (!s || s.customer_phone_e164 === null || s.delivery_addr_json === null) throw new InvariantViolation('ORDER_FROM_INCOMPLETE_SESSION', 'details not submitted');
   if (s.total_paise === null || s.subtotal_paise === null || s.gst_paise === null || s.round_off_paise === null) throw new InvariantViolation('ORDER_FROM_INCOMPLETE_SESSION', 'pricing not frozen');
-  const gstMode = run.env.facts.gstMode;
+  // BD-140: the mode frozen with the session's pricing wins; sessions priced before 0010 fall back to the facts
+  const gstMode = s.gst_mode ?? run.env.facts.gstMode;
   if (gstMode === undefined) throw new InvariantViolation('ORDER_GST_MODE_REQUIRED', 'facts.gstMode');
   // BD-49 D1: the name typed at SUBMIT_DETAILS lives on the customer row until the order exists.
   const c = (await sql<{ id: string; name: string | null }>`SELECT id::text AS id, name FROM customers WHERE phone_e164 = ${s.customer_phone_e164}`.execute(run.tx.trx)).rows[0];
@@ -566,8 +567,10 @@ async function setField(run: Run, m: ExecMachine, id: string, field: string, val
           || p.taxable_value_paise + p.cgst_paise + p.sgst_paise + p.round_off_paise !== p.total_paise) {
           throw new GatewayError('VALIDATION_ERROR', { detail: 'PRICING' });
         }
+        if (!GST_MODES.includes(p.gst_mode)) throw new GatewayError('VALIDATION_ERROR', { detail: 'PRICING' });
+        // BD-140: the GST mode is frozen with the amounts, so the order keeps the mode it was priced with
         await sql`UPDATE checkout_sessions SET subtotal_paise = ${p.subtotal_paise}, packaging_fee_paise = ${p.packaging_fee_paise}, delivery_fee_paise = ${p.delivery_fee_paise},
-                    gst_paise = ${p.cgst_paise + p.sgst_paise}, round_off_paise = ${p.round_off_paise}, total_paise = ${p.total_paise} WHERE id = ${id}::uuid`.execute(t);
+                    gst_paise = ${p.cgst_paise + p.sgst_paise}, round_off_paise = ${p.round_off_paise}, total_paise = ${p.total_paise}, gst_mode = ${p.gst_mode} WHERE id = ${id}::uuid`.execute(t);
       }
       return;
     case 'checkout.customers.dpdp_consent_at': {

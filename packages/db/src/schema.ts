@@ -45,6 +45,7 @@ export interface CheckoutSessions {
   delivery_addr_json: Json | null;
   delivery_fee_paise: Generated<number>;
   expires_at: Timestamp;
+  gst_mode: string | null;
   gst_paise: Generated<number>;
   id: string;
   menu_version: number;

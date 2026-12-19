@@ -36,6 +36,19 @@ export class EscPos {
   rule(ch: '=' | '-' | '*'): this { return this.line(ch.repeat(COLUMNS)); }
   /** ESC B n t: n beeps of t x 100 ms. */
   buzz(times: number, unit: number): this { this.#out += `\x1BB${String.fromCharCode(times, unit)}`; return this; }
+  /**
+   * BD-142: a QR code, centred. GS ( k: model 2, module size 6, error level M, store the data, print it. The data is a
+   * checked https link (settings.ts qr_url), plain ASCII, so it needs no escaping.
+   */
+  qr(data: string): this {
+    if (!/^[\x21-\x7E]{1,120}$/.test(data)) throw new RangeError('QR data must be 1-120 printable ASCII characters');
+    const n = data.length + 3;
+    this.#out += '\x1Ba\x01' // ESC a 1: centre
+      + '\x1D(k\x04\x00\x31\x41\x32\x00' + '\x1D(k\x03\x00\x31\x43\x06' + '\x1D(k\x03\x00\x31\x45\x31'
+      + `\x1D(k${String.fromCharCode(n % 256, Math.floor(n / 256))}\x31\x50\x30${data}` + '\x1D(k\x03\x00\x31\x51\x30'
+      + '\n\x1Ba\x00'; // back to the left
+    return this;
+  }
   /** GS V 66 0: feed to the cutter, partial cut. Always last. */
   cut(): string { return `${this.#out}\x1DVB\x00`; }
 }

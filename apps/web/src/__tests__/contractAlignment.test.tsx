@@ -282,6 +282,26 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     expect(second.pricing_defaults).toEqual({ ...settings.pricing_defaults, max_order_value_paise: 15000, max_cod_order_value_paise: 0, max_open_cod_orders_per_customer: 2, default_min_order_value_paise: 15000 });
     expect(second.tax_config).toEqual({ ...settings.tax_config, gst_rate_bps: 550 });
     expect(second).not.toHaveProperty('print_slip_config');
+
+    // BD-140 (owner 2026-12-19): GST inside the menu price, or added on top
+    const gst = within(screen.getByRole('group', { name: 'GST on menu prices' }));
+    expect(gst.getByRole('button', { name: 'Inside the menu price' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(gst.getByRole('button', { name: 'Added on top' }));
+    expect(screen.getByText(/Customers pay 5\.5% more than the menu price/)).toBeInTheDocument();
+    await user.click(save);
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+    expect((put.mock.calls[2]![1] as Partial<StoreSettings>).tax_config).toEqual({ ...settings.tax_config, gst_rate_bps: 550, gst_mode: 'EXCLUSIVE' });
+
+    // BD-142 (owner 2026-12-19): two copies of each bill, and the WhatsApp channel as a QR code on it
+    await fill(/^Bill copies/, '2');
+    await fill(/^WhatsApp channel link/, 'https://example.com/join');
+    await user.click(save);
+    expect((await screen.findAllByText('WhatsApp channel link: paste the link of your channel, starting https://whatsapp.com/channel/')).length).toBeGreaterThan(0);
+    expect(put).toHaveBeenCalledTimes(3);
+    await fill(/^WhatsApp channel link/, 'https://whatsapp.com/channel/0029VaTestChannel123');
+    await user.click(save);
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(4));
+    expect((put.mock.calls[3]![1] as Partial<StoreSettings>).print_slip_config!.bill).toMatchObject({ copies: 2, qr_url: 'https://whatsapp.com/channel/0029VaTestChannel123' });
   });
 
   it('#69 a staff edit sends only what the server takes; switching off is the Remove button, and a removed account has no edit (adminStore.ts, BD-128)', async () => {

@@ -56,6 +56,8 @@ export interface BillView {
   merchant: { name: string; legalName: string; addressLine: string; phone: string; gstin: string; fssai: string };
   /** store_settings.print_slip_config.bill (BD-75). */
   template?: BillSlipConfig;
+  /** BD-142: a reprint is one copy, whatever the setting. */
+  reprint?: boolean;
 }
 
 /** ESC/POS bytes as a Latin-1 string (one char = one byte). The api supplies it; the writer stores it as Base64. */

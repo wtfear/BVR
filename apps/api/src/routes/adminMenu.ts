@@ -6,7 +6,7 @@ import type { FastifyRequest } from 'fastify';
 import { uuidv7 } from 'uuidv7';
 import { importMenuTx, inTx, releaseCategoryNames, sql, syncItemPrice, type DB, type Kysely, type Transaction } from '@bvr/db';
 import {
-  AdminIdParamsSchema, CategoryCreateBodySchema, CategoryPatchBodySchema, ItemCreateBodySchema, ItemPatchBodySchema, MenuImageKeySchema, MenuImportTemplateSchema,
+  AdminIdParamsSchema, CategoryCreateBodySchema, CategoryPatchBodySchema, ItemCreateBodySchema, ItemPatchBodySchema, MenuImageKeySchema, MenuImportTemplateSchema, MenuRepriceBodySchema, repricePaise,
   VariantCreateBodySchema, VariantPatchBodySchema, type AdminCategory, type AdminItem, type AdminMenuResponse,
 } from '@bvr/contracts';
 import { runClassA } from '@bvr/fsm';
@@ -20,6 +20,8 @@ import { assign } from './adminSql.js';
 
 type Trx = Transaction<DB>;
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // RT-18b
+/** contracts menu.ts MAX_PRICE_PAISE: no single portion above the order cap (PRD:L33–65). */
+const MAX_PRICE_PAISE = 500_000;
 /** #64: far above a real menu (the PRD template is 10 KB), far below what would stall the server. */
 const IMPORT_BODY_LIMIT = 1024 * 1024;
 
@@ -239,6 +241,40 @@ export function registerAdminMenuRoutes(routes: Registry, d: { db: Kysely<DB>; b
     if (!res.replayed) {
       const first = (await sql<{ id: string; is_available: boolean }>`SELECT id::text AS id, is_available FROM menu_categories WHERE slug = ${t.categories[0]!.slug}`.execute(db)).rows[0]!;
       await changed('CATEGORY', first.id, first.is_available); // one event: screens read the whole menu again
+    }
+    return res.body;
+  } });
+
+  // ---- A-29 (BD-141): every live portion of one category, or of the whole menu, by a percentage in one transaction.
+  // Class A: a double tap or a retry never raises twice. The Admin previewed against a menu version; if any price
+  // moved since (another edit, an import), the change is refused so nothing is raised on a number nobody saw.
+  routes.register('A-29', { handler: async (req) => {
+    const b = MenuRepriceBodySchema.parse(req.body);
+    const res = await runClassA(db, d.bridge.ports, claimFor(req), async (tx) => {
+      const trx = tx.trx;
+      if (b.category_id !== undefined) await liveCategory(trx, b.category_id);
+      // the same order as every other menu write: item rows first (ascending id), then their portions
+      const items = (await sql<{ id: string }>`SELECT id::text AS id FROM menu_items
+          WHERE archived_at IS NULL AND (${b.category_id ?? null}::uuid IS NULL OR category_id = ${b.category_id ?? null}::uuid)
+          ORDER BY id FOR UPDATE`.execute(trx)).rows.map((r) => r.id);
+      if ((await currentMenuVersion(trx)) !== b.expected_menu_version) throw new ApiError('VERSION_CONFLICT', { details: { reason: 'MENU_CHANGED' } });
+      const portions = (await sql<{ id: string; price_paise: number }>`SELECT id::text AS id, price_paise FROM menu_item_variants
+          WHERE menu_item_id = ANY(${items}::uuid[]) AND archived_at IS NULL ORDER BY id`.execute(trx)).rows;
+      const next = portions.map((p) => ({ id: p.id, price: repricePaise(p.price_paise, b.percent_bps) })).filter((p, n) => p.price !== portions[n]!.price_paise);
+      if (next.some((p) => p.price > MAX_PRICE_PAISE)) throw refuse('PRICE_TOO_HIGH');
+      if (next.length > 0) {
+        await sql`UPDATE menu_item_variants x SET price_paise = f.price, updated_at = now()
+                    FROM jsonb_to_recordset(${JSON.stringify(next)}::jsonb) AS f(id uuid, price int) WHERE x.id = f.id`.execute(trx);
+        await syncItemPrice(trx, ...items);
+        await sql`UPDATE menu_items SET menu_version = menu_version + 1, updated_at = now() WHERE id = ANY(${items}::uuid[])`.execute(trx);
+      }
+      return { code: 200, body: { menu_version: await currentMenuVersion(trx), changed: next.length } };
+    });
+    const body = res.body as { changed: number };
+    if (!res.replayed && body.changed > 0) {
+      const first = (await sql<{ id: string; is_available: boolean }>`SELECT id::text AS id, is_available FROM menu_categories
+          WHERE (${b.category_id ?? null}::uuid IS NULL OR id = ${b.category_id ?? null}::uuid) AND archived_at IS NULL ORDER BY sort_order, id LIMIT 1`.execute(db)).rows[0];
+      if (first) await changed('CATEGORY', first.id, first.is_available); // one event: screens read the whole menu again
     }
     return res.body;
   } });

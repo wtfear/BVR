@@ -19,6 +19,10 @@ const BillConfig = z.strictObject({
   support_url: billLine(80).optional(),
   show_note: z.boolean().optional(),
   show_landmark: z.boolean().optional(),
+  /** BD-142: copies of each new bill (a reprint is always one). */
+  copies: z.int().min(1).max(3).optional(),
+  /** BD-142: the restaurant's WhatsApp channel, printed as a QR code. Only a whatsapp.com channel link. */
+  qr_url: z.string().max(120).regex(/^https:\/\/(www\.)?whatsapp\.com\/channel\/[A-Za-z0-9]+$/).optional(),
 });
 const KotConfig = z.strictObject({
   title: kotLine(30).optional(),
@@ -48,7 +52,8 @@ export function readPrintSlipConfig(v: unknown): PrintSlipConfig {
 const paise = z.int().nonnegative().max(10_000_000);
 const IndianPhone = z.string().regex(/^\+91\d{10}$/, '+91 and 10 digits'); // may be a landline
 /** Prices always include GST (BD-68) and the GST export is 996331 only (API §5): just the rate moves. */
-export const TaxConfigSchema = z.strictObject({ gst_mode: z.literal('INCLUSIVE'), gst_rate_bps: z.int().min(0).max(2800), sac_code: z.literal('996331') });
+// BD-140 (owner 2026-12-19): GST inside the menu price, or added on top
+export const TaxConfigSchema = z.strictObject({ gst_mode: z.enum(['INCLUSIVE', 'EXCLUSIVE']), gst_rate_bps: z.int().min(0).max(2800), sac_code: z.literal('996331') });
 export const PricingDefaultsSchema = z.strictObject({
   default_packaging_fee_paise: paise, default_delivery_fee_paise: paise, default_free_delivery_above_paise: paise.nullable(), default_min_order_value_paise: paise,
   max_order_value_paise: paise.positive().max(500_000), // the payment adapter takes no more (RT-14)

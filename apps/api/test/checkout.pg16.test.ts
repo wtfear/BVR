@@ -8,6 +8,7 @@ import { computePricing } from '@bvr/fsm';
 import { CheckoutSummarySchema, DetailsResponseSchema, MenuResponseSchema, ZonesResponseSchema } from '@bvr/contracts';
 import { AuthHarness, code, sha256, MIN, type Res } from './support/authHarness.js';
 import { jsonHeaders } from './support/app.js';
+import { placedOrder, prepaidAttempt, runCmd } from './support/checkoutFlow.js';
 
 const h = new AuthHarness();
 let zoneId = '';
@@ -417,13 +418,32 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     }
     finally { await h.q('UPDATE delivery_zones SET min_order_value_paise = 14900 WHERE id = $1', [zoneId]); }
   });
-  it('GST is always inside the price: a tax_config saying EXCLUSIVE is ignored (owner 2026-12-11, BD-68 amends BD-57)', async () => {
-    await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"EXCLUSIVE"') WHERE key = 'tax_config'`);
+  // BD-140 (owner 2026-12-19, amends BD-68): the Admin may add GST on top of menu prices. Each checkout keeps the mode
+  // it was priced with, so an Admin switch between pricing and payment never mislabels an order's tax.
+  it('GST added on top when the Admin picks it, and every order keeps the GST mode it was priced with', async () => {
+    const setMode = (m: string) => h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', $1::jsonb) WHERE key = 'tax_config'`, [JSON.stringify(m)]);
+    const order = async (id: string) => (await h.q<{ gst_mode: string; taxable_value_paise: number; cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number }>(
+      'SELECT gst_mode, taxable_value_paise, cgst_paise, sgst_paise, round_off_paise, total_paise FROM orders WHERE id = $1', [id])).rows[0]!;
+    await setMode('EXCLUSIVE');
     try {
       const b = DetailsResponseSchema.parse((await details(await inCart())).json());
-      expect(b.pricing).toEqual(seedPricing([{ unitPricePaise: 34000, qty: 1 }]));
-      expect(b.pricing.gst_mode).toBe('INCLUSIVE');
-    } finally { await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"INCLUSIVE"') WHERE key = 'tax_config'`); }
+      expect(b.pricing).toEqual(seedPricing([{ unitPricePaise: 34000, qty: 1 }], undefined, 'EXCLUSIVE'));
+      // ₹340 + ₹25 delivery = ₹365 taxable; 5% GST ₹18.25; total rounds to ₹383
+      expect(b.pricing).toMatchObject({ gst_mode: 'EXCLUSIVE', taxable_value_paise: 36500, cgst_paise: 912, sgst_paise: 913, round_off_paise: -25, total_paise: 38300 });
+
+      const onTop = await placedOrder(h);
+      expect(onTop.total).toBe(38300);
+      expect(await order(onTop.order)).toEqual({ gst_mode: 'EXCLUSIVE', taxable_value_paise: 36500, cgst_paise: 912, sgst_paise: 913, round_off_paise: -25, total_paise: 38300 });
+
+      await setMode('INCLUSIVE');
+      const inside = await prepaidAttempt(h); // priced with GST inside
+      await setMode('EXCLUSIVE'); // the Admin switches before the payment lands
+      const cap = await runCmd(h, { machine: 'payment', id: inside.aid, event: 'PAYMENT_SUCCESS', actor: 'CASHFREE', facts: { store: 'OPEN', stockValid: true, gstMode: 'EXCLUSIVE' },
+        data: { webhook: { amountPaise: inside.total, cfPaymentId: `cfp_${inside.aid.slice(-12)}`, utr: '512398765433', rail: 'UPI' } } });
+      const id = cap.transitions.find((t) => t.machine === 'order' && t.from === null)!.id;
+      expect(inside.total).toBe(36500);
+      expect(await order(id)).toEqual({ gst_mode: 'INCLUSIVE', taxable_value_paise: 34762, cgst_paise: 869, sgst_paise: 869, round_off_paise: 0, total_paise: 36500 });
+    } finally { await setMode('INCLUSIVE'); }
   });
   it('resubmitting from PAYMENT_METHOD replaces the details (EDIT_BACK, C1:L184)', async () => {
     const sid = await inCart();

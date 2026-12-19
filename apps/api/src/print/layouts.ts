@@ -1,7 +1,7 @@
 // The four frozen slips (NFR §6.1-6.4; styling C2:L659-L662; decisions BD-74). Text, columns and indents are the
 // document's; the renderer only fills values in. It never throws for odd data: a slip that cannot be drawn would
 // block the order it belongs to.
-import { roundHalfUp, toThermalAscii, type BillView, type KotJobType, type KotView, type SlipRenderer } from '@bvr/fsm';
+import { MAX_PRINT_PAYLOAD, roundHalfUp, toThermalAscii, type BillView, type KotJobType, type KotView, type SlipRenderer } from '@bvr/fsm';
 import { COLUMNS, EscPos, wrap } from './escpos.js';
 
 const TITLE = 30; // characters between the stars of the KOT header
@@ -49,7 +49,7 @@ function bill(v: BillView, supportHost: string): string {
   const c = v.template ?? {};
   const header = t(c.header_name ?? m.name);
   const p = new EscPos();
-  p.rule('=').lines(centred(header.toUpperCase()), { bold: true });
+  p.rule('=').lines(centred(header.toUpperCase()), { bold: true, tall: true }); // BD-142: the name in big letters
   // a tax invoice names the supplier, whatever the shop calls itself in the header
   if (t(m.legalName) !== '' && t(m.legalName).toLowerCase() !== header.toLowerCase()) p.lines(centred(m.legalName));
   p.lines(centred(c.address_line ?? m.addressLine)).lines(centred(c.phone_line ?? `Phone: ${phoneText(m.phone)}`));
@@ -85,8 +85,8 @@ function bill(v: BillView, supportHost: string): string {
   for (const i of v.items) {
     const price = rupees(i.totalPaise);
     const name = wrap(`${t(i.name)}${isStandard(t(i.variant)) ? '' : ` [${t(i.variant)}]`}`, COLUMNS - 4 - price.length - 1);
-    p.line(amount(`${String(i.qty).padStart(2)}  ${name[0]}`, price));
-    for (const rest of name.slice(1)) p.line(`    ${rest}`);
+    p.line(amount(`${String(i.qty).padStart(2)}  ${name[0]}`, price), { bold: true, tall: true }); // BD-142: dishes in big letters
+    for (const rest of name.slice(1)) p.line(`    ${rest}`, { bold: true, tall: true });
   }
   p.rule('-').line(amount('Item Subtotal', rupees(v.subtotalPaise)));
   if (v.packagingFeePaise > 0) p.line(amount('Packaging Fee', rupees(v.packagingFeePaise)));
@@ -103,7 +103,11 @@ function bill(v: BillView, supportHost: string): string {
   if (c.footer_lines) for (const l of c.footer_lines) p.lines(centred(l));
   else p.lines(at(7, 'Thank you for ordering direct!'));
   p.lines(at(4, `Support: ${t(c.support_url ?? supportHost)}`));
-  return p.cut();
+  if (c.qr_url) p.rule('-').lines(centred('Scan to join our WhatsApp channel')).qr(c.qr_url); // BD-142
+  // BD-142: extra copies travel in the same job, so they print or fail together; a reprint is always one. A very long
+  // order prints fewer copies rather than a job too big to queue (MAX_PRINT_PAYLOAD), which would print nothing.
+  const one = p.cut();
+  return one.repeat(Math.max(1, Math.min(v.reprint ? 1 : (c.copies ?? 1), Math.floor(MAX_PRINT_PAYLOAD / one.length))));
 }
 
 const upper = (s: string) => t(s).toUpperCase();

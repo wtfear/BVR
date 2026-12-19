@@ -296,6 +296,32 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     );
   });
 
+  // BD-141 (owner 2026-12-19): "increase by some percentage, decrease to some percentage"
+  it('Menu: change prices by a percentage shows every new price first, then sends one safe request with the menu version it showed (A-29)', async () => {
+    const m = makeAdminMenu();
+    const dish = m.categories[0]!.items[0]!;
+    dish.variants.push({ ...dish.variants[0]!, id: 'var-2', sku_suffix: 'HALF', label: 'Half', price_paise: 15_000, is_default: false },
+      { ...dish.variants[0]!, id: 'var-3', sku_suffix: 'OLD', label: 'Old size', price_paise: 20_000, is_default: false, archived_at: '2026-12-01T00:00:00Z' });
+    vi.spyOn(apiClient, 'get').mockResolvedValue(m as never);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ menu_version: 19, changed: 2 });
+    const user = userEvent.setup();
+    render(<I18nProvider><AdminMenuPage /></I18nProvider>);
+
+    await user.click(await screen.findByRole('button', { name: 'Change prices' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText('By how much (%)'), '3');
+    const row = (name: string) => dialog.getByText(name).closest('li')!.textContent;
+    expect(row('Chicken Dum Biryani · Full')).toMatch(/₹290\s*→\s*₹299/); // ₹298.70 → ₹299
+    expect(row('Chicken Dum Biryani · Half')).toMatch(/₹150\s*→\s*₹155/); // ₹154.50 → ₹155, halves up
+    expect(dialog.queryByText(/Old size/)).toBeNull(); // a removed size is not changed
+    await user.click(dialog.getByRole('button', { name: 'Lower prices' }));
+    expect(row('Chicken Dum Biryani · Full')).toMatch(/₹290\s*→\s*₹281/); // ₹281.30 → ₹281
+    await user.click(dialog.getByRole('button', { name: 'Raise prices' }));
+    await user.click(dialog.getByRole('button', { name: 'Change 2 prices' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/admin/menu/reprice', { percent_bps: 300, expected_menu_version: 18 }, expect.objectContaining({ idempotent: true, staffAuth: true })));
+    expect(await screen.findByText('2 prices changed. Customers see them now.')).toBeInTheDocument();
+  });
+
   it('Zones (#65/#66) enforces RADIUS type and 100-25000m bounds; Refunds (#33/#34) sends idempotent PG & manual ARN', async () => {
     mockAdminSse();
 

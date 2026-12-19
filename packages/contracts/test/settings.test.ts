@@ -31,3 +31,13 @@ describe('reading print_slip_config', () => {
     for (const v of [null, undefined, 'x', 5, [], { bill: [], kot: 'x' }]) expect(readPrintSlipConfig(v)).toEqual({ bill: {}, kot: {} });
   });
 });
+
+// BD-142 (owner 2026-12-19): bill copies and the WhatsApp channel printed as a QR code
+describe('bill copies and channel QR (BD-142)', () => {
+  it('takes 1-3 copies and only a whatsapp.com channel link', () => {
+    expect(ok({ bill: { copies: 2, qr_url: 'https://whatsapp.com/channel/0029VaTestChannel123' } })).toBe(true);
+    expect(ok({ bill: { qr_url: 'https://www.whatsapp.com/channel/0029Va' } })).toBe(true);
+    for (const bill of [{ copies: 0 }, { copies: 4 }, { copies: 1.5 }, { qr_url: 'https://evil.example/channel/abc' }, { qr_url: 'http://whatsapp.com/channel/abc' },
+      { qr_url: 'https://whatsapp.com/channel/abc?x=1' }, { qr_url: `https://whatsapp.com/channel/${'a'.repeat(100)}` }]) expect(ok({ bill }), JSON.stringify(bill)).toBe(false);
+  });
+});

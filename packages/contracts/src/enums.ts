@@ -77,6 +77,7 @@ export type PublicStage = (typeof PUBLIC_STAGES)[number];
 /** table.column → allowed values, exactly as the enum-style CHECKs in migrations 0001-0008. */
 export const DB_ENUM_COLUMNS = {
   'cash_handover_ledger.status': CASH_HANDOVER_STATUSES,
+  'checkout_sessions.gst_mode': GST_MODES, // 0010, BD-140
   'checkout_sessions.status': CHECKOUT_SESSION_STATUSES,
   'cod_settlements.status': COD_SETTLEMENT_STATUSES,
   'delivery_assignments.status': ASSIGNMENT_STATUSES,

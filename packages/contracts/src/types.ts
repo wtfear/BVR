@@ -3,6 +3,7 @@
 // never pulls zod (BD-19). dto.test.ts enforces this.
 export * from './enums.js';
 export * from './address.js';
+export * from './menuPriceRule.js'; // BD-141, zod-free
 export { ERROR_CATALOG, ERROR_CODES } from './errors.js';
 export type { ErrorCode } from './errors.js';
 export { ROUTES, ADDENDUM_ROUTES, ADMIN_ONLY_TRANSITION_EVENTS, routeByNumber } from './rest.js';

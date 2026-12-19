@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  AdminCategorySchema, AdminItemSchema, AdminMenuResponseSchema, AdminVariantSchema, AdminZoneSchema, AdminZonesResponseSchema, BulkImportResponseSchema,
+  AdminCategorySchema, AdminItemSchema, AdminMenuResponseSchema, MenuRepriceResponseSchema, AdminVariantSchema, AdminZoneSchema, AdminZonesResponseSchema, BulkImportResponseSchema,
   MenuImportTemplateSchema, SSE_PAYLOAD_SCHEMAS, type AdminItem, type AdminMenuResponse, type MenuImportTemplate, type MenuResponse,
 } from '@bvr/contracts';
 import { sql } from '@bvr/db';
@@ -73,7 +73,7 @@ describe('who may use them', () => {
     const all: Array<[Method, string]> = [['GET', '/api/admin/menu'], ['GET', '/api/admin/zones'], ['POST', '/api/admin/menu/categories'], ['PATCH', `/api/admin/menu/categories/${id}`],
       ['DELETE', `/api/admin/menu/categories/${id}`], ['POST', '/api/admin/menu/items'], ['PATCH', `/api/admin/menu/items/${id}`], ['DELETE', `/api/admin/menu/items/${id}`],
       ['POST', `/api/admin/menu/items/${id}/variants`], ['PATCH', `/api/admin/menu/variants/${id}`], ['DELETE', `/api/admin/menu/variants/${id}`],
-      ['POST', '/api/admin/menu/bulk-import'], ['POST', '/api/admin/zones'], ['PATCH', `/api/admin/zones/${id}`]];
+      ['POST', '/api/admin/menu/bulk-import'], ['POST', '/api/admin/menu/reprice'], ['POST', '/api/admin/zones'], ['PATCH', `/api/admin/zones/${id}`]];
     for (const [m, url] of all) {
       const body = m === 'GET' || m === 'DELETE' ? undefined : {};
       expect(code(await call(m, url, body, counter)), url).toBe('FORBIDDEN_ROLE');
@@ -197,6 +197,60 @@ describe('menu editing (PRD §3.1)', () => {
     }
   }, 30_000);
 });
+
+// BD-141 (owner 2026-12-19): "for admin add option to increase by some percentage, decrease to some percentage".
+describe('A-29 change prices by a percentage (Class A)', () => {
+  const send = (body: unknown, key?: string, at = admin) => call('POST', '/api/admin/menu/reprice', body, at, key);
+  const prices = async (cat: string) => (await menu()).categories.find((c) => c.id === cat)!.items
+    .map((i) => [i.name, i.price_paise, i.variants.map((v) => [v.label, v.price_paise, v.archived_at === null])]);
+
+  it('raises one category by 3% to whole rupees, once, keeps archived portions and other categories, and tells the screens', async () => {
+    const cat = await category('Raise Me');
+    const other = await category('Leave Me');
+    const biryani = await newDish(dish(cat.id, 'Raise Biryani', [portion('Full', 34_000, true), portion('Half', 15_000), portion('Family', 4_550)]));
+    await newDish(dish(other.id, 'Leave Curry', [portion('Standard', 29_900, true)]));
+    const gone = biryani.variants.find((v) => v.label === 'Half')!;
+    expect((await call('DELETE', `/api/admin/menu/variants/${gone.id}`)).statusCode).toBe(204);
+    const before = await menu();
+    const otherBefore = await prices(other.id);
+    published.length = 0;
+
+    const key = randomUUID();
+    const r = good(await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id }, key), 200, MenuRepriceResponseSchema);
+    expect(r.changed).toBe(2);
+    expect(r.menu_version).toBeGreaterThan(before.menu_version); // open carts are priced again (BD-67 b)
+    expect(await prices(cat.id)).toEqual([['Raise Biryani', 4_700, [['Family', 4_700, true], ['Half', 15_000, false], ['Full', 35_000, true]]]]);
+    expect(await prices(other.id)).toEqual(otherBefore);
+    expect(published.filter((e) => e.type === 'MENU_UPDATED')).toHaveLength(1);
+
+    // a double tap or a retry with the same key answers the same and raises nothing twice
+    expect(good(await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id }, key), 200, MenuRepriceResponseSchema)).toEqual(r);
+    expect((await prices(cat.id))[0]![1]).toBe(4_700);
+    // a new tap against the old preview: prices moved since, so it is refused and changes nothing
+    expect(code(await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id }))).toBe('VERSION_CONFLICT');
+    expect((await prices(cat.id))[0]![2]).toEqual([['Family', 4_700, true], ['Half', 15_000, false], ['Full', 35_000, true]]);
+
+    // a cut of 10% on the whole menu, from the version just read
+    const now = await menu();
+    const all = good(await send({ percent_bps: -1_000, expected_menu_version: now.menu_version }), 200, MenuRepriceResponseSchema);
+    expect(all.changed).toBe(now.categories.flatMap((c) => c.items).filter((i) => i.archived_at === null).flatMap((i) => i.variants).filter((v) => v.archived_at === null && i0(v.price_paise)).length);
+    expect((await prices(cat.id))[0]![2]).toEqual([['Family', 4_200, true], ['Half', 15_000, false], ['Full', 31_500, true]]);
+    expect((await prices(other.id))[0]![2]).toEqual([['Standard', 26_900, true]]); // ₹269.10 → ₹269
+  });
+
+  it('refuses a price above the largest order, an unknown category, a bad body and the Counter, and changes nothing', async () => {
+    const cat = await category('Too Dear');
+    await newDish(dish(cat.id, 'Gold Biryani', [portion('Standard', 490_000, true)]));
+    const v = (await menu()).menu_version;
+    expect(reason(await send({ percent_bps: 300, expected_menu_version: v, category_id: cat.id }))).toBe('PRICE_TOO_HIGH');
+    expect((await prices(cat.id))[0]![1]).toBe(490_000);
+    expect(reason(await send({ percent_bps: 300, expected_menu_version: v, category_id: randomUUID() }))).toBe('CATEGORY_NOT_FOUND');
+    for (const bad of [{ percent_bps: 0, expected_menu_version: v }, { percent_bps: 300 }, { percent_bps: 9_000, expected_menu_version: v }]) expect(code(await send(bad)), JSON.stringify(bad)).toBe('VALIDATION_ERROR');
+    expect(code(await send({ percent_bps: 300, expected_menu_version: v }, undefined, counter))).toBe('FORBIDDEN_ROLE');
+    expect((await menu()).menu_version).toBe(v);
+  });
+});
+const i0 = (paise: number) => Math.floor((paise * 9_000 + 500_000) / 1_000_000) * 100 !== paise;
 
 describe('#63 photo (RT-18b, AT-11, BD-53, BD-56)', () => {
   it('a real WebP up to 2 MB is stored under the item code, or its id when it has none, and shown; a new photo gets a new address', async () => {

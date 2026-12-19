@@ -94,14 +94,16 @@ const int = (v: unknown, name: string): number => {
 };
 
 /**
- * Owner decision 2026-12-11 (BD-68, amends BD-57): menu prices always include GST and the app shows the split, so
- * gst_mode is fixed INCLUSIVE whatever tax_config.gst_mode says; only the rate is read. The frozen session pricing
- * (gst_paise, round_off_paise, total_paise) carries the rate into the order, so no gst_mode column is needed.
+ * BD-140 (owner 2026-12-19, amends BD-68): the Admin chooses GST inside the menu price (INCLUSIVE) or added on top
+ * (EXCLUSIVE). The checkout freezes the mode with its amounts (checkout_sessions.gst_mode, 0010), so an order keeps
+ * the mode it was priced with. GST_MODE is only the fallback for a session priced before 0010.
  */
 export const GST_MODE = 'INCLUSIVE' as const;
 export async function taxConfig(db: Exec): Promise<TaxConfig> {
   const t = await setting(db, 'tax_config');
-  return { gstMode: GST_MODE, gstRateBps: int(t['gst_rate_bps'], 'tax_config.gst_rate_bps') };
+  const mode = t['gst_mode'] ?? GST_MODE;
+  if (mode !== 'INCLUSIVE' && mode !== 'EXCLUSIVE') throw new Error('store_settings: tax_config.gst_mode must be INCLUSIVE or EXCLUSIVE');
+  return { gstMode: mode, gstRateBps: int(t['gst_rate_bps'], 'tax_config.gst_rate_bps') };
 }
 
 export async function pricingDefaults(db: Exec): Promise<{ limits: Limits; zone: ZoneFees }> {

@@ -913,3 +913,15 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S2 PII | PASS | The answer is `{status, version, started_at}`; the event row carries no metadata (`assertEventMetadata`); the Counter notice has the order code and rider name only, kept on the Counter device like other notices. |
 | S6 Replay / race | PASS | Double tap: one request (UI lock, `deliveryPortal`) and a second start is 409 (`delivery.pg16`); a retry uses the same Idempotency-Key (Class A replay); version CAS stops a stale tap. |
 | S3–S5, S7–S10 | N/A | No cookie, upload, webhook, SSE/WSS shape or loopback change. |
+
+### 2026-12-19 — GST mode, price change route A-29, bill copies and QR (BD-140, BD-141, BD-142)
+
+**Scope.** One new ADMIN route `POST /api/admin/menu/reprice` (Class A, 10/m/user); two new Admin settings fields (`tax_config.gst_mode`, `print_slip_config.bill.copies/qr_url`); one nullable column `checkout_sessions.gst_mode`; new ESC/POS bytes on the bill.
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 IDOR / RBAC | PASS | A-29 is ADMIN only: Counter 403, no session 401, unknown fields 400 (`admin-menu.pg16` who-may list and A-29 refusals). Settings stay ADMIN only (#72 unchanged). |
+| S4 Inputs | PASS | A-29 body strict: whole basis points −5000..5000, not 0, a menu version, an optional uuid; an unknown category, a price above ₹5,000 and a stale preview are refused and change nothing. `qr_url` only `https://(www.)whatsapp.com/channel/<letters/digits>` ≤ 120 (no query, no other host); the QR writer also refuses anything but 1–120 printable ASCII. `gst_mode` only INCLUSIVE/EXCLUSIVE (COMPOSITION refused). |
+| S6 Replay / race | PASS | A-29 Class A replay answers the same and raises once; menu-version check after locking every item row (ascending id) stops a change on a preview nobody saw. GST mode is frozen with the session's amounts, so a switch mid-checkout never mislabels an order (`checkout.pg16`). |
+| S2 PII | PASS | No customer data added to any slip, event or response; the QR holds only the channel link. |
+| S3, S5, S7–S10 | N/A | No cookie, upload, webhook, SSE/WSS or loopback change. |
