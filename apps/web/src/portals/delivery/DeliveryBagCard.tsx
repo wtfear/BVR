@@ -1,13 +1,16 @@
 import type { RiderBag } from '../../api/types';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { OfflineHandoverRecord } from './db';
-import { DELIVERY_COPY, formatDeliveryAddress, formatInr } from './deliveryI18n';
+import { DELIVERY_COPY, formatDeliveryAddress, formatInr, formatIstTime } from './deliveryI18n';
 
 export interface DeliveryBagCardProps {
   bag: RiderBag;
   queuedRecord?: OfflineHandoverRecord;
   busy: boolean;
   onStartHandover: (bag: RiderBag) => void;
+  /** BD-139: "Start delivery" when leaving the restaurant. */
+  onStartTrip?: (bag: RiderBag) => void;
+  startingTrip?: boolean;
 }
 
 export function DeliveryBagCard({
@@ -15,6 +18,8 @@ export function DeliveryBagCard({
   queuedRecord,
   busy,
   onStartHandover,
+  onStartTrip,
+  startingTrip = false,
 }: DeliveryBagCardProps) {
   const { locale } = useI18n();
   const copy = DELIVERY_COPY[locale];
@@ -199,6 +204,19 @@ export function DeliveryBagCard({
             {copy.revokedHeader}
           </div>
         ) : (
+          <>
+          {bag.status === 'ASSIGNED' && bag.started_at === null && onStartTrip ? (
+            <button
+              type="button"
+              disabled={busy || startingTrip}
+              onClick={() => onStartTrip(bag)}
+              className="mb-2 inline-flex min-h-[56px] w-full items-center justify-center rounded-lg border-[3px] border-dark-espresso bg-crisp-white px-4 py-3 text-base font-bold text-dark-espresso hover:bg-soft-cream disabled:opacity-50"
+            >
+              {copy.startTripBtn}
+            </button>
+          ) : bag.status === 'ASSIGNED' && bag.started_at !== null ? (
+            <p className="mb-2 text-sm font-bold text-dark-espresso">✓ {copy.startedAt} {formatIstTime(bag.started_at)}</p>
+          ) : null}
           <button
             type="button"
             disabled={busy}
@@ -207,6 +225,7 @@ export function DeliveryBagCard({
           >
             {busy ? 'Opening…' : ctaLabel}
           </button>
+          </>
         )}
       </div>
     </article>

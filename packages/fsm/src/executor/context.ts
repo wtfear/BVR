@@ -192,8 +192,8 @@ export async function orderCtx(e: LoadEnv, id: string): Promise<OrderCtx> {
 // ---------------------------------------------------------------- SM4 assignment
 
 export async function assignmentCtx(e: LoadEnv, id: string): Promise<AssignmentCtx> {
-  const a = await one(e.tx, sql<{ rider_id: string; otp_hash: string; otp_salt: string; otp_attempts: number; otp_resend_count: number; otp_expires_at: Date; payment_mode: PaymentMode; cod_status: CodSettlementStatus | null; expected_paise: number | null }>`
-    SELECT da.rider_id::text AS rider_id, da.otp_hash, da.otp_salt, da.otp_attempts, da.otp_resend_count, da.otp_expires_at,
+  const a = await one(e.tx, sql<{ rider_id: string; otp_hash: string; otp_salt: string; otp_attempts: number; otp_resend_count: number; otp_expires_at: Date; started: boolean; payment_mode: PaymentMode; cod_status: CodSettlementStatus | null; expected_paise: number | null }>`
+    SELECT da.rider_id::text AS rider_id, da.otp_hash, da.otp_salt, da.otp_attempts, da.otp_resend_count, da.otp_expires_at, da.started_at IS NOT NULL AS started,
            o.payment_mode, cs.status AS cod_status, cs.expected_paise
       FROM delivery_assignments da JOIN orders o ON o.id = da.order_id LEFT JOIN cod_settlements cs ON cs.order_id = da.order_id
      WHERE da.id = ${id}::uuid`);
@@ -205,6 +205,7 @@ export async function assignmentCtx(e: LoadEnv, id: string): Promise<AssignmentC
     otp: { hashMatches: verifyCode(e.keys, 'handover_pin', id, a.otp_salt, e.data.pin ?? '', a.otp_hash), attempts: a.otp_attempts, expiresAtMs: ms(a.otp_expires_at) },
     nowMs: e.nowMs,
     resendCount: a.otp_resend_count,
+    started: a.started,
   };
   // RT-04: the rider reports the cash; it must equal the settlement's expected amount, never set it.
   if (e.data.cashPaise !== undefined) ctx.cashCollected = a.expected_paise !== null && e.data.cashPaise === a.expected_paise;

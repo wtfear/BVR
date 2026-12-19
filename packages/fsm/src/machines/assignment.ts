@@ -19,6 +19,8 @@ export interface AssignmentCtx {
   disputeNote?: string;
   /** RT-04 offline sync: the rider's cash amount matched expected_paise. */
   cashCollected?: boolean;
+  /** BD-139: the rider already tapped "Start delivery" (delivery_assignments.started_at is set). */
+  started?: boolean;
 }
 
 type S = AssignmentStatus;
@@ -47,6 +49,11 @@ const overrideEffects = (): Effect[] => [{ kind: 'SET', field: 'override_reason'
 const rows: T[] = [
   { id: 'assignment.ASSIGN_RIDER_DISPATCH', ref: 'C1:L344', from: 'CREATE', event: 'ASSIGN_RIDER_DISPATCH', actors: ['COUNTER'], toStates: ['ASSIGNED'],
     guard: () => OK, effects: () => [{ kind: 'SET', field: 'otp', value: 'rotate' }, { kind: 'SET', field: 'otp_expires_at', value: 'now()+60m' }] },
+  // BD-139 (owner 2026-12-19): "Start delivery" stamps when the rider leaves, so the Counter sees it live and can warn
+  // after 5 minutes without it. The state stays ASSIGNED; the door steps never depend on it.
+  { id: 'assignment.RIDER_START_TRIP', ref: 'BD-139', from: ['ASSIGNED'], event: 'RIDER_START_TRIP', actors: ['DELIVERY_BOY'], toStates: ['ASSIGNED'],
+    guard: (c) => { const r = self(c); return !r.ok ? r : c.started === true ? fail('INVALID_STATE_TRANSITION', 'ALREADY_STARTED') : OK; },
+    effects: () => [{ kind: 'SET', field: 'started_at', value: 'now()' }] },
   { id: 'assignment.START_HANDOVER.UNSETTLED_COD', ref: 'C1:L345', from: ['ASSIGNED'], event: 'START_HANDOVER', actors: ['DELIVERY_BOY'],
     toStates: ['AWAITING_COD_SETTLEMENT'], when: needsCod, guard: self, effects: () => [] },
   { id: 'assignment.START_HANDOVER.PIN', ref: 'C1:L346', from: ['ASSIGNED'], event: 'START_HANDOVER', actors: ['DELIVERY_BOY'],

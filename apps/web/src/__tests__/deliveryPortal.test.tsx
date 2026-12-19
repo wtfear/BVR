@@ -34,6 +34,7 @@ function makeBag(overrides: Partial<RiderBag> = {}): RiderBag {
     doorstep_attempt_id: null,
     otp_attempts_left: 5,
     assigned_at: '2026-12-12T12:00:00Z',
+    started_at: null,
     customer: {
       name: 'Ramesh',
       phone_e164: '+919848012345',
@@ -96,6 +97,27 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  // BD-139 (owner, 19 Dec 2026): the rider taps "Start delivery" when leaving, so the Counter sees it.
+  it('a new bag offers "Start delivery"; one tap tells the server once and the card shows the time; the door step stays', async () => {
+    mockDeliverySessionAndSse();
+    const fresh = makeBag({ assignment_id: AID_PREPAID, status: 'ASSIGNED', version: 1, payment_mode: 'PREPAID', cod_status: null, collect_paise: 0 });
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ assignments: [fresh], cash_in_hand_paise: 0 });
+    let release: (v: unknown) => void = () => {};
+    const post = vi.spyOn(apiClient, 'post').mockImplementation(() => new Promise((r) => { release = r; }) as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><DeliveryPortal view="active" /></I18nProvider>);
+
+    const start = await screen.findByRole('button', { name: 'Start delivery' });
+    expect(screen.getByRole('button', { name: /Start Handover/ })).toBeInTheDocument(); // starting is never required
+    await user.click(start);
+    await user.click(start); // a double tap sends one request
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(`/assignments/${AID_PREPAID}/start-trip`, { expected_version: 1 }, expect.objectContaining({ idempotent: true, staffAuth: true }));
+    await act(async () => release({ status: 'ASSIGNED', version: 2, started_at: '2026-12-12T12:03:00.000Z' }));
+    expect(await screen.findByText(/Started at/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start delivery' })).toBeNull();
   });
 
   it('distinguishes COD orange hatch vs Prepaid solid green with >=56px touch buttons, supports #44 UPI_QR & HOSTED_URL SVG + #12 poll + #45 switch-cash, and handles #46 keypad -> OTP_LOCKED', async () => {

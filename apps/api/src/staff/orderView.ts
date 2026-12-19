@@ -27,7 +27,8 @@ async function rows(db: Kysely<DB>, f: OrderFilter): Promise<Row[]> {
                               'taxable_value_paise', o.taxable_value_paise, 'cgst_paise', o.cgst_paise, 'sgst_paise', o.sgst_paise, 'round_off_paise', o.round_off_paise,
                               'total_paise', o.total_paise, 'gst_mode', o.gst_mode) AS pricing,
            (SELECT jsonb_build_object('id', a.id, 'status', a.status, 'version', a.version, 'rider_id', a.rider_id, 'rider_name', s.name, 'rider_phone_e164', s.phone_e164,
-                                      'otp_attempts', a.otp_attempts, 'otp_resend_count', a.otp_resend_count)
+                                      'otp_attempts', a.otp_attempts, 'otp_resend_count', a.otp_resend_count, 'assigned_at', to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                                      'started_at', to_char(a.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
               FROM delivery_assignments a JOIN staff_users s ON s.id = a.rider_id WHERE a.order_id = o.id ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS assignment,
            (SELECT jsonb_build_object('status', c.status, 'expected_paise', c.expected_paise) FROM cod_settlements c WHERE c.order_id = o.id) AS cod,
            (SELECT jsonb_build_object('id', r.id, 'refund_id', r.refund_id, 'status', r.status, 'amount_paise', r.amount_paise, 'refund_speed', r.refund_speed,

@@ -34,7 +34,7 @@ function makeBag(overrides: Partial<RiderBag> = {}): RiderBag {
     collect_paise: 54000,
     doorstep_attempt_id: null,
     otp_attempts_left: 5,
-    assigned_at: '2026-12-14T12:00:00Z',
+    assigned_at: '2026-12-14T12:00:00Z', started_at: null,
     customer: {
       name: 'Ramesh Customer',
       phone_e164: '+919848012345',

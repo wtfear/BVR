@@ -70,6 +70,9 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
   const [syncingQueue, setSyncingQueue] = useState(false);
 
   const [startingAid, setStartingAid] = useState<string | null>(null);
+  const [tripAid, setTripAid] = useState<string | null>(null); // BD-139: one "Start delivery" request at a time
+  const tripLockRef = useRef(false);
+  const tripKeyRefs = useRef<Map<string, ScopedKeyRef | null>>(new Map());
   const [modalState, setModalState] = useState<{
     bag: RiderBag;
     initialOffline: boolean;
@@ -297,6 +300,35 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
     } finally {
       dutyLockRef.current = false;
       setDutyBusy(false);
+    }
+  };
+
+  // BD-139: "Start delivery" tells the Counter the rider has left. A retry reuses the key, so it is recorded once.
+  const handleStartTrip = async (bag: RiderBag) => {
+    if (tripLockRef.current || bag.status !== 'ASSIGNED' || bag.started_at !== null) return;
+    tripLockRef.current = true;
+    setTripAid(bag.assignment_id);
+    setBagsError(null);
+    const ref: { current: ScopedKeyRef | null } = {
+      get current() { return tripKeyRefs.current.get(bag.assignment_id) ?? null; },
+      set current(val: ScopedKeyRef | null) { tripKeyRefs.current.set(bag.assignment_id, val); },
+    };
+    const idempotencyKey = getOrCreateScopedKey(ref, `trip:${bag.assignment_id}:${bag.version}`);
+    try {
+      const res = await apiClient.post<{ status: AssignmentStatus; version: number; started_at: string | null }>(
+        `/assignments/${encodeURIComponent(bag.assignment_id)}/start-trip`,
+        { expected_version: bag.version },
+        { idempotent: true, idempotencyKey, staffAuth: true },
+      );
+      ref.current = null;
+      setBags((prev) => prev.map((b) => (b.assignment_id === bag.assignment_id ? { ...b, status: res.status, version: res.version, started_at: res.started_at } : b)));
+    } catch (err) {
+      if (err instanceof ApiClientError && !isTransientDeliveryError(err)) ref.current = null;
+      if (err instanceof ApiClientError && (err.code === 'VERSION_CONFLICT' || err.code === 'INVALID_STATE_TRANSITION')) await refreshBags();
+      setBagsError(err instanceof ApiClientError ? extractDeliveryError(err, locale).message : locale === 'te' ? 'కనెక్ట్ కాలేదు. మళ్ళీ ప్రయత్నించండి.' : 'Could not connect. Please try again.');
+    } finally {
+      tripLockRef.current = false;
+      setTripAid(null);
     }
   };
 
@@ -571,6 +603,8 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
                     queuedRecord={queueByAid.get(bag.assignment_id)}
                     busy={startingAid === bag.assignment_id}
                     onStartHandover={(targetBag) => void handleStartHandover(targetBag)}
+                    onStartTrip={(targetBag) => void handleStartTrip(targetBag)}
+                    startingTrip={tripAid === bag.assignment_id}
                   />
                 ))}
               </div>

@@ -42,6 +42,8 @@ export const OrderDetailSchema = z.strictObject({
   assignment: z.strictObject({
     id: z.uuid(), status: z.string(), version: z.number().int(), rider_id: z.uuid(), rider_name: z.string(), rider_phone_e164: z.string(),
     otp_attempts: z.number().int(), otp_resend_count: z.number().int(),
+    /** BD-139: when the bag was given, and when the rider tapped "Start delivery" (null = not yet). */
+    assigned_at: ts, started_at: ts.nullable(),
   }).nullable(),
   cod: z.strictObject({ status: z.string(), expected_paise: paise }).nullable(),
   refund: z.strictObject({

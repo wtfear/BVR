@@ -11,7 +11,7 @@ const SECTIONS: Record<string, readonly (keyof typeof MACHINES)[]> = {
   '### 4.1 ': ['checkout'], '### 4.2 ': ['payment'], '### 4.3 ': ['order'], '### 4.4 ': ['assignment'],
   '### 4.5 ': ['cod'], '### 4.6 ': ['refund'], '### 4.7 ': ['notification', 'printJob'], '### 4.8 ': ['store'],
 };
-const BD_REFS = new Set(['BD-02', 'BD-03', 'BD-R10']);
+const BD_REFS = new Set(['BD-02', 'BD-03', 'BD-R10', 'BD-139']);
 
 const cells = (row: string): string[] => row.trim().replace(/^\|/, '').replace(/\|\s*$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
 const ticks = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] as string);

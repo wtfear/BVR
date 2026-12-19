@@ -53,14 +53,15 @@ export function canonicalJson(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 
-export function requestHash(route: number, actorId: string, params: unknown, body: unknown): string {
+export function requestHash(route: number | string, actorId: string, params: unknown, body: unknown): string {
   return createHash('sha256').update(canonicalJson([route, actorId, params ?? {}, body ?? null])).digest('hex');
 }
 
 /** The claim for this request. The registry has already required a UUIDv4 key on Class A/B routes. */
 export function claimFor(req: FastifyRequest): IdempotencyClaim {
   const key = req.idempotencyKey;
-  const n = req.routeOptions.config.bvrRoute;
+  // a numbered manifest route, or an approved addendum route such as A-28 (BD-08.14)
+  const n = req.routeOptions.config.bvrRoute ?? req.routeOptions.config.bvrAddendum;
   if (key === null || n === undefined) throw new Error('claimFor: not an idempotent manifest route');
   const actorId = req.staff ? `staff:${req.staff.id}` : 'anon';
   return { key, actorId, requestHash: requestHash(n, actorId, req.params, req.body) };

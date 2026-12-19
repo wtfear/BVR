@@ -161,6 +161,8 @@ export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
   { id: 'A-26', method: 'PATCH', path: '/api/admin/customers/:id', decision: 'BD-08.11', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
   // Popular dishes on the customer's order page, replacing the GST invoice (owner 2026-12-15)
   { id: 'A-27', method: 'GET', path: '/api/menu/popular', decision: 'BD-08.13', auth: 'Public', roles: [], idempotency: 'NONE', rateLimit: '120/m/IP' },
+  // "Start delivery": the rider says they have left, so the Counter can see it and warn after 5 minutes (owner 2026-12-19)
+  { id: 'A-28', method: 'POST', path: '/api/assignments/:aid/start-trip', decision: 'BD-08.14', auth: 'DELIVERY_BOY', roles: ['DELIVERY_BOY'], idempotency: 'CLASS_A', rateLimit: '60/m/user' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

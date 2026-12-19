@@ -2,7 +2,7 @@
 // side; RT-03, RT-04. Requests go through the real login, guards, idempotency and executor.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
-import { DoorstepCheckoutResponseSchema, DoorstepQrResponseSchema, RiderBagsResponseSchema, RiderHistoryResponseSchema, type RiderBag } from '@bvr/contracts';
+import { DoorstepCheckoutResponseSchema, OrderDetailSchema, DoorstepQrResponseSchema, RiderBagsResponseSchema, RiderHistoryResponseSchema, type RiderBag } from '@bvr/contracts';
 import { ASSIGNMENT_PIN_PURPOSE, open as unseal } from '@bvr/fsm';
 import { MockCashfree } from '../src/adapters/cashfree.js';
 import { AuthHarness, code, COUNTER, reason, RIDER, RIDER2, type Res } from './support/authHarness.js';
@@ -98,7 +98,7 @@ describe('#40 / #41 what a rider sees', () => {
     const p = await out('COD');
     const otp = (await pinOf(p.aid)).right;
     const offline = { expected_assignment_version: 1, cash_collected: true, otp, offline_recorded_at: '2026-12-11T07:30:00.000Z' };
-    const all: Array<[string, Record<string, unknown>]> = [['start-handover', { expected_version: 1 }], ['confirm-cash', { expected_version: 1 }], ['doorstep-qr', { expected_version: 1 }], ['switch-cash', { expected_version: 1 }],
+    const all: Array<[string, Record<string, unknown>]> = [['start-trip', { expected_version: 1 }], ['start-handover', { expected_version: 1 }], ['confirm-cash', { expected_version: 1 }], ['doorstep-qr', { expected_version: 1 }], ['switch-cash', { expected_version: 1 }],
       ['submit-otp', { expected_version: 1, otp }], ['complete-offline-handover', offline], ['request-failure', { expected_version: 1, reason: 'Door locked' }], ['report-revoked-cash', {}]];
     for (const [path, body] of all) {
       const go = (who: string, aid = p.aid, extra = {}) => call(who, 'POST', `/api/assignments/${aid}/${path}`, { ...body, ...extra });
@@ -108,6 +108,28 @@ describe('#40 / #41 what a rider sees', () => {
       expect([path, ...status(await go(RIDER, p.aid, { amount_paise: 1 }))]).toEqual([path, 400, 'VALIDATION_ERROR']); // the amount is never the rider's to say (C1:L404)
     }
     expect([await asg(p.aid), await cod(p.order), await cash(p.order), await attempts(p.order)]).toEqual([{ status: 'ASSIGNED', version: 1, otp_attempts: 0 }, { status: 'UNCOLLECTED', attempt: null }, [], []]);
+  });
+});
+
+// BD-139 (owner, 19 Dec 2026): "Start delivery" tells the Counter the rider has left; it is optional for the door steps.
+describe('A-28 start delivery', () => {
+  it('stamps the time once, the rider and the Counter both see it, a second tap is refused, and the door steps still work', async () => {
+    const p = await out('PREPAID');
+    expect((await bag(p.aid)).started_at).toBeNull();
+    const r = await act(p.aid, 'start-trip');
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { status: string; version: number; started_at: string };
+    expect(body).toMatchObject({ status: 'ASSIGNED', version: 2 });
+    expect(Date.parse(body.started_at)).toBeGreaterThan(Date.now() - 60_000);
+    expect((await bag(p.aid)).started_at).toBe(body.started_at);
+    const seen = OrderDetailSchema.parse((await call(COUNTER, 'GET', `/api/orders/${p.order}`)).json());
+    expect(seen.assignment).toMatchObject({ id: p.aid, started_at: body.started_at });
+    expect(Date.parse(seen.assignment!.assigned_at)).toBeLessThanOrEqual(Date.parse(body.started_at));
+    expect(status(await act(p.aid, 'start-trip'))).toEqual([409, 'INVALID_STATE_TRANSITION']); // only once
+    const events = (await h.q<{ n: number }>("SELECT count(*)::int AS n FROM order_state_events WHERE aggregate_id = $1 AND metadata_json->>'event' = 'RIDER_START_TRIP'", [p.aid])).rows[0]!.n;
+    expect(events).toBe(1); // the Counter's live screen is told through this event
+    expect((await act(p.aid, 'start-handover')).json()).toEqual({ status: 'AWAITING_OTP', version: 3 });
+    expect(status(await act(p.aid, 'start-trip'))).toEqual([409, 'INVALID_STATE_TRANSITION']); // not after the door
   });
 });
 

@@ -14,7 +14,7 @@ import { getDeliveryDb, listOfflineHandovers, upsertOfflineHandover } from '../p
 const AID = 'aaaa1111-1111-4111-8111-111111111111';
 const bagOf = (over: Partial<RiderBag> = {}): RiderBag => ({
   assignment_id: AID, order_id: 'ord-1', display_code: 'NLG-261217-001', area_tag: 'Ramagiri', status: 'AWAITING_OTP', version: 2,
-  payment_mode: 'PREPAID', cod_status: null, collect_paise: 0, doorstep_attempt_id: null, otp_attempts_left: 5, assigned_at: '2026-12-17T12:00:00Z',
+  payment_mode: 'PREPAID', cod_status: null, collect_paise: 0, doorstep_attempt_id: null, otp_attempts_left: 5, assigned_at: '2026-12-17T12:00:00Z', started_at: null,
   customer: { name: 'Test', phone_e164: '+919848000000', address: { house_no: '1', colony_or_street: 'X', landmark: 'Y', area_tag: 'Ramagiri' } },
   ...over,
 });

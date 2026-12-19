@@ -16,6 +16,7 @@ describe('canonical request hash (route + actor + path params + body)', () => {
   it('differs by route, actor, path parameter and body', () => {
     const h = requestHash(28, 'staff:u1', { id: 'A' }, { a: 1 });
     expect(requestHash(29, 'staff:u1', { id: 'A' }, { a: 1 })).not.toBe(h);
+    expect(requestHash('A-28', 'staff:u1', { id: 'A' }, { a: 1 })).not.toBe(h); // an addendum route keys its own answers (BD-08.14)
     expect(requestHash(28, 'staff:u2', { id: 'A' }, { a: 1 })).not.toBe(h);
     expect(requestHash(28, 'staff:u1', { id: 'B' }, { a: 1 })).not.toBe(h);
     expect(requestHash(28, 'staff:u1', { id: 'A' }, { a: 2 })).not.toBe(h);

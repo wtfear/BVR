@@ -8,6 +8,7 @@ import type { OrderDetail, SseEventType, SsePayload } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { RefundsPage } from '../components/staff/RefundsPage';
 import CounterPortal from '../portals/counter';
+import * as notifyModule from '../components/ui/notify';
 
 function makeOrder(overrides: Partial<OrderDetail> = {}): OrderDetail {
   return {
@@ -152,7 +153,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
         rider_name: 'Ravi',
         rider_phone_e164: '+919848011111',
         otp_attempts: 0,
-        otp_resend_count: 0,
+        otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null,
       },
     });
 
@@ -513,7 +514,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
   it('out for delivery: paid orders say so and never ask for cash; unpaid cash orders say collect; Mark delivered sends the right event', async () => {
     mockCounterSession();
     createControllableSse();
-    const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0 };
+    const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null };
     const prepaid = makeOrder({ id: 'o-pre', display_code: 'NLG-P', status: 'DISPATCHED', version: 5, payment_mode: 'PREPAID', cod: null,
       assignment: { id: 'a-pre', status: 'ASSIGNED', version: 1, ...rider } });
     const cashDue = makeOrder({ id: 'o-due', display_code: 'NLG-D', status: 'DISPATCHED', version: 5, payment_mode: 'COD', cod: { status: 'UNCOLLECTED', expected_paise: 29000 },
@@ -553,13 +554,59 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     expect(post).toHaveBeenLastCalledWith('/orders/o-due/transition', expect.objectContaining({ event: 'COUNTER_RECORD_CASH_AND_OVERRIDE', reason: 'RIDER_DEVICE_DEAD' }), expect.anything());
   });
 
+  // BD-139 (owner, 19 Dec 2026): "if delivary boy did not click start delivary 5 min after assign it should tell the counter
+  // then counter re-assign". Started shows the time; 5 minutes without a start turns the card red, once per bag a notice.
+  it('out for delivery: shows when the rider started, and warns once when a rider has not started 5 minutes after being given the order', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T12:10:00Z'));
+    try {
+      mockCounterSession();
+      createControllableSse();
+      const note = vi.spyOn(notifyModule, 'notify');
+      const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0 };
+      const order = (code: string, a: Partial<NonNullable<OrderDetail['assignment']>>) => makeOrder({ id: `o-${code}`, display_code: code, status: 'DISPATCHED', version: 5,
+        assignment: { id: `a-${code}`, status: 'ASSIGNED', version: 1, assigned_at: '2026-12-12T12:00:00Z', started_at: null, ...rider, ...a } });
+      const orders = [
+        order('NLG-LATE', { assigned_at: '2026-12-12T12:04:00Z' }), // 6 min, not started
+        order('NLG-NEW', { assigned_at: '2026-12-12T12:07:30Z' }), // 2½ min, not started yet
+        order('NLG-GONE', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:05:00Z', version: 2 }),
+        order('NLG-DOOR', { assigned_at: '2026-12-12T12:00:00Z', status: 'AWAITING_OTP', version: 2 }), // at the door without tapping Start
+      ];
+      vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+        '/orders?': { data: orders, pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] },
+      }) as never);
+      render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+
+      const card = async (code: string) => (await screen.findByRole('button', { name: new RegExp(code) })).closest('article')!;
+      const late = await card('NLG-LATE');
+      expect(within(late).getByText('Rider hasn’t started (6 min)')).toBeInTheDocument();
+      expect(within(late).getByRole('button', { name: 'Change rider' })).toBeInTheDocument();
+      expect(late.className).toMatch(/border-t-non-veg-red/);
+      expect(within(await card('NLG-GONE')).getByText('Rider started 5:35 pm')).toBeInTheDocument();
+      expect(within(await card('NLG-NEW')).queryByText(/hasn’t started/)).toBeNull();
+      expect((await card('NLG-NEW')).className).not.toMatch(/border-t-non-veg-red/);
+      expect(within(await card('NLG-DOOR')).queryByText(/hasn’t started|Rider started/)).toBeNull();
+      const lateNotes = () => note.mock.calls.filter(([, n]) => n.id.startsWith('rider-late-'));
+      await waitFor(() => expect(lateNotes().map(([, n]) => n.id)).toEqual(['rider-late-a-NLG-LATE']));
+      expect(lateNotes()[0]![1]).toMatchObject({ tone: 'warn', title: 'Rider hasn’t started: NLG-LATE' });
+
+      vi.setSystemTime(new Date('2026-12-12T12:13:00Z')); // NLG-NEW passes 5 minutes; the 1-second tick redraws the board
+      await waitFor(() => expect(within(screen.getByRole('button', { name: /NLG-NEW/ }).closest('article')!).getByText('Rider hasn’t started (5 min)')).toBeInTheDocument(), { timeout: 3000 });
+      await waitFor(() => expect(lateNotes().map(([, n]) => n.id)).toEqual(['rider-late-a-NLG-LATE', 'rider-late-a-NLG-NEW']));
+      await new Promise((r) => setTimeout(r, 1500)); // more ticks: no repeat notices
+      expect(lateNotes()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // C1:L295. Until 2026-12-16 the dialog left out voice_verified and custody_confirmed, so the server refused every one.
   it('“Not delivered” asks for the call, the bag and the cash, and sends all three answers', async () => {
     mockCounterSession();
     createControllableSse();
     const failing = makeOrder({
       id: 'ord-f', display_code: 'NLG-F', status: 'DISPATCHED', version: 5, payment_mode: 'COD',
-      assignment: { id: 'a', status: 'FAILURE_REQUESTED', version: 2, rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0 },
+      assignment: { id: 'a', status: 'FAILURE_REQUESTED', version: 2, rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null },
     });
     vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
       '/orders?': { data: [failing], pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] },

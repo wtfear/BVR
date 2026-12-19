@@ -1,11 +1,12 @@
 // The order board: new orders, the kitchen, and what is out for delivery. Side by side on the Counter PC, one under the
 // other on a phone, new orders first.
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiClientError, apiClient } from '../../api/client';
 import type { DispatchableResponse, OrderDetail, PaginatedResponse, RiderChip } from '../../api/types';
 import { btn, Done, Pill } from '../../components/staff/ui';
 import { plain } from '../../components/staff/words';
 import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
+import { notify } from '../../components/ui/notify';
 import { useCounter } from './CounterContext';
 import { elapsedSecondsSince, extractCounterError, formatInr, formatIstTime, formatMmSs } from './counterFormat';
 import { CancelOrRejectModal, OrderDetailDrawer, OverrideOrFailureModal, RiderDispatchModal, type CancelEvent } from './CounterModals';
@@ -72,6 +73,17 @@ function OrderCard({ order, right, urgent, pills, onOpen, children }: {
  * BD-138 h (owner, 19 Dec 2026): what the Counter must know about the money at a glance. A paid order (online, cash
  * already with the rider, or UPI at the door) never mentions collecting; an unpaid cash order says how much to collect.
  */
+/** BD-139: the rider has the bag but has not tapped "Start delivery" for 5 minutes or more. */
+export const RIDER_START_LIMIT_MS = 5 * 60_000;
+
+/** Whole minutes since the rider got the bag when they are late to start, else null. Only before the doorstep steps. */
+export function riderLateMinutes(order: OrderDetail, nowMs: number): number | null {
+  const a = order.assignment;
+  if (!a || a.status !== 'ASSIGNED' || a.started_at) return null;
+  const waited = nowMs - Date.parse(a.assigned_at);
+  return Number.isFinite(waited) && waited >= RIDER_START_LIMIT_MS ? Math.floor(waited / 60_000) : null;
+}
+
 export function payment(order: OrderDetail): { label: string; paid: boolean; cashDue: boolean } {
   const total = formatInr(order.pricing.total_paise);
   if (order.payment_mode !== 'COD') return { label: `Paid online ${total}`, paid: true, cashDue: false };
@@ -111,6 +123,7 @@ export function CounterBoardPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const warnedLate = useRef(new Set<string>()); // BD-139: one notice per bag
 
   const [detailId, setDetailId] = useState<string | null>(null);
   const [cancel, setCancel] = useState<{ order: OrderDetail; event: CancelEvent } | null>(null);
@@ -188,6 +201,23 @@ export function CounterBoardPage() {
   const fresh = orders.filter((o) => NEW_STATUSES.includes(o.status));
   const kitchen = orders.filter((o) => KITCHEN_STATUSES.includes(o.status));
   const out = orders.filter((o) => o.status === 'DISPATCHED');
+  const lateFor = (o: OrderDetail) => riderLateMinutes(o, nowMs);
+
+  // BD-139: tell the Counter once when a rider has not tapped "Start delivery" 5 minutes after getting the bag.
+  useEffect(() => {
+    for (const o of out) {
+      const late = lateFor(o);
+      if (late === null || !o.assignment || warnedLate.current.has(o.assignment.id)) continue;
+      warnedLate.current.add(o.assignment.id);
+      notify('counter', {
+        id: `rider-late-${o.assignment.id}`,
+        tone: 'warn',
+        title: `Rider hasn’t started: ${o.display_code}`,
+        body: `${o.assignment.rider_name} got this order ${late} min ago. Call them, or change the rider.`,
+        href: '/counter',
+      });
+    }
+  });
 
   return (
     <div className="space-y-3">
@@ -295,7 +325,8 @@ export function CounterBoardPage() {
               const busy = busyId === o.id;
               const at = o.assignment?.status ?? 'ASSIGNED';
               const failing = at === 'FAILURE_REQUESTED';
-              const problem = failing || at === 'OTP_LOCKED';
+              const late = lateFor(o);
+              const problem = failing || at === 'OTP_LOCKED' || late !== null;
               return (
                 <OrderCard
                   key={o.id}
@@ -310,6 +341,11 @@ export function CounterBoardPage() {
                       Rider: <strong>{o.assignment.rider_name}</strong> ·{' '}
                       <a href={`tel:${o.assignment.rider_phone_e164}`} className="inline-flex min-h-11 items-center font-bold text-burnt-brown tabular-nums">{o.assignment.rider_phone_e164}</a>
                     </p>
+                  ) : null}
+                  {late !== null ? (
+                    <p role="status" className="text-sm font-bold text-non-veg-red">Rider hasn’t started ({late} min)</p>
+                  ) : at === 'ASSIGNED' && o.assignment?.started_at ? (
+                    <p className="text-sm font-semibold text-veg-green">Rider started {formatIstTime(o.assignment.started_at)}</p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     {failing ? (

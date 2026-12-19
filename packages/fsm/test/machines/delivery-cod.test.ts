@@ -21,6 +21,17 @@ describe('SM4 DeliveryAssignment', () => {
     expectCode(run(A, 'ASSIGNED', 'START_HANDOVER', 'DELIVERY_BOY', as({ riderIsSelf: false })), 'FORBIDDEN_ROLE');
   });
 
+  // BD-139 (owner, 19 Dec 2026): "Start delivery" records when the rider leaves; nothing else changes.
+  it('BD-139 RIDER_START_TRIP: only the assigned rider, only from ASSIGNED, only once; it stamps started_at and stays ASSIGNED', () => {
+    expect(expectTo(run(A, 'ASSIGNED', 'RIDER_START_TRIP', 'DELIVERY_BOY', as()), 'ASSIGNED').effects).toEqual([{ kind: 'SET', field: 'started_at', value: 'now()' }]);
+    expectCode(run(A, 'ASSIGNED', 'RIDER_START_TRIP', 'DELIVERY_BOY', as({ riderIsSelf: false })), 'FORBIDDEN_ROLE');
+    expectCode(run(A, 'ASSIGNED', 'RIDER_START_TRIP', 'DELIVERY_BOY', as({ started: true })), 'INVALID_STATE_TRANSITION');
+    expectCode(run(A, 'AWAITING_OTP', 'RIDER_START_TRIP', 'DELIVERY_BOY', as()), 'INVALID_STATE_TRANSITION');
+    expectCode(run(A, 'ASSIGNED', 'RIDER_START_TRIP', 'COUNTER', as()), 'FORBIDDEN_ROLE');
+    // starting is not required: the door steps still work from ASSIGNED either way
+    expectTo(run(A, 'ASSIGNED', 'START_HANDOVER', 'DELIVERY_BOY', as({ started: false })), 'AWAITING_OTP');
+  });
+
   it('L347 COD_SETTLED only once settled (Invariant 7: pay first, OTP second)', () => {
     expectTo(run(A, 'AWAITING_COD_SETTLEMENT', 'COD_SETTLED', 'SYSTEM', as({ paymentMode: 'COD', codStatus: 'CASH_COLLECTED' })), 'AWAITING_OTP');
     expectCode(run(A, 'AWAITING_COD_SETTLEMENT', 'COD_SETTLED', 'SYSTEM', as({ paymentMode: 'COD', codStatus: 'UPI_QR_PENDING' })), 'INVALID_STATE_TRANSITION');

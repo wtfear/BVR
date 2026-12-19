@@ -902,3 +902,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S2 PII | PASS | Details stay in `localStorage` only with the customer's own choice; "Only needed" keeps none after an order (`customerAddressMemory` 2). "Clear saved details" still removes both copies (`customerCheckout`). |
 | S6 Replay / race | PASS | A dropped PIN request is sent again with the same key and version (`deliveryPinScreen`); #47 from the PIN step stays 409 and the cash is counted once (`delivery.pg16` #47). Five wrong PINs still lock. |
 | S3–S5, S7–S10 | N/A | Not touched. |
+
+### 2026-12-19 — Rider "Start delivery" route A-28 (BD-139)
+
+**Scope.** One new rider route `POST /api/assignments/:aid/start-trip` (DELIVERY_BOY, Class A, 60/m/user), one nullable column, the Counter board text and notice.
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 IDOR | PASS | Another rider and the Counter get 403 and nothing changes; an unknown bag 404; unknown body fields 400 (`delivery.pg16` IDOR list now includes `start-trip`). |
+| S2 PII | PASS | The answer is `{status, version, started_at}`; the event row carries no metadata (`assertEventMetadata`); the Counter notice has the order code and rider name only, kept on the Counter device like other notices. |
+| S6 Replay / race | PASS | Double tap: one request (UI lock, `deliveryPortal`) and a second start is 409 (`delivery.pg16`); a retry uses the same Idempotency-Key (Class A replay); version CAS stops a stale tap. |
+| S3–S5, S7–S10 | N/A | No cookie, upload, webhook, SSE/WSS shape or loopback change. |

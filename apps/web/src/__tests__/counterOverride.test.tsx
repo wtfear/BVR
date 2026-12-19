@@ -16,7 +16,7 @@ const order = (payment_mode: 'COD' | 'PREPAID'): OrderDetail => ({
   delivered_at: null, failure_fault_class: null, refund_eligibility: null,
   customer: { name: 'Manjith', phone_e164: '+919000000001', address: { house_no: '1', landmark: 'Temple' } },
   pricing: { subtotal_paise: 30000, packaging_fee_paise: 0, delivery_fee_paise: 2500, taxable_value_paise: 32500, cgst_paise: 0, sgst_paise: 0, round_off_paise: 0, total_paise: 32500, gst_mode: 'INCLUSIVE' },
-  assignment: { id: 'asgn-1', status: 'ASSIGNED', version: 2, rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919000000002', otp_attempts: 0, otp_resend_count: 0 },
+  assignment: { id: 'asgn-1', status: 'ASSIGNED', version: 2, rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919000000002', otp_attempts: 0, otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null },
   cod: null, refund: null, print_jobs: [],
 } as unknown as OrderDetail);
 

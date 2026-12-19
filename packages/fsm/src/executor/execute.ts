@@ -43,7 +43,7 @@ export const PRE_CAS_SET: ReadonlySet<string> = new Set([
   'checkout.cart_snapshot_json', 'checkout.zone_id',
   'payment.expires_at', 'payment.failure_reason', 'payment.cf_payment_id,utr,payment_rail', 'payment.cf_payment_id,utr',
   'order.kitchen_mode_snapshot', 'order.kot_emergency_flagged', 'order.cancel_verbal_confirmed_at', 'order.delivered_at', 'order.failure_fault_class',
-  'assignment.otp', 'assignment.otp_expires_at', 'assignment.verified_at', 'assignment.otp_attempts', 'assignment.otp_resend_count', 'assignment.override_reason',
+  'assignment.otp', 'assignment.otp_expires_at', 'assignment.verified_at', 'assignment.otp_attempts', 'assignment.otp_resend_count', 'assignment.override_reason', 'assignment.started_at',
   'refund.refund_arn,confirmed_at', 'refund.failure_reason',
 ]);
 
@@ -528,7 +528,7 @@ export const SET_FIELDS = [
   'payment.gateway_order_id', 'payment.expires_at', 'payment.failure_reason', 'payment.cf_payment_id,utr,payment_rail', 'payment.cf_payment_id,utr',
   'order.display_code', 'order.exception_reasons', 'order.kitchen_mode_snapshot', 'order.kot_emergency_flagged', 'order.cancel_verbal_confirmed_at',
   'order.staff_users.on_duty', 'order.delivered_at', 'order.customers.delivered_orders_count', 'order.cache:cust:elig', 'order.failure_fault_class',
-  'assignment.otp', 'assignment.otp_expires_at', 'assignment.verified_at', 'assignment.otp_attempts', 'assignment.otp_resend_count', 'assignment.override_reason',
+  'assignment.otp', 'assignment.otp_expires_at', 'assignment.verified_at', 'assignment.otp_attempts', 'assignment.otp_resend_count', 'assignment.override_reason', 'assignment.started_at',
   'cod.expected_paise', 'cod.payment_attempt_id',
   'refund.refund_id', 'refund.reason', 'refund.refund_arn,confirmed_at', 'refund.failure_reason',
 ] as const;
@@ -663,6 +663,9 @@ async function setField(run: Run, m: ExecMachine, id: string, field: string, val
       return;
     case 'assignment.otp_resend_count':
       await sql`UPDATE delivery_assignments SET otp_resend_count = otp_resend_count + 1 WHERE id = ${id}::uuid`.execute(t);
+      return;
+    case 'assignment.started_at': // BD-139
+      await sql`UPDATE delivery_assignments SET started_at = now() WHERE id = ${id}::uuid`.execute(t);
       return;
     case 'assignment.override_reason':
       await sql`UPDATE delivery_assignments SET override_reason = ${short(f.overrideReason, 200)} WHERE id = ${id}::uuid`.execute(t);

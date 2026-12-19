@@ -127,6 +127,7 @@ export interface DeliveryAssignments {
   otp_salt: string;
   override_reason: string | null;
   rider_id: string;
+  started_at: Timestamp | null;
   status: string;
   updated_at: Generated<Timestamp>;
   verified_at: Timestamp | null;

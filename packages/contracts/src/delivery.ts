@@ -16,6 +16,8 @@ export const AssignmentIdParamsSchema = z.strictObject({ aid: z.uuid() });
 export const RiderBagSchema = z.strictObject({
   assignment_id: z.uuid(), order_id: z.uuid(), display_code: z.string(), area_tag: z.string(),
   status: z.enum(ASSIGNMENT_STATUSES), version, assigned_at: ts,
+  /** BD-139: when the rider tapped "Start delivery"; null = not yet. */
+  started_at: ts.nullable(),
   payment_mode: z.enum(PAYMENT_MODES),
   /** What to take at the door now: 0 for Prepaid and once the COD is settled. */
   collect_paise: paise,

@@ -17,11 +17,11 @@ import type { ReconResult } from '../workers/cfRecon.js';
 import { riderBags, riderHistory } from '../staff/riderView.js';
 
 interface Door {
-  aid: string; order_id: string; session_id: string; rider_id: string; status: string; version: number; otp_attempts: number; delivered_at: Date | null;
+  aid: string; order_id: string; session_id: string; rider_id: string; status: string; version: number; otp_attempts: number; delivered_at: Date | null; started_at: Date | null;
   cod: string | null; expected_paise: number | null; attempt_id: string | null; attempt_status: string | null; gid: string | null;
 }
 const look = async (tx: TxCtx, aid: string): Promise<Door | undefined> => (await sql<Door>`
-  SELECT da.id::text AS aid, o.id::text AS order_id, o.checkout_session_id::text AS session_id, da.rider_id::text AS rider_id, da.status, da.version, da.otp_attempts, o.delivered_at,
+  SELECT da.id::text AS aid, o.id::text AS order_id, o.checkout_session_id::text AS session_id, da.rider_id::text AS rider_id, da.status, da.version, da.otp_attempts, o.delivered_at, da.started_at,
          cs.status AS cod, cs.expected_paise, pa.id::text AS attempt_id, pa.status AS attempt_status, pa.gateway_order_id AS gid
     FROM delivery_assignments da JOIN orders o ON o.id = da.order_id LEFT JOIN cod_settlements cs ON cs.order_id = o.id LEFT JOIN payment_attempts pa ON pa.id = cs.payment_attempt_id
    WHERE da.id = ${aid}::uuid`.execute(tx.trx)).rows[0];
@@ -87,6 +87,11 @@ export function registerAssignmentRoutes(routes: Registry, deps: {
   routes.register(42, { handler: async (req, reply) => {
     const b = HandoverStepBodySchema.parse(req.body);
     return act(req, reply, b.expected_version, () => ({ machine: 'assignment', event: 'START_HANDOVER' }), latest);
+  } });
+  // A-28 (BD-139): "Start delivery". The answer carries the stamped time the rider app shows.
+  routes.register('A-28', { handler: async (req, reply) => {
+    const b = HandoverStepBodySchema.parse(req.body);
+    return act(req, reply, b.expected_version, () => ({ machine: 'assignment', event: 'RIDER_START_TRIP' }), (d) => ({ ...latest(d), started_at: d.started_at?.toISOString() ?? null }));
   } });
   // #43: the amount is the settlement's; there is no field to say another (C1:L404)
   routes.register(43, { handler: async (req, reply) => {
