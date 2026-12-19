@@ -8,7 +8,8 @@ export type BillJobType = Extract<PrintJobType, 'ORDER_BILL' | 'REPRINT'>;
 export type KotJobType = Exclude<PrintJobType, BillJobType>;
 export const isKotJob = (t: PrintJobType): t is KotJobType => t !== 'ORDER_BILL' && t !== 'REPRINT';
 
-export interface SlipLine { qty: number; name: string; variant: string }
+/** `note`: the customer's request for this one dish (BD-143), already screened on kitchen slips. */
+export interface SlipLine { qty: number; name: string; variant: string; note?: string | null }
 
 export interface KotView {
   displayCode: string;

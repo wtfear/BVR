@@ -26,6 +26,7 @@ const slip = async (order: string, type: string) => {
 const accept = (order: string) => runCmd(h, { machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: counter });
 const cancel = (order: string, reason: string) => runCmd(h, { machine: 'order', id: order, event: 'COUNTER_CANCEL_OVERRIDE', actor: 'COUNTER', actorId: counter, facts: { reason, verbalKitchenStopConfirmed: true } });
 const note = (order: string, text: string | null) => h.q('UPDATE orders SET special_instructions = $2 WHERE id = $1', [order, text]);
+const dishNote = (order: string, text: string) => h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', to_jsonb($2::text)) WHERE id = $1`, [order, text]);
 const noPii = (raw: string, p: Placed) => { for (const s of [p.phone.slice(3), 'LAKSHMI', 'PRAKASHAM', 'SBI']) expect(raw.toUpperCase()).not.toContain(s); };
 
 describe('KOT_SLIP', () => {
@@ -51,6 +52,32 @@ describe('KOT_SLIP', () => {
     expect(r.status).toBe('KOT_PREPARING');
     const raw = await slip(p.order, 'KOT_SLIP');
     expect(raw).toContain('NOTE WITHHELD - ASK COUNTER');
+    noPii(raw, p);
+    expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
+  });
+
+  // BD-143: a note for one dish prints under it, and is screened like the order note (BD-59)
+  it('a dish note prints under its dish on the kitchen slip and the bill', async () => {
+    const p = await placedOrder(h);
+    await dishNote(p.order, 'extra masala');
+    expect((await accept(p.order)).alerts.map((a) => a.what)).not.toContain('KOT_NOTE_WITHHELD');
+    const kotText = (await slip(p.order, 'KOT_SLIP')).split('\n');
+    const dish = kotText.findIndex((l) => l.includes('CHICKEN DUM BIRYANI'));
+    expect(kotText.slice(dish + 1, dish + 4).join('\n')).toContain('Note: extra masala');
+    const q = await placedOrder(h); // the bill is printed at dispatch
+    await dishNote(q.order, 'extra masala');
+    await dispatch(h, q.order, RIDER, COUNTER);
+    expect(await slip(q.order, 'ORDER_BILL')).toContain('    Note: extra masala');
+  });
+  it('a dish note naming the customer is withheld with every note, the order still goes and the Counter is told', async () => {
+    const p = await placedOrder(h);
+    await dishNote(p.order, 'for lakshmi devi');
+    await note(p.order, 'less spicy');
+    const r = await accept(p.order);
+    expect(r.status).toBe('KOT_PREPARING');
+    const raw = await slip(p.order, 'KOT_SLIP');
+    expect(raw).toContain('NOTE WITHHELD - ASK COUNTER');
+    expect(raw).not.toContain('Note: ');
     noPii(raw, p);
     expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
   });

@@ -20,6 +20,8 @@ export const StaffOrdersQuerySchema = z.strictObject({
 const line = z.strictObject({
   name: z.string(), name_te: z.string().nullable(), variant_label: z.string(), variant_label_te: z.string().nullable(),
   diet_type: z.string().nullable(), qty: z.number().int(),
+  /** BD-143: the dish's own note; on the kitchen shape it is screened like the order note (BD-59). */
+  note: z.string().nullable().optional(),
 });
 const common = {
   id: z.uuid(), display_code: z.string(), area_tag: z.string(), status: z.enum(ORDER_STATUSES), version: z.number().int().positive(),

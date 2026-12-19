@@ -25,6 +25,17 @@ const bill = (o: Partial<BillView> = {}): BillView => ({ // the NFR sample
   merchant: { name: 'Nagaraju Restaurant', legalName: 'Nagaraju Restaurant', addressLine: 'Near Shivaji Statue, Nalgonda, TS 508001', phone: '+919000000000', gstin: '36XXXXX0000X1Z5', fssai: '13624000000000' },
   ...o,
 });
+// BD-143 (owner 2026-12-19, amends the NFR §6.1 line order only): the dishes and the money come first, then the
+// customer block (Customer, Address, Landmark, Note and its rule) just above the footer. Every frozen line is kept.
+function ownerOrder(sample: string[]): string[] {
+  const a = sample.filter((l) => !l.startsWith('(For Prepaid'));
+  const from = a.findIndex((l) => l.startsWith('Customer :'));
+  const to = a.findIndex((l) => l.startsWith('QTY ITEM')) - 1; // the rule above QTY ITEM closes the customer block
+  const block = a.slice(from, to + 1);
+  const rest = [...a.slice(0, from), ...a.slice(to + 1)];
+  const total = rest.findIndex((l) => l.startsWith('GRAND TOTAL'));
+  return [...rest.slice(0, total + 2), ...block, ...rest.slice(total + 2)];
+}
 const kot = (o: Partial<KotView> = {}): KotView => ({
   displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', atMs: Date.UTC(2026, 11, 10, 14, 44), copy: 'ORIGINAL', note: 'Less spicy, extra raita', reason: null,
   items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full' }, { qty: 2, name: 'Butter Naan', variant: 'Standard' }, { qty: 1, name: 'Thumbs Up 500ml', variant: 'Standard' }],
@@ -33,7 +44,7 @@ const kot = (o: Partial<KotView> = {}): KotView => ({
 
 describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
   it('prints the frozen layout line for line (the "(For Prepaid …)" line is an annotation)', () => {
-    expect(text(slips.bill(bill()))).toEqual(A.filter((l) => !l.startsWith('(For Prepaid')));
+    expect(text(slips.bill(bill()))).toEqual(ownerOrder(A));
   });
 
   it('a prepaid order says PREPAID UPI - DO NOT COLLECT and never names an amount to collect', () => {
@@ -162,7 +173,7 @@ describe('bill style, copies and channel QR (BD-142)', () => {
     expect(raw).toContain(BIG(A.find((l) => l.includes('NAGARAJU RESTAURANT'))!));
     expect(raw).toContain(BIG(A.find((l) => l.includes('Chicken Dum Biryani'))!));
     expect(raw).toContain(BIG(A.find((l) => l.includes('Butter Naan'))!));
-    expect(text(raw)).toEqual(A.filter((l) => !l.startsWith('(For Prepaid')));
+    expect(text(raw)).toEqual(ownerOrder(A));
   });
   it('prints as many copies as set, each cut; a reprint is always one', () => {
     const one = slips.bill(bill());
@@ -183,6 +194,39 @@ describe('bill style, copies and channel QR (BD-142)', () => {
     expect(raw).toContain(`\x1D(k\x04\x00\x31\x41\x32\x00\x1D(k\x03\x00\x31\x43\x06\x1D(k\x03\x00\x31\x45\x31\x1D(k${String.fromCharCode(n % 256, Math.floor(n / 256))}\x31\x50\x30${url}\x1D(k\x03\x00\x31\x51\x30`);
     expect(raw.endsWith('\x1DVB\x00')).toBe(true);
     expect(slips.bill(bill())).not.toContain('\x1D(k');
+  });
+});
+
+// BD-143 (owner 2026-12-19): "extra masala" belongs to one dish, so it prints right under that dish
+describe('dish notes and the dishes above the address (BD-143)', () => {
+  const withNote = { items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', totalPaise: 34000, note: 'extra masala' }, { qty: 1, name: 'Butter Naan', variant: 'Standard', totalPaise: 4500 }] };
+  it('the bill lists the dishes and the money before the customer and the address', () => {
+    const t = text(slips.bill(bill()));
+    const at = (s: string) => t.findIndex((l) => l.startsWith(s));
+    expect(at('QTY ITEM')).toBeLessThan(at('Customer :'));
+    expect(at('GRAND TOTAL')).toBeLessThan(at('Address  :'));
+    expect(at('Note     :')).toBeLessThan(at('       Thank you'));
+  });
+  it('the bill prints a dish note on the line under its dish', () => {
+    const t = text(slips.bill(bill(withNote)));
+    const dish = t.findIndex((l) => l.includes('Chicken Dum Biryani'));
+    expect(t[dish + 1]).toBe('    Note: extra masala');
+    expect(t[dish + 2]).toContain('Butter Naan');
+  });
+  it('the kitchen slip prints it in bold under the dish and its size', () => {
+    const raw = slips.kot('KOT_SLIP', kot({ items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', note: 'extra masala' }, { qty: 2, name: 'Butter Naan', variant: 'Standard' }] }));
+    const t = text(raw);
+    const dish = t.findIndex((l) => l.includes('CHICKEN DUM BIRYANI'));
+    expect(t.slice(dish + 1, dish + 3)).toEqual(['     >>> [FULL] <<<', '     Note: extra masala']);
+    expect(raw).toContain('\x1BE\x01     Note: extra masala\x1BE\x00\n');
+    expect(t[dish + 3]).toContain('BUTTER NAAN');
+  });
+  it('a long dish note wraps under the dish and nothing is lost', () => {
+    const long = 'please make it extra spicy with more masala and no coriander at all';
+    const t = text(slips.kot('KOT_SLIP', kot({ items: [{ qty: 1, name: 'Butter Naan', variant: 'Standard', note: long }] })));
+    const lines = t.filter((l) => /^ {5}(Note: | {6})/.test(l)).map((l) => l.trim().replace(/^Note: /, ''));
+    expect(lines.join(' ')).toBe(long);
+    expect(t.every((l) => l.length <= 48)).toBe(true);
   });
 });
 

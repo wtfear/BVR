@@ -925,3 +925,13 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S6 Replay / race | PASS | A-29 Class A replay answers the same and raises once; menu-version check after locking every item row (ascending id) stops a change on a preview nobody saw. GST mode is frozen with the session's amounts, so a switch mid-checkout never mislabels an order (`checkout.pg16`). |
 | S2 PII | PASS | No customer data added to any slip, event or response; the QR holds only the channel link. |
 | S3, S5, S7–S10 | N/A | No cookie, upload, webhook, SSE/WSS or loopback change. |
+
+### 2026-12-19 — Dish notes on cart, KOT, bill and staff views (BD-143)
+
+**Scope.** New optional customer free text `items[].note` on `#5 PATCH /api/checkout/sessions/:sid/cart`, stored in the cart/order snapshot and printed on kitchen slips and bills.
+
+| # | Result | Evidence |
+|---|---|---|
+| S4 Inputs | PASS | Strict body: `note` is free text ≤ 60 (the contract's `freeText`), a number or 61 letters is 400 (`checkout.pg16`); the server cleans it with `sanitizeFreeText` (control bytes, tabs, runs of spaces) and the slip writer passes it through `toThermalAscii`, so no printer command can be smuggled in (escpos byte allow-list test in `slips.test`). |
+| S2 PII on KOT | PASS | Dish notes are screened with the order note (BD-59): a dish note naming the customer withholds every note on the KOT and the kitchen view, the order still goes, the Counter is alerted (`slips.pg16`, `staff-orders.pg16`). The public receipt (`?t=`) shows no notes (G2 unchanged). |
+| S1, S3, S5–S10 | N/A | No route, role, cookie, upload, webhook, SSE/WSS or loopback change. |

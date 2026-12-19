@@ -52,7 +52,7 @@ const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : 
 
 const line = (l: Record<string, unknown>) => ({
   name: str(l['name']), name_te: strOrNull(l['name_te']), variant_label: str(l['variant_label']), variant_label_te: strOrNull(l['variant_label_te']),
-  diet_type: strOrNull(l['diet_type']), qty: int(l['qty']),
+  diet_type: strOrNull(l['diet_type']), qty: int(l['qty']), note: strOrNull(l['note']) || null, // BD-143
 });
 const common = (r: Row) => ({
   id: r.id, display_code: r.display_code, area_tag: r.area_tag, status: r.status, version: r.version, kitchen_mode_snapshot: r.kitchen_mode_snapshot,
@@ -62,8 +62,11 @@ const common = (r: Row) => ({
 
 function kitchenView(r: Row): KitchenOrder {
   const note = r.special_instructions;
-  const withheld = note !== null && noteHoldsCustomerData(note, customerDataOf({ name: r.customer_name, phone: r.customer_phone_e164, address: r.address, areaTag: r.area_tag }));
-  return { ...common(r), special_instructions: withheld ? null : note, note_withheld: withheld, items: r.items.map(line) } as KitchenOrder;
+  const items = r.items.map(line);
+  const customer = customerDataOf({ name: r.customer_name, phone: r.customer_phone_e164, address: r.address, areaTag: r.area_tag });
+  // BD-59 + BD-143: the order note and every dish note are screened together; one that names the customer withholds all
+  const withheld = [note, ...items.map((i) => i.note)].some((n) => n !== null && noteHoldsCustomerData(n, customer));
+  return { ...common(r), special_instructions: withheld ? null : note, note_withheld: withheld, items: withheld ? items.map((i) => ({ ...i, note: null })) : items } as KitchenOrder;
 }
 
 function fullView(r: Row): OrderDetail {

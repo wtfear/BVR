@@ -157,6 +157,8 @@ export function KdsTicketCard({
                 <span className="shrink-0 rounded-full bg-champagne-gold px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-dark-espresso">
                   [{variantName}]
                 </span>
+                {/* BD-143: this dish's own note, already screened by the server like the order note */}
+                {item.note ? <p className="m-0 w-full rounded-md bg-[#F7F0DE] px-3 py-1.5 text-[20px] font-bold text-rust-brown">{item.note}</p> : null}
               </li>
             );
           })}

@@ -209,7 +209,7 @@ export type CartLookup =
   | { ok: false; code: 'ITEM_OUT_OF_STOCK'; unavailable: string[] };
 
 /** Prices each requested variant from its row (PRD §3.2 line object); unknown ids and unorderable rows are refused. */
-export async function lookupCart(db: Exec, items: ReadonlyArray<{ variant_id: string; qty: number }>): Promise<CartLookup> {
+export async function lookupCart(db: Exec, items: ReadonlyArray<{ variant_id: string; qty: number; note?: string | null }>): Promise<CartLookup> {
   const ids = items.map((x) => x.variant_id.toLowerCase());
   const rows = (await sql<{
     variant_id: string; item_id: string; name: string; name_te: string | null; label: string; label_te: string | null; diet_type: 'VEG' | 'NON_VEG' | 'EGG';
@@ -231,7 +231,7 @@ export async function lookupCart(db: Exec, items: ReadonlyArray<{ variant_id: st
       return {
         item_id: r.item_id, variant_id: r.variant_id, name: r.name, name_te: r.name_te, variant_label: r.label, variant_label_te: r.label_te,
         diet_type: r.diet_type, qty: x.qty, unit_price_paise: r.price_paise, line_total_paise: r.price_paise * x.qty,
-        packaging_fee_paise: r.packaging_fee_paise, prep_time_min: r.prep_time_min,
+        packaging_fee_paise: r.packaging_fee_paise, prep_time_min: r.prep_time_min, ...(x.note ? { note: x.note } : {}), // BD-143
       };
     }),
   };
@@ -241,6 +241,7 @@ export async function lookupCart(db: Exec, items: ReadonlyArray<{ variant_id: st
 export const publicLine = (l: PricedLine): CartLine => ({
   item_id: l.item_id, variant_id: l.variant_id, name: l.name, name_te: l.name_te, variant_label: l.variant_label, variant_label_te: l.variant_label_te,
   diet_type: l.diet_type, qty: l.qty, unit_price_paise: l.unit_price_paise, line_total_paise: l.line_total_paise,
+  ...(typeof l.note === 'string' && l.note !== '' ? { note: l.note } : {}),
 });
 
 export type LinesPriced = Extract<PricingResult, { ok: true }> | (Extract<PricingResult, { ok: false }> & { details: Record<string, number> });

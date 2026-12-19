@@ -72,21 +72,14 @@ function bill(v: BillView, supportHost: string): string {
   else p.line(box('PREPAID UPI - DO NOT COLLECT'), { bold: true, invert: true });
   p.rule('*').rule('-');
 
-  const house = t(v.houseNo);
-  p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
-  // BD-138 f: an address given as a map pin may have no words; print only what was typed, never "H.No , "
-  const words = [house === '' ? '' : `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}`, t(v.colonyOrStreet)].filter((w) => w !== '');
-  p.lines(field('Address  : ', words.length > 0 ? words.join(', ') : 'Map pin - see rider app'));
-  if (c.show_landmark !== false && t(v.landmark) !== '') p.lines(field('Landmark : ', t(v.landmark)));
-  const note = v.note === null || c.show_note === false ? '' : t(v.note);
-  if (note !== '') p.lines(field('Note     : ', note));
-
-  p.rule('-').line(amount('QTY ITEM', 'AMOUNT')).rule('-');
+  // BD-143 (owner): the dishes and the money first, the customer block after the grand total
+  p.line(amount('QTY ITEM', 'AMOUNT')).rule('-');
   for (const i of v.items) {
     const price = rupees(i.totalPaise);
     const name = wrap(`${t(i.name)}${isStandard(t(i.variant)) ? '' : ` [${t(i.variant)}]`}`, COLUMNS - 4 - price.length - 1);
     p.line(amount(`${String(i.qty).padStart(2)}  ${name[0]}`, price), { bold: true, tall: true }); // BD-142: dishes in big letters
     for (const rest of name.slice(1)) p.line(`    ${rest}`, { bold: true, tall: true });
+    p.lines(dishNote(i.note, 4)); // BD-143
   }
   p.rule('-').line(amount('Item Subtotal', rupees(v.subtotalPaise)));
   if (v.packagingFeePaise > 0) p.line(amount('Packaging Fee', rupees(v.packagingFeePaise)));
@@ -100,6 +93,16 @@ function bill(v: BillView, supportHost: string): string {
     total += rate === null ? ' (Incl. GST)' : ` (Incl. ${percent(rate)}% GST)`;
   }
   p.rule('=').line(amount(total, `RS. ${rupees(v.totalPaise)}`), { bold: true }).rule('=');
+
+  const house = t(v.houseNo);
+  p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
+  // BD-138 f: an address given as a map pin may have no words; print only what was typed, never "H.No , "
+  const words = [house === '' ? '' : `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}`, t(v.colonyOrStreet)].filter((w) => w !== '');
+  p.lines(field('Address  : ', words.length > 0 ? words.join(', ') : 'Map pin - see rider app'));
+  if (c.show_landmark !== false && t(v.landmark) !== '') p.lines(field('Landmark : ', t(v.landmark)));
+  const note = v.note === null || c.show_note === false ? '' : t(v.note);
+  if (note !== '') p.lines(field('Note     : ', note));
+  p.rule('-');
   if (c.footer_lines) for (const l of c.footer_lines) p.lines(centred(l));
   else p.lines(at(7, 'Thank you for ordering direct!'));
   p.lines(at(4, `Support: ${t(c.support_url ?? supportHost)}`));
@@ -111,6 +114,12 @@ function bill(v: BillView, supportHost: string): string {
 }
 
 const upper = (s: string) => t(s).toUpperCase();
+/** BD-143: a dish's own note, under the dish, indented; continuation lines line up under the words. */
+function dishNote(note: string | null | undefined, indent: number): string[] {
+  const n = note == null ? '' : t(note);
+  if (n === '') return [];
+  return wrap(n, COLUMNS - indent - 6).map((s, k) => `${' '.repeat(indent)}${k === 0 ? 'Note: ' : '      '}${s}`);
+}
 
 function kot(type: KotJobType, v: KotView): string {
   const p = new EscPos();
@@ -143,6 +152,7 @@ function kot(type: KotJobType, v: KotView): string {
   for (const i of v.items) {
     p.lines(wrap(itemName(i.name), COLUMNS - 5).map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
     if (!isStandard(t(i.variant))) p.line(`     >>> [${upper(i.variant)}] <<<`, { bold: true });
+    p.lines(dishNote(i.note, 5), { bold: true }); // BD-143
   }
   p.rule('-');
   const note = v.note === null ? '' : t(v.note);

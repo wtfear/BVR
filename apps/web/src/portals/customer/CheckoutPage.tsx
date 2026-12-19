@@ -103,6 +103,7 @@ export function CheckoutPage() {
     addOrIncrement,
     removeVariants,
     setSpecialInstructions,
+    setDishNote,
     syncFromServerPrices,
     clearCart,
   } = useCustomerCart();
@@ -143,6 +144,7 @@ export function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
   const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
+  const [openNotes, setOpenNotes] = useState<string[]>([]); // dishes whose note box the customer opened (BD-143)
   const [belowMin, setBelowMin] = useState<{ more: number; min: number | null } | null>(null);
   /** The server's words when the order is over the Admin's cash limit; asked again after the details step. */
   const [codRefusal, setCodRefusal] = useState<string | null>(null);
@@ -213,7 +215,8 @@ export function CheckoutPage() {
         }
 
         const payload = {
-          items: entries.map((e) => ({ variant_id: e.variant_id, qty: e.qty })),
+          // BD-143: a dish's own note goes with that dish only
+          items: entries.map((e) => ({ variant_id: e.variant_id, qty: e.qty, ...(e.note?.trim() ? { note: e.note.trim() } : {}) })),
           ...(specialInstructions.trim()
             ? { special_instructions: specialInstructions.trim() }
             : {}),
@@ -1004,6 +1007,30 @@ export function CheckoutPage() {
                             Sold out — remove to continue
                           </span>
                         ) : null}
+                        {/* BD-143 (owner): a short note for this dish, printed under it on the kitchen slip */}
+                        {entry.note !== undefined || openNotes.includes(entry.variant_id) ? (
+                          <>
+                            <label htmlFor={`dish-note-${entry.variant_id}`} className="sr-only">{`${copy.dishNoteFor} ${pickText(entry.name, entry.name_te)}`}</label>
+                            <input
+                              id={`dish-note-${entry.variant_id}`}
+                              type="text"
+                              maxLength={60}
+                              value={entry.note ?? ''}
+                              onChange={(e) => setDishNote(entry.variant_id, e.target.value)}
+                              placeholder={copy.dishNotePlaceholder}
+                              className="mt-1 h-11 w-full rounded border border-antique-gold/50 bg-crisp-white px-2 text-sm text-dark-espresso placeholder:text-muted-ink focus:border-burnt-brown focus:outline-none focus:ring-1 focus:ring-burnt-brown"
+                            />
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`${copy.dishNoteAddFor} ${pickText(entry.name, entry.name_te)}`}
+                            onClick={() => setOpenNotes((o) => [...o, entry.variant_id])}
+                            className="mt-1 min-h-11 text-xs font-bold text-burnt-brown underline underline-offset-2"
+                          >
+                            {copy.dishNoteAdd}
+                          </button>
+                        )}
                       </div>
                     </div>
 

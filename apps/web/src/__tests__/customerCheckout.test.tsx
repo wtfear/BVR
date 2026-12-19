@@ -708,3 +708,37 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
   });
 });
 
+// BD-143 (owner 2026-12-19): "extra masala" belongs to one dish; the kitchen slip prints it under that dish
+describe('a note for one dish', () => {
+  afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); });
+  it('the customer adds a short note to a dish; it is kept in the cart and sent with that dish only', async () => {
+    window.history.replaceState({}, '', '/checkout');
+    seedCart(32000, 1);
+    writeStoredSessionId(SID_1);
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [] });
+      return Promise.reject(new ApiClientError(401, 'UNAUTHORIZED', 'no session'));
+    });
+    const patchSpy = vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      session_id: SID_1, status: 'CART', menu_version: 9, lines: [], special_instructions: null, zone_id: null,
+      pricing: makePricing(32000), eta_min: 30, eta_label: '30 min', expires_at: '2099-01-01T00:00:00Z',
+    });
+    const user = userEvent.setup();
+    render(<I18nProvider><CustomerCartProvider><CheckoutPage /></CustomerCartProvider></I18nProvider>);
+
+    await user.click(await screen.findByRole('button', { name: 'Add a note for Chicken Dum Biryani' }));
+    const box = screen.getByLabelText('Note for Chicken Dum Biryani');
+    expect(box).toHaveAttribute('maxLength', '60');
+    await user.type(box, 'extra masala');
+    await waitFor(() => expect(patchSpy).toHaveBeenLastCalledWith(
+      `/checkout/sessions/${SID_1}/cart`, expect.objectContaining({ items: [{ variant_id: VAR_FULL, qty: 1, note: 'extra masala' }] }), { staffAuth: false }));
+    const saved = JSON.parse(window.localStorage.getItem('bvr_cart_v1') || '{}') as { items: Record<string, { note?: string }> };
+    expect(saved.items[VAR_FULL]!.note).toBe('extra masala');
+
+    // one more of the same dish keeps its note
+    await user.click(screen.getByRole('button', { name: /increase|add one|\+/i }));
+    await waitFor(() => expect(patchSpy).toHaveBeenLastCalledWith(
+      `/checkout/sessions/${SID_1}/cart`, expect.objectContaining({ items: [{ variant_id: VAR_FULL, qty: 2, note: 'extra masala' }] }), { staffAuth: false }));
+  });
+});

@@ -192,6 +192,17 @@ describe('#5 PATCH /api/checkout/sessions/:sid/cart (API:L139, C1:L171)', () => 
     expect(db).toMatchObject({ status: 'CART', special_instructions: 'less spicy please', menu_version: await menuVersion() });
     expect(db.cart_snapshot_json).toEqual(s.lines.map((l) => expect.objectContaining({ variant_id: l.variant_id, qty: l.qty, unit_price_paise: l.unit_price_paise })));
   });
+  // BD-143 (owner 2026-12-19): "extra masala" belongs to one dish, so the cart keeps a short note per dish
+  it('keeps a cleaned note for each dish in the session and its answer; a dish without one has none', async () => {
+    const sid = await newSession();
+    const r = await cart(sid, [{ variant_id: biryani.full, qty: 1, note: '  extra\tmasala ' }, { variant_id: naan, qty: 2, note: '   ' }]);
+    expect(r.statusCode).toBe(200);
+    const s = CheckoutSummarySchema.parse(r.json());
+    expect(s.lines.map((l) => l.note ?? null)).toEqual(['extra masala', null]);
+    const snap = (await row(sid)).cart_snapshot_json as Array<Record<string, unknown>>;
+    expect(snap.map((l) => l['note'] ?? null)).toEqual(['extra masala', null]);
+    for (const note of ['x'.repeat(61), 42]) expect((await cart(sid, [{ variant_id: naan, qty: 1, note } as never])).statusCode, String(note)).toBe(400);
+  });
   it('re-stamps the session with the menu version the cart was priced against (C1:L187)', async () => {
     const sid = await newSession();
     await h.q('UPDATE menu_items SET menu_version = menu_version + 1 WHERE id = (SELECT menu_item_id FROM menu_item_variants WHERE id = $1)', [naan]);

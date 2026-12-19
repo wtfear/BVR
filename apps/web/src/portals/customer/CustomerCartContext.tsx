@@ -21,6 +21,8 @@ export interface CartItemEntry {
   /** For the checkout line; absent in carts saved before BD-132. */
   image_url?: string | null;
   qty: number;
+  /** BD-143: the customer's note for this dish ("extra masala"), at most 60 letters. */
+  note?: string;
 }
 
 /** What the cart keeps of a dish and the chosen portion. */
@@ -69,6 +71,7 @@ const ATTEMPT_STORAGE_KEY = 'bvr_last_payment_attempt';
 
 const MAX_CART_LINES = 30;
 const MAX_LINE_QTY = 20;
+const MAX_DISH_NOTE = 60; // contracts checkout.ts MAX_DISH_NOTE (BD-143)
 
 export const EMPTY_CHECKOUT_DRAFT: CheckoutDraft = {
   customer_name: '',
@@ -227,6 +230,7 @@ interface CustomerCartContextValue {
   setVariantQty: (item: Omit<CartItemEntry, 'qty'>, qty: number) => void;
   removeVariants: (variantIds: string[]) => void;
   setSpecialInstructions: (note: string) => void;
+  setDishNote: (variantId: string, note: string) => void;
   syncFromServerPrices: (updates: Array<{ variant_id: string; unit_price_paise: number }>) => void;
   clearCart: () => void;
 }
@@ -277,7 +281,7 @@ export function CustomerCartProvider({ children }: { children: ReactNode }) {
           ...prev,
           items: {
             ...prev.items,
-            [entry.variant_id]: { ...entry, qty: nextQty },
+            [entry.variant_id]: { ...existing, ...entry, qty: nextQty }, // keeps the dish note (BD-143)
           },
         };
       });
@@ -302,7 +306,7 @@ export function CustomerCartProvider({ children }: { children: ReactNode }) {
           ...prev,
           items: {
             ...prev.items,
-            [entry.variant_id]: { ...entry, qty: clamped },
+            [entry.variant_id]: { ...prev.items[entry.variant_id], ...entry, qty: clamped }, // keeps the dish note (BD-143)
           },
         };
       });
@@ -322,6 +326,19 @@ export function CustomerCartProvider({ children }: { children: ReactNode }) {
           }
         }
         return { ...prev, items: nextItems };
+      });
+    },
+    [updateCart],
+  );
+
+  const setDishNote = useCallback(
+    (variantId: string, note: string) => {
+      updateCart((prev) => {
+        const entry = prev.items[variantId];
+        if (!entry) return prev;
+        const { note: _old, ...rest } = entry;
+        const next = note.slice(0, MAX_DISH_NOTE);
+        return { ...prev, items: { ...prev.items, [variantId]: next === '' ? rest : { ...rest, note: next } } };
       });
     },
     [updateCart],
@@ -392,6 +409,7 @@ export function CustomerCartProvider({ children }: { children: ReactNode }) {
       setVariantQty,
       removeVariants,
       setSpecialInstructions,
+      setDishNote,
       syncFromServerPrices,
       clearCart,
     }),
@@ -406,6 +424,7 @@ export function CustomerCartProvider({ children }: { children: ReactNode }) {
       setVariantQty,
       removeVariants,
       setSpecialInstructions,
+      setDishNote,
       syncFromServerPrices,
       clearCart,
     ],

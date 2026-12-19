@@ -115,7 +115,8 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     const s = await live(sid);
     if (!CART_EDITABLE.has(s.status)) throw new ApiError('INVALID_STATE_TRANSITION', { details: { reason: s.status } });
     const mv = await currentMenuVersion(db); // read before the prices: a change in between shows as PRICE_OR_ZONE_CHANGED later
-    const look = await lookupCart(db, body.items);
+    // BD-143: each dish note cleaned like the order note; a note that is only spaces is no note
+    const look = await lookupCart(db, body.items.map((x) => ({ variant_id: x.variant_id, qty: x.qty, note: x.note === undefined ? null : sanitizeFreeText(x.note) || null })));
     if (!look.ok && look.code === 'ITEM_OUT_OF_STOCK') throw new ApiError('ITEM_OUT_OF_STOCK', { details: { unavailable_variant_ids: look.unavailable } });
     if (!look.ok) throw new ApiError('VALIDATION_ERROR', { details: { reason: 'UNKNOWN_VARIANT' } });
     const zone = s.zone_id ? await zoneById(db, s.zone_id) : undefined;

@@ -30,7 +30,7 @@ export function riderLabel(r: RiderChip): string {
 }
 
 export const itemsLine = (order: OrderDetail) =>
-  order.items.map((it) => `${it.qty} × ${it.name}${it.variant_label === 'Standard' ? '' : ` (${it.variant_label})`}`).join(', ');
+  order.items.map((it) => `${it.qty} × ${it.name}${it.variant_label === 'Standard' ? '' : ` (${it.variant_label})`}${it.note ? ` [${it.note}]` : ''}`).join(', '); // BD-143
 
 function OrderCard({ order, right, urgent, pills, onOpen, children }: {
   order: OrderDetail;

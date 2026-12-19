@@ -6,6 +6,7 @@ import * as staffSessionModule from '../api/staffSession';
 import type { KitchenOrder } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
 import KitchenKdsPortal from '../portals/kds';
+import { KdsTicketCard } from '../portals/kds/KdsTicketCard';
 
 function makeKitchenOrder(overrides: Partial<KitchenOrder> = {}): KitchenOrder {
   return {
@@ -268,5 +269,18 @@ describe('Sector 7 — Kitchen KDS Zero-PII, 5s Undo Buffer & Telugu Cancel Sire
       await vi.advanceTimersByTimeAsync(6000);
     });
     expect(postSpy.mock.calls.filter(([p]) => String(p).endsWith('/transition'))).toEqual([]);
+  });
+});
+
+// BD-143 (owner 2026-12-19): a note for one dish shows under that dish on the kitchen screen
+describe('dish notes on the kitchen screen', () => {
+  it('shows a dish note under its dish, in big letters', () => {
+    const order = makeKitchenOrder({ note_withheld: false, items: [{ ...makeKitchenOrder().items[0]!, note: 'extra masala' }, { ...makeKitchenOrder().items[0]!, name: 'Butter Naan', name_te: null, note: null }] });
+    const noop = vi.fn();
+    render(<I18nProvider><KdsTicketCard order={order} nowMs={Date.parse('2026-12-12T12:05:00Z')} busy={false} packCountdownSec={null}
+      onAccept={noop} onStartCooking={noop} onRequestReject={noop} onStartPackCountdown={noop} onUndoPack={noop} onConfirmPackNow={noop} onFlagEmergency={noop} /></I18nProvider>);
+    const note = screen.getByText('extra masala');
+    expect(note.closest('li')!.textContent).toContain('Mutton Dum Biryani');
+    expect(screen.getAllByText(/extra masala/)).toHaveLength(1);
   });
 });

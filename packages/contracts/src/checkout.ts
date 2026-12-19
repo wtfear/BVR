@@ -52,8 +52,10 @@ export const CreateSessionResponseSchema = z.strictObject({
 // ---- #5
 export const MAX_CART_LINES = 30;
 export const MAX_LINE_QTY = 20;
+/** BD-143: a short request for one dish ("extra masala"), printed under it on the KOT and the bill. */
+export const MAX_DISH_NOTE = 60;
 export const CartBodySchema = z.strictObject({
-  items: z.array(z.strictObject({ variant_id: z.uuid(), qty: z.number().int().min(1).max(MAX_LINE_QTY) })).min(1).max(MAX_CART_LINES)
+  items: z.array(z.strictObject({ variant_id: z.uuid(), qty: z.number().int().min(1).max(MAX_LINE_QTY), note: freeText(MAX_DISH_NOTE).optional() })).min(1).max(MAX_CART_LINES)
     .refine((xs) => new Set(xs.map((x) => x.variant_id.toLowerCase())).size === xs.length, { message: 'duplicate variant_id' }),
   special_instructions: freeText(150).optional(),
 });
@@ -62,6 +64,8 @@ export const CartLineSchema = z.strictObject({
   item_id: z.uuid(), variant_id: z.uuid(), name: z.string(), name_te: z.string().nullable(), variant_label: z.string(),
   variant_label_te: z.string().nullable(), diet_type: z.enum(['VEG', 'NON_VEG', 'EGG']), qty: z.number().int().positive(),
   unit_price_paise: z.number().int().positive(), line_total_paise: z.number().int().positive(),
+  /** BD-143: the dish's own note, cleaned; absent when there is none. */
+  note: z.string().max(MAX_DISH_NOTE).optional(),
 });
 export type CartLine = z.infer<typeof CartLineSchema>;
 export const CheckoutSummarySchema = z.strictObject({

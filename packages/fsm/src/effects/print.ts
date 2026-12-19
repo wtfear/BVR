@@ -92,14 +92,20 @@ export async function queueSlip(tx: TxCtx, slips: SlipRenderer, r: SlipRequest):
     copy: printerRole === 'COUNTER_BILL' ? 'FALLBACK' : jobType === 'KOT_REPRINT' ? 'REPRINT' : 'ORIGINAL',
   };
   // the same slip with no free text: everything on it is the restaurant's own
-  const publicText = [slips.kot(jobType, { ...base, note: cancel ? null : '.' })];
+  // BD-143: dish notes are free text too; the restaurant's own slip carries none of them
+  const bare = { ...base, items: base.items.map((i) => ({ ...i, note: null })) };
+  const publicText = [slips.kot(jobType, { ...bare, note: cancel ? null : '.' })];
   const free = (cancel ? r.reason : o.note)?.trim() || null;
-  const draw = (text: string | null) => slips.kot(jobType, cancel ? { ...base, reason: text } : { ...base, note: text });
-  let withheld = free !== null && noteHoldsCustomerData(free, customer);
-  let payload = withheld ? '' : draw(free);
+  const dishNotes = cancel ? [] : base.items.map((i) => i.note).filter((n): n is string => typeof n === 'string' && n.trim() !== '');
+  const draw = (text: string | null, withNotes: boolean) => {
+    const v = withNotes ? base : bare;
+    return slips.kot(jobType, cancel ? { ...v, reason: text } : { ...v, note: text });
+  };
+  let withheld = [free, ...dishNotes].some((n) => n !== null && noteHoldsCustomerData(n, customer));
+  let payload = withheld ? '' : draw(free, true);
   // a long word broken over two lines can spell the name only once it is laid out
   if (!withheld && findCustomerData(payload, customer, publicText) !== null) withheld = true;
-  if (withheld) payload = draw(cancel ? REASON_WITHHELD : NOTE_WITHHELD);
+  if (withheld) payload = draw(cancel ? REASON_WITHHELD : NOTE_WITHHELD, false);
   return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload, publicText })), noteWithheld: withheld && !cancel };
 }
 
@@ -108,7 +114,10 @@ const int = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) ? 
 const rec = (v: unknown) => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
 function slipLines(items: unknown): Array<SlipLine & { totalPaise: number }> {
-  return (Array.isArray(items) ? items : []).map((x) => { const l = rec(x); return { qty: int(l['qty']), name: str(l['name']), variant: str(l['variant_label']), totalPaise: int(l['line_total_paise']) }; });
+  return (Array.isArray(items) ? items : []).map((x) => {
+    const l = rec(x);
+    return { qty: int(l['qty']), name: str(l['name']), variant: str(l['variant_label']), totalPaise: int(l['line_total_paise']), note: str(l['note']) || null }; // BD-143
+  });
 }
 
 /** The customer has paid: a reprinted bill must not send the rider to collect again (BD-76). */

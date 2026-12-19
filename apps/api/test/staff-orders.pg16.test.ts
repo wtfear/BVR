@@ -87,6 +87,14 @@ describe('#26 / #27 order reads (BD-R23)', () => {
     await note(`call ${p.phone.slice(3, 8)} ${p.phone.slice(8)} lakshmi devi`); // BD-59
     expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: true });
     expect((await get(p.order)).special_instructions).toContain('lakshmi devi');
+    // BD-143: a dish note is screened the same way; staff with the full view see it
+    await note('less spicy');
+    await h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', '"extra masala"') WHERE id = $1`, [p.order]);
+    expect((await kitchen()).items[0]!.note).toBe('extra masala');
+    await h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', '"give to lakshmi devi"') WHERE id = $1`, [p.order]);
+    expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: true });
+    expect((await kitchen()).items[0]!.note ?? null).toBeNull();
+    expect((await get(p.order)).items[0]!.note).toBe('give to lakshmi devi');
   });
 
   it('filters by status and IST date, pages newest first without repeats, and refuses bad queries', async () => {
