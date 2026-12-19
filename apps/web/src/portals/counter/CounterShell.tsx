@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
-import { BackIcon, CashIcon, DishIcon, ExitIcon, HistoryIcon, OrdersIcon, PrinterIcon } from '../../components/staff/icons';
+import { BackIcon, CashIcon, DishIcon, ExitIcon, HistoryIcon, OrdersIcon, PrinterIcon, RefreshIcon } from '../../components/staff/icons';
 import { NotificationBell } from '../../components/staff/NotificationBell';
 import { btn } from '../../components/staff/ui';
 import { plain, shopStateWords } from '../../components/staff/words';
@@ -72,7 +72,9 @@ export function CounterShell({ activeTab, children }: { activeTab: CounterTab; c
             </span>
           ) : null}
           <button type="button" onClick={refreshAll} aria-label="Refresh the Counter" title="Load the latest orders and menu" className={`${QUIET}text-royal-ivory`}>
-            Refresh
+            {/* An icon on phones so the header fits at 320 px (NFR §4); the word from tablet width up */}
+            <RefreshIcon size={20} />
+            <span className="hidden sm:inline">Refresh</span>
           </button>
           <NotificationBell scope="counter" />
           <button type="button" aria-label="Sign out" title={`Signed in as ${staff.name}`} onClick={() => void logout()} className={`${QUIET}text-royal-ivory`}>

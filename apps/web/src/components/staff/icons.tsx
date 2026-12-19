@@ -16,4 +16,5 @@ export const OrdersIcon = /*#__PURE__*/ line(['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M
 export const CashIcon = /*#__PURE__*/ line(['M3 7h18v10H3z', 'M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', 'M6.5 12h.01', 'M17.5 12h.01']);
 export const PrinterIcon = /*#__PURE__*/ line(['M7 8V3.5h10V8', 'M7 17H4V8.5h16V17h-3', 'M7 13.5h10v7H7z']);
 export const HistoryIcon = /*#__PURE__*/ line(['M4 5v4h4', 'M4.6 9A8.5 8.5 0 1 1 3.5 13', 'M12 8v4.5l3 2']);
+export const RefreshIcon = /*#__PURE__*/ line(['M20 12a8 8 0 1 1-2.4-5.7', 'M20 4v4.5h-4.5']);
 export const BackIcon = /*#__PURE__*/ line(['M15 5l-7 7 7 7']);

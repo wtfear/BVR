@@ -57,6 +57,9 @@ COPY --from=build /src/packages/db/migrations packages/db/migrations
 COPY --from=build /src/packages/fsm/package.json packages/fsm/
 COPY --from=build /src/packages/fsm/dist packages/fsm/dist
 # The dev seed CLI writes PIN-123456 accounts; it refuses production (BD-51), and it is not shipped at all.
+# Alpine security fixes released after the pinned base image (busybox CVE-2026-124747, HIGH, fixed in 1.38.0-r12;
+# Trivy in CI 2026-12-20). Only these packages, from the image's own Alpine branch; bump the base image to drop it.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
 # No package managers at runtime: nothing runs them, and the base image's bundled npm carried HIGH CVEs in its own
 # node-tar (Trivy 0.77.0, 2026-12-15). Removing npm, npx, corepack and yarn leaves only node.
 RUN rm -f packages/db/dist/cli/seed.js packages/db/dist/cli/seed.js.map packages/db/dist/cli/seed.d.ts \

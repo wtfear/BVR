@@ -68,7 +68,8 @@ describe('accessibility contract (NFR §4)', () => {
     await settle(riderSide.page);
     const rp = riderSide.page;
     found.delivery = [...await unnamed(rp), ...await lowContrast(rp, 7), ...await smallTargets(rp, 56)];
-    await rp.getByRole('button', { name: /handover|arrived|start|deliver/i }).first().click();
+    // BD-139 put "Start delivery" (no dialog) above the handover button, so this names the handover button itself
+    await rp.getByRole('button', { name: /handover/i }).first().click();
     await rp.getByRole('dialog').waitFor();
     await settle(rp);
     found['handover dialog'] = [...await unnamed(rp), ...await lowContrast(rp, 7), ...await smallTargets(rp, 56)];
