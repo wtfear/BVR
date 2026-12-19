@@ -16,25 +16,29 @@ const text = (raw: string) => raw.replace(COMMANDS, '').trimEnd().split('\n');
 const KOT_BUZZ = '\x1BB\x03\x02', CANCEL_BUZZ = '\x1BB\x05\x03', CUT = '\x1DVB\x00';
 
 const bill = (o: Partial<BillView> = {}): BillView => ({ // the NFR sample
-  displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', orderedAtMs: Date.UTC(2026, 11, 10, 14, 44), riderFirstName: 'Ravi', paymentMode: 'COD',
+  displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', orderedAtMs: Date.UTC(2026, 11, 10, 14, 44), paymentMode: 'COD',
   items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', totalPaise: 34000 }, { qty: 1, name: 'Butter Naan', variant: 'Standard', totalPaise: 4500 },
     { qty: 1, name: 'Thumbs Up 500ml', variant: 'Standard', totalPaise: 1300 }],
   subtotalPaise: 39800, packagingFeePaise: 0, deliveryFeePaise: 2500, taxableValuePaise: 40286, cgstPaise: 1007, sgstPaise: 1007, roundOffPaise: 0, totalPaise: 42300,
-  gstMode: 'INCLUSIVE', gstRateBps: 500, sacCode: '996331', note: 'Less spicy, extra raita',
-  customerName: 'Ramesh Kumar', customerPhone: '+919848012345', houseNo: '4-2-118', colonyOrStreet: 'Prakasham Bazar', landmark: 'Opp. SBI Main Branch',
+  gstMode: 'INCLUSIVE', gstRateBps: 500, sacCode: '996331', customerName: 'Ramesh Kumar', customerPhone: '+919848012345',
   merchant: { name: 'Nagaraju Restaurant', legalName: 'Nagaraju Restaurant', addressLine: 'Near Shivaji Statue, Nalgonda, TS 508001', phone: '+919000000000', gstin: '36XXXXX0000X1Z5', fssai: '13624000000000' },
   ...o,
 });
-// BD-143 (owner 2026-12-19, amends the NFR §6.1 line order only): the dishes and the money come first, then the
-// customer block (Customer, Address, Landmark, Note and its rule) just above the footer. Every frozen line is kept.
-function ownerOrder(sample: string[]): string[] {
-  const a = sample.filter((l) => !l.startsWith('(For Prepaid'));
-  const from = a.findIndex((l) => l.startsWith('Customer :'));
-  const to = a.findIndex((l) => l.startsWith('QTY ITEM')) - 1; // the rule above QTY ITEM closes the customer block
-  const block = a.slice(from, to + 1);
-  const rest = [...a.slice(0, from), ...a.slice(to + 1)];
-  const total = rest.findIndex((l) => l.startsWith('GRAND TOTAL'));
-  return [...rest.slice(0, total + 2), ...block, ...rest.slice(total + 2)];
+// BD-144 (owner 2026-12-19, amends NFR §6.1): GSTIN and FSSAI side by side; the customer and the masked phone on the
+// line under DIRECT DELIVERY; no address, landmark, note or rider (the rider app has them). Every other frozen line is
+// printed word for word.
+const sideBySide = (g: string, f: string) => [`${g}  ${f}`, `${g} ${f}`].find((x) => x.length <= 48)!;
+function billLayout(sample: string[]): string[] {
+  const a = sample.filter((l) => !l.startsWith('(For Prepaid') && !l.startsWith('Rider :'));
+  const customer = a.find((l) => l.startsWith('Customer :'))!;
+  const from = a.indexOf(customer);
+  const to = a.findIndex((l) => l.startsWith('QTY ITEM')) - 1; // the rule above QTY ITEM closed the customer block
+  const out = [...a.slice(0, from), ...a.slice(to + 1)];
+  const g = out.findIndex((l) => l.trim().startsWith('GSTIN:'));
+  const both = sideBySide(out[g]!.trim(), out[g + 1]!.trim());
+  out.splice(g, 2, ' '.repeat(Math.floor((48 - both.length) / 2)) + both);
+  out.splice(out.findIndex((l) => l.includes('DIRECT DELIVERY - TAX INVOICE')) + 1, 0, customer);
+  return out;
 }
 const kot = (o: Partial<KotView> = {}): KotView => ({
   displayCode: 'NLG-261210-042', areaTag: 'Ramagiri', atMs: Date.UTC(2026, 11, 10, 14, 44), copy: 'ORIGINAL', note: 'Less spicy, extra raita', reason: null,
@@ -44,7 +48,7 @@ const kot = (o: Partial<KotView> = {}): KotView => ({
 
 describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
   it('prints the frozen layout line for line (the "(For Prepaid …)" line is an annotation)', () => {
-    expect(text(slips.bill(bill()))).toEqual(ownerOrder(A));
+    expect(text(slips.bill(bill()))).toEqual(billLayout(A));
   });
 
   it('a prepaid order says PREPAID UPI - DO NOT COLLECT and never names an amount to collect', () => {
@@ -76,30 +80,22 @@ describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
     expect(t).toContain('GSTIN: NOT SET');
   });
 
-  it('only the first five digits of the customer phone are printed, as in the frozen sample', () => {
-    const raw = slips.bill(bill());
-    expect(raw).toContain('(+91 98480 XXXXX)');
-    expect(raw).not.toContain('12345');
+  it('prints the customer and only the first five phone digits under DIRECT DELIVERY; no address, landmark, note or rider (BD-144)', () => {
+    const t = text(slips.bill(bill()));
+    expect(t[t.findIndex((l) => l.includes('DIRECT DELIVERY - TAX INVOICE')) + 1]).toBe('Customer : Ramesh Kumar (+91 98480 XXXXX)');
+    expect(t.join('\n')).not.toMatch(/Address {2}:|Landmark :|Note {5}:|Rider :|12345/);
   });
-
-  it('a house number already written with "H.No" is not prefixed twice; no rider or note prints no such line', () => {
-    const t = text(slips.bill(bill({ houseNo: 'H.No 4-2-118', riderFirstName: null, note: null })));
-    expect(t).toContain('Address  : H.No 4-2-118, Prakasham Bazar');
-    expect(t.some((l) => l.startsWith('Rider') || l.startsWith('Note '))).toBe(false);
+  it('GSTIN and FSSAI share one line; a value too long for that goes on two lines (BD-144)', () => {
+    expect(text(slips.bill(bill()))[4]).toBe('GSTIN: 36XXXXX0000X1Z5 FSSAI Lic: 13624000000000');
+    const t = text(slips.bill(bill({ merchant: { ...bill().merchant, gstin: '', fssai: '' } })));
+    expect(t[4]!.trim()).toBe('GSTIN: NOT SET  FSSAI Lic: NOT SET');
+    const long = text(slips.bill(bill({ merchant: { ...bill().merchant, fssai: '1362400000000099999' } })));
+    expect(long.slice(4, 6).map((l) => l.trim())).toEqual(['GSTIN: 36XXXXX0000X1Z5', 'FSSAI Lic: 1362400000000099999']);
   });
 });
 
 describe('Layout B — BILL OF SUPPLY (NFR §6.2)', () => {
   const b = (gstMode: BillView['gstMode'], o: Partial<BillView> = {}) => text(slips.bill(bill({ gstMode, cgstPaise: 0, sgstPaise: 0, taxableValuePaise: 42300, ...o })));
-  // BD-138 f: an address given only as a map pin prints no empty "H.No , " and no blank landmark
-  it('a map-pin address prints "Map pin - see rider app" and only the words that were typed', () => {
-    const t = text(slips.bill(bill({ houseNo: '', colonyOrStreet: '', landmark: '', areaTag: 'Map pin' })));
-    expect(t).toContain('Address  : Map pin - see rider app');
-    expect(t.join('\n')).not.toMatch(/H\.No|Landmark :/);
-    const some = text(slips.bill(bill({ houseNo: '', colonyOrStreet: 'Ramagiri', landmark: '' })));
-    expect(some).toContain('Address  : Ramagiri');
-    expect(some.join('\n')).not.toMatch(/H\.No|Landmark :/);
-  });
   it('COMPOSITION: the declaration and the GSTIN, no tax lines', () => {
     const t = b('COMPOSITION');
     expect(t.map((l) => l.trim()).join(' ')).toContain('DIRECT DELIVERY - BILL OF SUPPLY');
@@ -173,7 +169,7 @@ describe('bill style, copies and channel QR (BD-142)', () => {
     expect(raw).toContain(BIG(A.find((l) => l.includes('NAGARAJU RESTAURANT'))!));
     expect(raw).toContain(BIG(A.find((l) => l.includes('Chicken Dum Biryani'))!));
     expect(raw).toContain(BIG(A.find((l) => l.includes('Butter Naan'))!));
-    expect(text(raw)).toEqual(ownerOrder(A));
+    expect(text(raw)).toEqual(billLayout(A));
   });
   it('prints as many copies as set, each cut; a reprint is always one', () => {
     const one = slips.bill(bill());
@@ -197,35 +193,31 @@ describe('bill style, copies and channel QR (BD-142)', () => {
   });
 });
 
-// BD-143 (owner 2026-12-19): "extra masala" belongs to one dish, so it prints right under that dish
-describe('dish notes and the dishes above the address (BD-143)', () => {
+// BD-143/BD-144 (owner 2026-12-19): a dish note prints beside its dish, in brackets; the kitchen slip is food only
+describe('dish notes beside the dish (BD-143, BD-144)', () => {
   const withNote = { items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', totalPaise: 34000, note: 'extra masala' }, { qty: 1, name: 'Butter Naan', variant: 'Standard', totalPaise: 4500 }] };
-  it('the bill lists the dishes and the money before the customer and the address', () => {
-    const t = text(slips.bill(bill()));
-    const at = (s: string) => t.findIndex((l) => l.startsWith(s));
-    expect(at('QTY ITEM')).toBeLessThan(at('Customer :'));
-    expect(at('GRAND TOTAL')).toBeLessThan(at('Address  :'));
-    expect(at('Note     :')).toBeLessThan(at('       Thank you'));
+  it('the bill prints the note in brackets on the dish line, in the same big letters', () => {
+    const raw = slips.bill(bill(withNote));
+    expect(raw).toContain('\x1BE\x01\x1D!\x01 1  Chicken Dum Biryani [Full] (extra     340.00\x1D!\x00\x1BE\x00\n');
+    expect(raw).toContain('\x1BE\x01\x1D!\x01    masala)\x1D!\x00\x1BE\x00\n');
+    expect(text(raw).join('\n')).not.toContain('Note:');
   });
-  it('the bill prints a dish note on the line under its dish', () => {
-    const t = text(slips.bill(bill(withNote)));
-    const dish = t.findIndex((l) => l.includes('Chicken Dum Biryani'));
-    expect(t[dish + 1]).toBe('    Note: extra masala');
-    expect(t[dish + 2]).toContain('Butter Naan');
-  });
-  it('the kitchen slip prints it in bold under the dish and its size', () => {
-    const raw = slips.kot('KOT_SLIP', kot({ items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', note: 'extra masala' }, { qty: 2, name: 'Butter Naan', variant: 'Standard' }] }));
+  it('the kitchen slip prints it in brackets beside the dish name, then the size', () => {
+    const raw = slips.kot('KOT_SLIP', kot({ note: null, items: [{ qty: 1, name: 'Chicken Dum Biryani', variant: 'Full', note: 'extra masala' }, { qty: 2, name: 'Butter Naan', variant: 'Standard' }] }));
     const t = text(raw);
     const dish = t.findIndex((l) => l.includes('CHICKEN DUM BIRYANI'));
-    expect(t.slice(dish + 1, dish + 3)).toEqual(['     >>> [FULL] <<<', '     Note: extra masala']);
-    expect(raw).toContain('\x1BE\x01     Note: extra masala\x1BE\x00\n');
-    expect(t[dish + 3]).toContain('BUTTER NAAN');
+    expect(t[dish]).toBe(' 1   CHICKEN DUM BIRYANI (EXTRA MASALA)');
+    expect(raw).toContain('\x1BE\x01\x1D!\x01 1   CHICKEN DUM BIRYANI (EXTRA MASALA)\x1D!\x00\x1BE\x00\n');
+    expect(t[dish + 1]).toBe('     >>> [FULL] <<<');
+    expect(t[dish + 2]).toContain('BUTTER NAAN');
+    expect(t.join('\n')).not.toContain('SPECIAL NOTE');
   });
-  it('a long dish note wraps under the dish and nothing is lost', () => {
+  it('a long dish note wraps with the dish name and nothing is lost', () => {
     const long = 'please make it extra spicy with more masala and no coriander at all';
-    const t = text(slips.kot('KOT_SLIP', kot({ items: [{ qty: 1, name: 'Butter Naan', variant: 'Standard', note: long }] })));
-    const lines = t.filter((l) => /^ {5}(Note: | {6})/.test(l)).map((l) => l.trim().replace(/^Note: /, ''));
-    expect(lines.join(' ')).toBe(long);
+    const t = text(slips.kot('KOT_SLIP', kot({ note: null, items: [{ qty: 1, name: 'Butter Naan', variant: 'Standard', note: long }] })));
+    const from = t.findIndex((l) => l.includes('BUTTER NAAN'));
+    const to = t.findIndex((l, n) => n > from && l.startsWith('-'));
+    expect(t.slice(from, to).map((l) => l.trim()).join(' ')).toBe(` 1   BUTTER NAAN (${long.toUpperCase()})`.trim());
     expect(t.every((l) => l.length <= 48)).toBe(true);
   });
 });
@@ -240,7 +232,7 @@ describe('print_slip_config (BD-75)', () => {
 
   it('the bill takes its header, address, phone, footer and support line from it; the legal name and the statutory lines stay', () => {
     const t = text(slips.bill(bill({ template: tpl })));
-    expect(t.slice(1, 7).map((l) => l.trim())).toEqual(['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower, Nalgonda', 'Call 90000 00000', 'GSTIN: 36XXXXX0000X1Z5', 'FSSAI Lic: 13624000000000']);
+    expect(t.slice(1, 6).map((l) => l.trim())).toEqual(['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower, Nalgonda', 'Call 90000 00000', 'GSTIN: 36XXXXX0000X1Z5 FSSAI Lic: 13624000000000']);
     expect(t.slice(-3).map((l) => l.trim())).toEqual(['Come again', 'Parcels till 11 PM', 'Support: help.example.in']);
     for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'COD - COLLECT RS. 423.00', 'CGST @ 2.5%', 'SGST @ 2.5%', 'Taxable Value', 'SAC : 996331']) expect(t.join('\n')).toContain(s);
   });
@@ -248,12 +240,6 @@ describe('print_slip_config (BD-75)', () => {
   it('a legal name that differs from the trade name is printed under it even without a config (the invoice names the supplier)', () => {
     const t = text(slips.bill(bill({ merchant: { ...bill().merchant, legalName: 'Nagaraju Foods LLP' } })));
     expect(t.slice(1, 3).map((l) => l.trim())).toEqual(['NAGARAJU RESTAURANT', 'Nagaraju Foods LLP']);
-  });
-
-  it('the note and the landmark can be hidden on the bill', () => {
-    const t = text(slips.bill(bill({ template: { show_note: false, show_landmark: false } }))).join('\n');
-    expect(t).not.toMatch(/Note {5}:|Landmark :/);
-    expect(t).toContain('Address  : H.No 4-2-118');
   });
 
   it('the KOT takes title, footer, buzzer and copies; a reprint is one copy and a cancel slip is never changed', () => {
@@ -287,9 +273,9 @@ describe('the byte builder on its own', () => {
 describe('every slip', () => {
   const hostile = 'a\x1B\x1D\x10\x00\x9B\tb తెలుగు';
   const all = (t: string): Array<[string, string]> => [
-    ['ORDER_BILL', slips.bill(bill({ areaTag: t, riderFirstName: t, note: t, customerName: t, houseNo: t, colonyOrStreet: t, landmark: t, sacCode: t, displayCode: t,
-      items: [{ qty: 20, name: t, variant: t, totalPaise: 500_000_00 }], merchant: { name: t, legalName: `${t}2`, addressLine: t, phone: t, gstin: t, fssai: t } }))],
-    ['KOT_SLIP', slips.kot('KOT_SLIP', kot({ areaTag: t, note: t, displayCode: t, items: [{ qty: 20, name: t, variant: t }] }))],
+    ['ORDER_BILL', slips.bill(bill({ areaTag: t, sacCode: t, displayCode: t, customerName: t,
+      items: [{ qty: 20, name: t, variant: t, totalPaise: 500_000_00, note: t }], merchant: { name: t, legalName: `${t}2`, addressLine: t, phone: t, gstin: t, fssai: t } }))],
+    ['KOT_SLIP', slips.kot('KOT_SLIP', kot({ areaTag: t, note: t, displayCode: t, items: [{ qty: 20, name: t, variant: t, note: t }] }))],
     ['KOT_REPRINT', slips.kot('KOT_REPRINT', kot({ copy: 'FALLBACK', areaTag: t, note: t, items: [{ qty: 20, name: t, variant: t }] }))],
     ['KOT_CANCEL_SLIP', slips.kot('KOT_CANCEL_SLIP', kot({ reason: t, areaTag: t, items: [{ qty: 20, name: t, variant: t }] }))],
   ];

@@ -30,13 +30,16 @@ const dishNote = (order: string, text: string) => h.q(`UPDATE orders SET items_s
 const noPii = (raw: string, p: Placed) => { for (const s of [p.phone.slice(3), 'LAKSHMI', 'PRAKASHAM', 'SBI']) expect(raw.toUpperCase()).not.toContain(s); };
 
 describe('KOT_SLIP', () => {
-  it('holds the order, the area, the dishes and the note, and nothing about the customer', async () => {
+  // BD-144 (owner): the kitchen slip is food only; the order note stays with the Counter
+  it('holds the order, the area and the dishes with their notes, and nothing about the customer or the order note', async () => {
     const p = await placedOrder(h);
-    await note(p.order, 'Less spicy, extra raita');
+    await note(p.order, 'Ring the bell twice');
+    await dishNote(p.order, 'extra masala');
     const r = await accept(p.order);
     const raw = await slip(p.order, 'KOT_SLIP');
     const code = (await h.q<{ c: string }>('SELECT display_code AS c FROM orders WHERE id = $1', [p.order])).rows[0]!.c;
-    for (const s of [code, 'RAMAGIRI', 'CHICKEN DUM BIRYANI', '>>> [FULL] <<<', 'Less spicy, extra raita', 'ORIGINAL KOT']) expect(raw).toContain(s);
+    for (const s of [code, 'RAMAGIRI', 'CHICKEN DUM BIRYANI (EXTRA MASALA)', '>>> [FULL] <<<', 'ORIGINAL KOT']) expect(raw).toContain(s);
+    expect(raw.toUpperCase()).not.toMatch(/RING THE BELL|SPECIAL NOTE/);
     noPii(raw, p);
     expect(raw).not.toMatch(/\d\.\d\d/); // zero prices
     expect(r.alerts.map((a) => a.what)).not.toContain('KOT_NOTE_WITHHELD');
@@ -45,9 +48,9 @@ describe('KOT_SLIP', () => {
   it.each([
     ['the phone', (p: Placed) => `call ${p.phone.slice(3, 8)} ${p.phone.slice(8)}`], ['the phone broken up by words', (p: Placed) => `${p.phone.slice(3, 8)} and then ${p.phone.slice(8)}`], ['the name', () => 'for lakshmi devi'], ['the landmark', () => 'come to SBI main branch'],
     ['the name at the end of a word too long for one line', () => `${'x'.repeat(44)}lakshmi devi`],
-  ])('a note with %s is withheld, the order still goes to the kitchen and the Counter is told', async (_w, text) => {
+  ])('a dish note with %s is withheld, the order still goes to the kitchen and the Counter is told', async (_w, text) => {
     const p = await placedOrder(h);
-    await note(p.order, text(p));
+    await dishNote(p.order, text(p));
     const r = await accept(p.order);
     expect(r.status).toBe('KOT_PREPARING');
     const raw = await slip(p.order, 'KOT_SLIP');
@@ -56,18 +59,16 @@ describe('KOT_SLIP', () => {
     expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
   });
 
-  // BD-143: a note for one dish prints under it, and is screened like the order note (BD-59)
-  it('a dish note prints under its dish on the kitchen slip and the bill', async () => {
+  // BD-143/BD-144: a note for one dish prints in brackets beside it, and is screened (BD-59)
+  it('a dish note prints beside its dish on the kitchen slip and the bill', async () => {
     const p = await placedOrder(h);
     await dishNote(p.order, 'extra masala');
     expect((await accept(p.order)).alerts.map((a) => a.what)).not.toContain('KOT_NOTE_WITHHELD');
-    const kotText = (await slip(p.order, 'KOT_SLIP')).split('\n');
-    const dish = kotText.findIndex((l) => l.includes('CHICKEN DUM BIRYANI'));
-    expect(kotText.slice(dish + 1, dish + 4).join('\n')).toContain('Note: extra masala');
+    expect(await slip(p.order, 'KOT_SLIP')).toContain(' 1   CHICKEN DUM BIRYANI (EXTRA MASALA)');
     const q = await placedOrder(h); // the bill is printed at dispatch
     await dishNote(q.order, 'extra masala');
     await dispatch(h, q.order, RIDER, COUNTER);
-    expect(await slip(q.order, 'ORDER_BILL')).toContain('    Note: extra masala');
+    expect(await slip(q.order, 'ORDER_BILL')).toContain('Chicken Dum Biryani [Full] (extra');
   });
   it('a dish note naming the customer is withheld with every note, the order still goes and the Counter is told', async () => {
     const p = await placedOrder(h);
@@ -77,7 +78,7 @@ describe('KOT_SLIP', () => {
     expect(r.status).toBe('KOT_PREPARING');
     const raw = await slip(p.order, 'KOT_SLIP');
     expect(raw).toContain('NOTE WITHHELD - ASK COUNTER');
-    expect(raw).not.toContain('Note: ');
+    expect(raw.toUpperCase()).not.toMatch(/\(FOR |LESS SPICY/);
     noPii(raw, p);
     expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
   });
@@ -87,25 +88,28 @@ describe('KOT_SLIP', () => {
       `delivery_address_json = delivery_address_json || jsonb_build_object('house_no', right(display_code, 3))`]) {
       const p = await placedOrder(h);
       await h.q(`UPDATE orders SET ${set} WHERE id = $1`, [p.order]);
-      await note(p.order, 'no onion');
+      await dishNote(p.order, 'no onion');
       expect((await accept(p.order)).status, set).toBe('KOT_PREPARING');
-      expect(await slip(p.order, 'KOT_SLIP'), set).toContain('no onion');
+      expect(await slip(p.order, 'KOT_SLIP'), set).toContain('(NO ONION)');
     }
   });
 });
 
 describe('ORDER_BILL', () => {
-  it('prints the frozen money, the merchant identity, the rider first name and a masked phone', async () => {
+  // BD-144 (owner): the customer's name and masked phone only; no address, note or rider (the rider app has them)
+  it('prints the frozen money, the merchant identity and the customer with a masked phone; no address, note or rider', async () => {
     const p = await placedOrder(h);
+    await note(p.order, 'Ring the bell twice');
     await dispatch(h, p.order, RIDER, COUNTER);
     const raw = await slip(p.order, 'ORDER_BILL');
     const o = (await h.q<{ total_paise: number; cgst_paise: number }>('SELECT total_paise, cgst_paise FROM orders WHERE id = $1', [p.order])).rows[0]!;
     const rs = (n: number) => `${Math.trunc(n / 100)}.${String(n % 100).padStart(2, '0')}`;
     for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'GSTIN: 36ABCDE1234F1Z5', 'FSSAI Lic: 13624000000000', 'SAC : 996331', 'PREPAID UPI - DO NOT COLLECT',
-      'Lakshmi Devi (+91 ', 'XXXXX)', 'H.No 4-2, Prakasham Bazar', 'Landmark : SBI Main Branch', `RS. ${rs(o.total_paise)}`, rs(o.cgst_paise), 'CGST @ 2.5%', 'Support: localhost:5173']) expect(raw).toContain(s);
+      'Customer : Lakshmi Devi (+91 ', 'XXXXX)', `RS. ${rs(o.total_paise)}`, rs(o.cgst_paise), 'CGST @ 2.5%', 'Support: localhost:5173']) expect(raw).toContain(s);
     const rider = (await h.q<{ name: string }>('SELECT name FROM staff_users WHERE phone_e164 = $1', [RIDER])).rows[0]!.name;
-    expect(raw).toContain(`Rider : ${rider.split(' ')[0]}\n`);
-    expect(raw).not.toContain(p.phone.slice(-5));
+    expect(raw).not.toContain(rider.split(' ')[0]!);
+    for (const s of [p.phone.slice(-5), 'Prakasham', 'SBI', '"4-2"', 'H.No']) expect(raw).not.toContain(s);
+    expect(raw).not.toMatch(/Address {2}:|Landmark :|Rider :|Ring the bell/);
     expect((await job(p.order, 'ORDER_BILL')).printer_role).toBe('COUNTER_BILL');
   });
 });

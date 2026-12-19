@@ -19,6 +19,14 @@ describe('the customer note (screened before it reaches the slip)', () => {
     ['the address label', 'pack like home food'], ['the area, which every KOT prints anyway', 'Ramagiri style'], ['nine digits of the phone', '984801234'], ['nothing', ''],
   ])('is printed when it holds %s', (_w, note) => expect(noteHoldsCustomerData(note, c)).toBe(false));
 
+  // BD-144: a word too long for one KOT line is cut mid-word, which could split a name hidden inside it
+  it('a name hidden in a word too long for one printed line is withheld; a shorter run-together word is not', () => {
+    expect(noteHoldsCustomerData(`${'x'.repeat(44)}lakshmi devi`, c)).toBe(true);
+    expect(noteHoldsCustomerData(`${'x'.repeat(40)}prakashambazar`, c)).toBe(true);
+    expect(noteHoldsCustomerData(`${'x'.repeat(44)} less spicy`, c)).toBe(false);
+    expect(noteHoldsCustomerData('lakshmidevishree style', c)).toBe(false);
+  });
+
   it('"Pal" does not match "Palak Paneer" but does match "for Pal"', () => {
     expect(noteHoldsCustomerData('extra palak paneer', of('Pal'))).toBe(false);
     expect(noteHoldsCustomerData('for Pal', of('Pal'))).toBe(true);

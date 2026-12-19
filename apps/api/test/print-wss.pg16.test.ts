@@ -414,7 +414,7 @@ describe('end to end with tools/mock-printer: which printer gets what (BD-75)', 
         await setting('merchant_legal', { ...before, fssai_number: '13624012000123', gstin: '36ABCDE1234F1Z5', address_line: 'Clock Tower\u001B@, Nalgonda' });
         await setting('print_slip_config', { bill: { header_name: 'Bangaru Vakili', footer_lines: ['Come again soon'] }, kot: { title: 'BANGARU KITCHEN', footer_line: 'CHECK SPICE LEVEL', buzzer: { beeps: 4, length: 2 } } });
         const p2 = await placedOrder(h);
-        await h.q('UPDATE orders SET special_instructions = $2 WHERE id = $1', [p2.order, 'call Lakshmi Devi']);
+        await h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', '"call Lakshmi Devi"') WHERE id = $1`, [p2.order]); // a dish note (BD-144: the order note is not on the KOT)
         await accept(p2.order);
         await printedJob(p2.order, 'KOT_SLIP');
         await assign(p2.order);

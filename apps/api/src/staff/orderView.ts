@@ -61,12 +61,12 @@ const common = (r: Row) => ({
 });
 
 function kitchenView(r: Row): KitchenOrder {
-  const note = r.special_instructions;
   const items = r.items.map(line);
   const customer = customerDataOf({ name: r.customer_name, phone: r.customer_phone_e164, address: r.address, areaTag: r.area_tag });
-  // BD-59 + BD-143: the order note and every dish note are screened together; one that names the customer withholds all
-  const withheld = [note, ...items.map((i) => i.note)].some((n) => n !== null && noteHoldsCustomerData(n, customer));
-  return { ...common(r), special_instructions: withheld ? null : note, note_withheld: withheld, items: withheld ? items.map((i) => ({ ...i, note: null })) : items } as KitchenOrder;
+  // BD-144 (owner): the kitchen sees food only, so the order note stays with the Counter. BD-59 + BD-143: the dish notes
+  // are screened together; one that names the customer withholds them all
+  const withheld = items.some((i) => i.note !== null && noteHoldsCustomerData(i.note, customer));
+  return { ...common(r), special_instructions: null, note_withheld: withheld, items: withheld ? items.map((i) => ({ ...i, note: null })) : items } as KitchenOrder;
 }
 
 function fullView(r: Row): OrderDetail {

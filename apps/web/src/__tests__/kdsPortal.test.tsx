@@ -274,13 +274,13 @@ describe('Sector 7 — Kitchen KDS Zero-PII, 5s Undo Buffer & Telugu Cancel Sire
 
 // BD-143 (owner 2026-12-19): a note for one dish shows under that dish on the kitchen screen
 describe('dish notes on the kitchen screen', () => {
-  it('shows a dish note under its dish, in big letters', () => {
+  it('shows a dish note in brackets beside its dish (BD-144)', () => {
     const order = makeKitchenOrder({ note_withheld: false, items: [{ ...makeKitchenOrder().items[0]!, note: 'extra masala' }, { ...makeKitchenOrder().items[0]!, name: 'Butter Naan', name_te: null, note: null }] });
     const noop = vi.fn();
     render(<I18nProvider><KdsTicketCard order={order} nowMs={Date.parse('2026-12-12T12:05:00Z')} busy={false} packCountdownSec={null}
       onAccept={noop} onStartCooking={noop} onRequestReject={noop} onStartPackCountdown={noop} onUndoPack={noop} onConfirmPackNow={noop} onFlagEmergency={noop} /></I18nProvider>);
-    const note = screen.getByText('extra masala');
-    expect(note.closest('li')!.textContent).toContain('Mutton Dum Biryani');
+    const dish = screen.getByText(/Mutton Dum Biryani \(extra masala\)/);
+    expect(dish.tagName).toBe('SPAN');
     expect(screen.getAllByText(/extra masala/)).toHaveLength(1);
   });
 });

@@ -151,14 +151,12 @@ export function KdsTicketCard({
                 <div className="flex min-w-0 items-start gap-2.5">
                   {diet ? <FssaiIcon dietType={diet} size={20} className="mt-1.5" /> : null}
                   <span className="telugu-leading text-[22px] font-bold leading-snug text-dark-espresso tabular-nums">
-                    {item.qty}× {itemName}
+                    {item.qty}× {itemName}{item.note ? ` (${item.note})` : ''}
                   </span>
                 </div>
                 <span className="shrink-0 rounded-full bg-champagne-gold px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-dark-espresso">
                   [{variantName}]
                 </span>
-                {/* BD-143: this dish's own note, already screened by the server like the order note */}
-                {item.note ? <p className="m-0 w-full rounded-md bg-[#F7F0DE] px-3 py-1.5 text-[20px] font-bold text-rust-brown">{item.note}</p> : null}
               </li>
             );
           })}

@@ -19,6 +19,7 @@ function rupees(paise: number): string {
   const a = Math.abs(paise);
   return `${paise < 0 ? '-' : ''}${Math.trunc(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
+const phoneMasked = (e164: string) => { const m = /^\+91(\d{5})\d{5}$/.exec(e164); return m ? `+91 ${m[1]} XXXXX` : 'XXXXX'; };
 const amount = (label: string, value: string) => label.padEnd(COLUMNS - value.length) + value;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -30,7 +31,6 @@ function ist(ms: number): { day: string; month: string; time: string } {
 
 const phoneText = (e164: string) => { const m = /^\+91(\d{5})(\d{5})$/.exec(e164); return m ? `+91 ${m[1]} ${m[2]}` : t(e164); };
 /** Only the first five digits, as the frozen sample prints it: paper slips get lost; the rider's app has the number. */
-const phoneMasked = (e164: string) => { const m = /^\+91(\d{5})\d{5}$/.exec(e164); return m ? `+91 ${m[1]} XXXXX` : 'XXXXX'; };
 /** A single-portion item prints without its variant on every slip (PRD:L123, BD-R26). */
 const isStandard = (variant: string) => variant === '' || /^standard$/i.test(variant);
 
@@ -55,16 +55,23 @@ function bill(v: BillView, supportHost: string): string {
   p.lines(centred(c.address_line ?? m.addressLine)).lines(centred(c.phone_line ?? `Phone: ${phoneText(m.phone)}`));
   // Layout A always carries the GSTIN; Layout B only COMPOSITION, and only when set (NFR:L188)
   const gstin = t(m.gstin);
-  if (taxInvoice || (v.gstMode === 'COMPOSITION' && gstin !== '')) p.lines(at(10, `GSTIN: ${gstin || 'NOT SET'}`));
-  p.lines(at(9, `FSSAI Lic: ${t(m.fssai) || 'NOT SET'}`)).rule('-');
+  const fssai = `FSSAI Lic: ${t(m.fssai) || 'NOT SET'}`;
+  if (taxInvoice || (v.gstMode === 'COMPOSITION' && gstin !== '')) {
+    // BD-144 (owner): GSTIN and FSSAI side by side; two lines only when they cannot fit in 48 columns
+    const g = `GSTIN: ${gstin || 'NOT SET'}`;
+    const both = [`${g}  ${fssai}`, `${g} ${fssai}`].find((x) => x.length <= COLUMNS);
+    p.lines(both === undefined ? [...at(10, g), ...at(9, fssai)] : [centre(both)]);
+  } else p.lines(at(9, fssai));
+  p.rule('-');
   p.line(' '.repeat(10) + (taxInvoice ? 'DIRECT DELIVERY - TAX INVOICE' : 'DIRECT DELIVERY - BILL OF SUPPLY'), { bold: true });
+  // BD-144 (owner): the customer and the masked phone under DIRECT DELIVERY; no address, note or rider on paper
+  p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
   if (v.gstMode === 'COMPOSITION') p.lines(centred('Composition Taxable Person - Not Eligible to Collect Tax on Supplies'));
   p.rule('-');
 
   const d = ist(v.orderedAtMs);
   p.lines(pair(`Order : ${t(v.displayCode)}`, `Date: ${d.day}-${d.month} ${d.time}`));
   p.lines(pair(`Area  : ${t(v.areaTag).toUpperCase()}`, `SAC : ${t(v.sacCode)}`), { bold: true });
-  if (v.riderFirstName !== null) p.lines(field('Rider : ', t(v.riderFirstName)));
   p.rule('-').rule('*');
   const box = (s: string) => `*       ${s}`.padEnd(COLUMNS - 1) + '*';
   if (v.paymentMode === 'COD' && v.codPaid === true) p.line(box('COD - PAID - DO NOT COLLECT'), { bold: true, invert: true });
@@ -72,14 +79,13 @@ function bill(v: BillView, supportHost: string): string {
   else p.line(box('PREPAID UPI - DO NOT COLLECT'), { bold: true, invert: true });
   p.rule('*').rule('-');
 
-  // BD-143 (owner): the dishes and the money first, the customer block after the grand total
+  // BD-144 (owner): no customer block; the dishes follow the payment box
   p.line(amount('QTY ITEM', 'AMOUNT')).rule('-');
   for (const i of v.items) {
     const price = rupees(i.totalPaise);
-    const name = wrap(`${t(i.name)}${isStandard(t(i.variant)) ? '' : ` [${t(i.variant)}]`}`, COLUMNS - 4 - price.length - 1);
+    const name = wrap(`${t(i.name)}${isStandard(t(i.variant)) ? '' : ` [${t(i.variant)}]`}${noteText(i.note)}`, COLUMNS - 4 - price.length - 1); // BD-144: note beside
     p.line(amount(`${String(i.qty).padStart(2)}  ${name[0]}`, price), { bold: true, tall: true }); // BD-142: dishes in big letters
     for (const rest of name.slice(1)) p.line(`    ${rest}`, { bold: true, tall: true });
-    p.lines(dishNote(i.note, 4)); // BD-143
   }
   p.rule('-').line(amount('Item Subtotal', rupees(v.subtotalPaise)));
   if (v.packagingFeePaise > 0) p.line(amount('Packaging Fee', rupees(v.packagingFeePaise)));
@@ -94,15 +100,6 @@ function bill(v: BillView, supportHost: string): string {
   }
   p.rule('=').line(amount(total, `RS. ${rupees(v.totalPaise)}`), { bold: true }).rule('=');
 
-  const house = t(v.houseNo);
-  p.lines(field('Customer : ', `${t(v.customerName)} (${phoneMasked(v.customerPhone)})`));
-  // BD-138 f: an address given as a map pin may have no words; print only what was typed, never "H.No , "
-  const words = [house === '' ? '' : `${/^h\.?\s?no\b/i.test(house) ? '' : 'H.No '}${house}`, t(v.colonyOrStreet)].filter((w) => w !== '');
-  p.lines(field('Address  : ', words.length > 0 ? words.join(', ') : 'Map pin - see rider app'));
-  if (c.show_landmark !== false && t(v.landmark) !== '') p.lines(field('Landmark : ', t(v.landmark)));
-  const note = v.note === null || c.show_note === false ? '' : t(v.note);
-  if (note !== '') p.lines(field('Note     : ', note));
-  p.rule('-');
   if (c.footer_lines) for (const l of c.footer_lines) p.lines(centred(l));
   else p.lines(at(7, 'Thank you for ordering direct!'));
   p.lines(at(4, `Support: ${t(c.support_url ?? supportHost)}`));
@@ -114,12 +111,8 @@ function bill(v: BillView, supportHost: string): string {
 }
 
 const upper = (s: string) => t(s).toUpperCase();
-/** BD-143: a dish's own note, under the dish, indented; continuation lines line up under the words. */
-function dishNote(note: string | null | undefined, indent: number): string[] {
-  const n = note == null ? '' : t(note);
-  if (n === '') return [];
-  return wrap(n, COLUMNS - indent - 6).map((s, k) => `${' '.repeat(indent)}${k === 0 ? 'Note: ' : '      '}${s}`);
-}
+/** BD-143/BD-144: a dish's own note, printed in brackets right after the dish name. */
+const noteText = (note: string | null | undefined) => { const n = note == null ? '' : t(note); return n === '' ? '' : ` (${n})`; };
 
 function kot(type: KotJobType, v: KotView): string {
   const p = new EscPos();
@@ -150,9 +143,9 @@ function kot(type: KotJobType, v: KotView): string {
   else p.lines(pair(area, `Copy: ${v.copy === 'REPRINT' ? 'REPRINT KOT' : 'ORIGINAL KOT'}`), { bold: true });
   p.rule('-').line('QTY  ITEM & PORTION VARIANT').rule('-');
   for (const i of v.items) {
-    p.lines(wrap(itemName(i.name), COLUMNS - 5).map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
+    // BD-144 (owner): the dish note in brackets beside the dish name
+    p.lines(wrap(`${itemName(i.name)}${noteText(i.note).toUpperCase()}`, COLUMNS - 5).map((s, n) => (n === 0 ? `${String(i.qty).padStart(2)}   ${s}` : `     ${s}`)), { bold: true, tall: true });
     if (!isStandard(t(i.variant))) p.line(`     >>> [${upper(i.variant)}] <<<`, { bold: true });
-    p.lines(dishNote(i.note, 5), { bold: true }); // BD-143
   }
   p.rule('-');
   const note = v.note === null ? '' : t(v.note);

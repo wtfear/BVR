@@ -935,3 +935,11 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S4 Inputs | PASS | Strict body: `note` is free text ≤ 60 (the contract's `freeText`), a number or 61 letters is 400 (`checkout.pg16`); the server cleans it with `sanitizeFreeText` (control bytes, tabs, runs of spaces) and the slip writer passes it through `toThermalAscii`, so no printer command can be smuggled in (escpos byte allow-list test in `slips.test`). |
 | S2 PII on KOT | PASS | Dish notes are screened with the order note (BD-59): a dish note naming the customer withholds every note on the KOT and the kitchen view, the order still goes, the Counter is alerted (`slips.pg16`, `staff-orders.pg16`). The public receipt (`?t=`) shows no notes (G2 unchanged). |
 | S1, S3, S5–S10 | N/A | No route, role, cookie, upload, webhook, SSE/WSS or loopback change. |
+
+### 2026-12-20 — Food-only KOT, leaner Counter bill (BD-144)
+
+| # | Result | Evidence |
+|---|---|---|
+| S2 PII on KOT | PASS | The order note no longer reaches the KOT or the kitchen view at all; dish notes are screened (BD-59) and a name hidden in a word too long for one line is now caught before printing (`kotPrivacy.test`, `slips.pg16` long-word case). |
+| S2 PII on bill | PASS (reduced) | The bill view has no address, landmark, note or rider field and the query no longer reads them; only the name and the masked phone remain (`slips.test`, `slips.pg16`). |
+| S1, S3–S10 | N/A | No route, role, input, cookie, upload, webhook, SSE/WSS or loopback change. |

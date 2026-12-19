@@ -25,8 +25,15 @@ export function customerDataOf(o: { name: string; phone: string; address: unknow
 /** Free text typed by a person: any hint of the customer withholds it (digits count however they are spaced). */
 export function noteHoldsCustomerData(note: string, c: CustomerData): boolean {
   const w = words(note);
-  return (c.phone.length === 10 && note.replace(/\D/g, '').includes(c.phone)) || c.phrases.some((p) => w.includes(p));
+  if ((c.phone.length === 10 && note.replace(/\D/g, '').includes(c.phone)) || c.phrases.some((p) => w.includes(p))) return true;
+  // BD-144: a word too long for one printed line is cut mid-word, which can split a name hidden inside it so the
+  // finished-slip check no longer sees it. Inside such a word, a name counts even without spaces around it.
+  if (!w.split(' ').some((x) => x.length >= LONG_WORD)) return false;
+  const all = w.replaceAll(' ', '');
+  return c.phrases.some((p) => all.includes(p.replaceAll(' ', '')));
 }
+/** Words at least this long may be cut across printed lines (a KOT dish line wraps at 43 columns). */
+const LONG_WORD = 40;
 
 /**
  * The finished slip. A value that also occurs in `publicText` (order code, area, dish names, the template's own

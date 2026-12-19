@@ -381,7 +381,7 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClo
             <section className={`${block} space-y-1.5 tabular-nums`}>
               {order.items.map((it, i) => (
                 <div key={i} className="flex justify-between gap-3">
-                  <span>{it.qty} × {it.name}{it.variant_label === 'Standard' ? '' : ` (${it.variant_label})`}{it.note ? <em className="block text-sm font-bold not-italic text-rust-brown">Note: {it.note}</em> : null}</span>
+                  <span>{it.qty} × {it.name}{it.variant_label === 'Standard' ? '' : ` (${it.variant_label})`}{it.note ? <strong className="text-rust-brown"> ({it.note})</strong> : null}</span>
                   <strong>{formatInr(it.line_total_paise, true)}</strong>
                 </div>
               ))}

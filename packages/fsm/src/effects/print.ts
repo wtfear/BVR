@@ -80,8 +80,8 @@ export async function queueSlip(tx: TxCtx, slips: SlipRenderer, r: SlipRequest):
   const { orderId, jobType, printerRole } = r;
   if (!isKotJob(jobType)) return { ...(await enqueuePrint(tx, { orderId, jobType, printerRole, payload: await renderBill(tx, slips, orderId, jobType === 'REPRINT') })), noteWithheld: false };
 
-  const o = (await sql<{ display_code: string; area_tag: string; items: unknown; note: string | null; at_ms: number; config: unknown }>`
-    SELECT display_code, area_tag, items_snapshot_json AS items, special_instructions AS note, (extract(epoch FROM now()) * 1000)::float8 AS at_ms,
+  const o = (await sql<{ display_code: string; area_tag: string; items: unknown; at_ms: number; config: unknown }>`
+    SELECT display_code, area_tag, items_snapshot_json AS items, (extract(epoch FROM now()) * 1000)::float8 AS at_ms,
            (SELECT value_json FROM store_settings WHERE key = 'print_slip_config') AS config
       FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
   if (!o) throw new GatewayError('NOT_FOUND', { detail: 'orders' });
@@ -95,7 +95,8 @@ export async function queueSlip(tx: TxCtx, slips: SlipRenderer, r: SlipRequest):
   // BD-143: dish notes are free text too; the restaurant's own slip carries none of them
   const bare = { ...base, items: base.items.map((i) => ({ ...i, note: null })) };
   const publicText = [slips.kot(jobType, { ...bare, note: cancel ? null : '.' })];
-  const free = (cancel ? r.reason : o.note)?.trim() || null;
+  // BD-144 (owner): the kitchen slip is food only; the order note is for the Counter, never the KOT
+  const free = cancel ? r.reason?.trim() || null : null;
   const dishNotes = cancel ? [] : base.items.map((i) => i.note).filter((n): n is string => typeof n === 'string' && n.trim() !== '');
   const draw = (text: string | null, withNotes: boolean) => {
     const v = withNotes ? base : bare;
@@ -125,27 +126,23 @@ const COD_PAID = ['CASH_COLLECTED', 'UPI_CONFIRMED', 'SETTLED_VIA_PG', 'HANDED_O
 
 async function renderBill(tx: TxCtx, slips: SlipRenderer, orderId: string, reprint: boolean): Promise<string> {
   const o = (await sql<{
-    display_code: string; area_tag: string; at_ms: number; payment_mode: PaymentMode; items: unknown; gst_mode: GstMode; note: string | null; customer_name: string;
-    customer_phone_e164: string; address: unknown; subtotal_paise: number; packaging_fee_paise: number; delivery_fee_paise: number; taxable_value_paise: number;
-    cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number; legal: unknown; tax: unknown; config: unknown; rider: string | null; cod: string | null;
+    display_code: string; area_tag: string; at_ms: number; payment_mode: PaymentMode; items: unknown; gst_mode: GstMode; customer_name: string; customer_phone_e164: string; subtotal_paise: number; packaging_fee_paise: number; delivery_fee_paise: number; taxable_value_paise: number;
+    cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number; legal: unknown; tax: unknown; config: unknown; cod: string | null;
   }>`
-    SELECT display_code, area_tag, (extract(epoch FROM created_at) * 1000)::float8 AS at_ms, payment_mode, items_snapshot_json AS items, gst_mode, special_instructions AS note,
-           customer_name, customer_phone_e164, delivery_address_json AS address, subtotal_paise, packaging_fee_paise, delivery_fee_paise, taxable_value_paise,
+    SELECT display_code, area_tag, (extract(epoch FROM created_at) * 1000)::float8 AS at_ms, payment_mode, items_snapshot_json AS items, gst_mode,
+           customer_name, customer_phone_e164, subtotal_paise, packaging_fee_paise, delivery_fee_paise, taxable_value_paise,
            cgst_paise, sgst_paise, round_off_paise, total_paise,
            (SELECT value_json FROM store_settings WHERE key = 'merchant_legal') AS legal, (SELECT value_json FROM store_settings WHERE key = 'tax_config') AS tax,
            (SELECT value_json FROM store_settings WHERE key = 'print_slip_config') AS config,
-           (SELECT s.name FROM delivery_assignments a JOIN staff_users s ON s.id = a.rider_id
-             WHERE a.order_id = orders.id AND a.status <> 'REVOKED' ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS rider,
            (SELECT status FROM cod_settlements WHERE order_id = orders.id) AS cod
       FROM orders WHERE id = ${orderId}::uuid`.execute(tx.trx)).rows[0];
   if (!o) throw new GatewayError('NOT_FOUND', { detail: 'orders' });
-  const [legal, tax, address] = [rec(o.legal), rec(o.tax), rec(o.address)];
+  const [legal, tax] = [rec(o.legal), rec(o.tax)]; // BD-144: only the customer's name and phone are read for the bill
   return slips.bill({
-    displayCode: o.display_code, areaTag: o.area_tag, orderedAtMs: Math.trunc(o.at_ms), riderFirstName: o.rider?.trim().split(/\s+/)[0] || null, paymentMode: o.payment_mode,
+    displayCode: o.display_code, areaTag: o.area_tag, orderedAtMs: Math.trunc(o.at_ms), paymentMode: o.payment_mode,
     items: slipLines(o.items), subtotalPaise: o.subtotal_paise, packagingFeePaise: o.packaging_fee_paise, deliveryFeePaise: o.delivery_fee_paise, taxableValuePaise: o.taxable_value_paise,
     cgstPaise: o.cgst_paise, sgstPaise: o.sgst_paise, roundOffPaise: o.round_off_paise, totalPaise: o.total_paise, gstMode: o.gst_mode, codPaid: o.cod !== null && COD_PAID.includes(o.cod),
-    gstRateBps: typeof tax['gst_rate_bps'] === 'number' ? tax['gst_rate_bps'] : null, sacCode: str(tax['sac_code']), note: o.note,
-    customerName: o.customer_name, customerPhone: o.customer_phone_e164, houseNo: str(address['house_no']), colonyOrStreet: str(address['colony_or_street']), landmark: str(address['landmark']),
+    gstRateBps: typeof tax['gst_rate_bps'] === 'number' ? tax['gst_rate_bps'] : null, sacCode: str(tax['sac_code']), customerName: o.customer_name, customerPhone: o.customer_phone_e164,
     merchant: { name: str(legal['trade_name']) || str(legal['legal_name']), legalName: str(legal['legal_name']), addressLine: str(legal['address_line']), phone: str(legal['support_phone_e164']), gstin: str(legal['gstin']), fssai: str(legal['fssai_number']) },
     template: readPrintSlipConfig(o.config).bill, reprint,
   });

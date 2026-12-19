@@ -83,13 +83,15 @@ describe('#26 / #27 order reads (BD-R23)', () => {
       // (e.g. ...afd4-2008...), which made this test fail by chance (pre-push 2026-12-16).
       for (const secret of ['Lakshmi', p.phone, p.phone.slice(3), 'Prakasham', 'SBI Main', '"4-2"', RIDER, 'paise', p.token]) expect(r.body, secret).not.toContain(secret);
     }
-    expect(await kitchen()).toMatchObject({ special_instructions: 'less spicy', note_withheld: false });
-    await note(`call ${p.phone.slice(3, 8)} ${p.phone.slice(8)} lakshmi devi`); // BD-59
-    expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: true });
+    // BD-144 (owner): the kitchen sees food only; the order note stays with the Counter, so there is nothing to withhold
+    expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: false });
+    await note(`call ${p.phone.slice(3, 8)} ${p.phone.slice(8)} lakshmi devi`);
+    expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: false });
     expect((await get(p.order)).special_instructions).toContain('lakshmi devi');
     // BD-143: a dish note is screened the same way; staff with the full view see it
     await note('less spicy');
     await h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', '"extra masala"') WHERE id = $1`, [p.order]);
+    expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: false });
     expect((await kitchen()).items[0]!.note).toBe('extra masala');
     await h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', '"give to lakshmi devi"') WHERE id = $1`, [p.order]);
     expect(await kitchen()).toMatchObject({ special_instructions: null, note_withheld: true });

@@ -4,7 +4,7 @@ import { Link } from 'wouter';
 import { apiClient } from '../../api/client';
 import { friendlyError } from '../../api/friendlyError';
 import type { KitchenMode, PrintSlipConfig, StoreSettings } from '../../api/types';
-import { btn, Check, Choices, Done, Field, inputClass, Section } from '../../components/staff/ui';
+import { btn, Choices, Done, Field, inputClass, Section } from '../../components/staff/ui';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { useAdmin } from './AdminContext';
 import { validatePrintSlipConfig } from './adminUtils';
@@ -210,10 +210,7 @@ export function ShopDetails() {
             {slipBox('phone', 'Phone line', undefined, { maxLength: 48 })}
             {slipBox('website', 'Website', undefined, { maxLength: 80 })}
             <Field label="Lines at the bottom" hint="Up to 4 lines, 48 letters each."><textarea rows={3} value={slip.footer} onChange={(e) => setSlip({ ...slip, footer: e.target.value })} className={inputClass} /></Field>
-            <div className="flex flex-wrap gap-x-6">
-              <Check label="Print the customer’s note" checked={slip.note} onChange={(note) => setSlip({ ...slip, note })} />
-              <Check label="Print the landmark" checked={slip.landmark} onChange={(landmark) => setSlip({ ...slip, landmark })} />
-            </div>
+            {/* BD-144: the bill no longer prints the note or the landmark, so their switches are gone */}
             {/* BD-142 (owner 2026-12-19): two copies, and the WhatsApp channel as a QR code */}
             {slipBox('billCopies', 'Bill copies', '1 to 3. A reprint is always one.', { type: 'number', min: 1, max: 3, required: true })}
             {slipBox('channel', 'WhatsApp channel link', 'Printed as a QR code at the bottom of the bill. Leave empty for none.', { type: 'url', maxLength: 120 })}

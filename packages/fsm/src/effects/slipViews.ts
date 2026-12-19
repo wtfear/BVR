@@ -25,12 +25,14 @@ export interface KotView {
   template?: KotSlipConfig;
 }
 
-/** The bill goes to the rider and the customer (COUNTER_BILL only), so it carries the delivery details. */
+/**
+ * The Counter bill (COUNTER_BILL only). BD-144 (owner): the customer's name and phone only; no address, note or
+ * rider on paper (the rider app has them). The type has no such fields, so they cannot be printed by accident.
+ */
 export interface BillView {
   displayCode: string;
   areaTag: string;
   orderedAtMs: number;
-  riderFirstName: string | null;
   paymentMode: PaymentMode;
   /** COD already collected at the door (a reprint). */
   codPaid?: boolean;
@@ -47,12 +49,8 @@ export interface BillView {
   /** The live setting; the renderer prints it only if it explains the order's frozen tax. */
   gstRateBps: number | null;
   sacCode: string;
-  note: string | null;
   customerName: string;
   customerPhone: string;
-  houseNo: string;
-  colonyOrStreet: string;
-  landmark: string;
   /** name = the trade name shown big; legalName is added under it when it differs. */
   merchant: { name: string; legalName: string; addressLine: string; phone: string; gstin: string; fssai: string };
   /** store_settings.print_slip_config.bill (BD-75). */
