@@ -60,12 +60,46 @@ and screen changes only. The bill prints from the server, so a "Discount" line n
 - The checkout and the menu page show a banner: "Free delivery: 37 of 100 left". The terms are written next to it
   (Consumer Protection misleading-advertisement guidelines, 2022: the conditions must be clear).
 
+### 5. Festival highlight (Admin → Offers → Festival look), like Flipkart's sale pages (owner asked 19 Dec 2026)
+**What big apps do.** Flipkart's Big Billion Days turns the whole home page into a sale page: a big top banner, a
+"sale ends in" countdown, deals grouped by category, and early access for members. Swiggy runs time-limited festivals
+(the Great Indian Restaurant Festival) with dishes made only for that festival, and festive picks such as Diwali
+thalis. The common pieces are: (1) a top banner with the festival's picture and colours, (2) a countdown, (3) a
+festival collection of dishes, (4) badges on dishes, (5) a start and end time that switch it on and off by
+themselves. Sources: Flipkart's Big Billion Days pages and Social Samosa's write-up of its campaign; Swiggy's blog on
+the Great Indian Restaurant Festival. None of them publish how they build it, so the design below is ours.
+
+**Today in BVR.** The customer menu has no banner or festival look; it has the store open/closing-soon bars and a
+"Popular" row (A-27). Dish photos already go to Cloudinary through Admin.
+
+**Suggested for BVR (one restaurant, small phones, slow networks):**
+- **Festival card at the top of the menu**: title in English and Telugu (e.g. "Sankranti Special"), one line of
+  text, one picture uploaded in Admin (Cloudinary, resized small, loaded after the menu so the page stays fast), and
+  one of 4–5 ready colour sets checked for contrast (AA). No free colour picker: a bad colour could make text unreadable.
+- **Countdown** "Ends in 2 days 4 h" shown only in the last 3 days, computed from the end time in IST.
+- **Festival dishes**: Admin ticks dishes (and can add festival-only dishes using the normal dish editor, hidden
+  outside the dates). They show as a row under the card, like "Popular".
+- **Badges** on dish cards: "Festival special", "New", "Limited". Plain words, no prices invented (BD-103).
+- **Link to an offer**: the card can show a festival offer from item 4 ("Free delivery on the first 100 orders"),
+  with a live "63 left" count. The money part stays in 4b/4c; the card only shows it.
+- **Schedule**: start and end date-time in IST; it switches on and off by itself; one festival at a time; Admin can
+  end it early. **Preview** button shows the card on the menu before it goes live.
+- **Also on the bill and WhatsApp?** A one-line festival greeting on the Counter bill is cheap (batch 2 layout).
+  WhatsApp festival messages need a Meta marketing template and the customer's consent (same as 4d), so later.
+
+**Cost and limits.** One small table (festival: titles, text, picture, colour set, start, end, dish ids), a
+public read in the existing menu answer (no new customer request), one Admin page. The customer page budget
+(105 KiB gzip for `/`) must still pass: the card is small, the picture is not counted but must be lazy and sized.
+Needs a BD (new table = migration 0010+, menu answer gains a field) and the owner's yes before building.
+**Suggested order:** after 4a, before or with 4c (the card is most useful with a festival offer behind it).
+
 ## Order: batch 4, after batches 1 to 3 (owner approved as batch 4 on 19 Dec 2026; 4b–4d still need the owner's yes on the money rule)
 1. **4a: Percentage price change tool**: no bill-maths change. Needs only the owner's yes.
 2. **4b: Discount foundation**: the discount field in the breakdown, a migration (promotions, coupon codes,
    redemptions), GST after discount, a "Discount" line on the bill, receipt and reports, refunds checked. Needs a BD,
    the owner's yes (money rule), a new lock rank, and full tests on the local database.
-3. **4c: Admin Offers page**: coupon codes and automatic festival offers with the "first N orders" limit.
+3. **4c: Admin Offers page**: coupon codes and automatic festival offers with the "first N orders" limit, plus the
+   festival highlight (item 5: banner, countdown, festival dishes, badges, schedule, preview).
 4. **4d: WhatsApp coupon after a big order**: the marketing-consent box, a Meta marketing template, phone-locked
    one-time codes.
 
