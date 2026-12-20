@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { rootOptions } from './crashScreen';
 import { captureInstallPrompt } from './pwa/installPrompt';
 import './styles/theme.css';
 
@@ -11,7 +12,7 @@ if (!rootEl) {
 
 captureInstallPrompt();
 
-createRoot(rootEl).render(
+createRoot(rootEl, rootOptions(rootEl)).render(
   <StrictMode>
     <App />
   </StrictMode>,

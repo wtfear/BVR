@@ -971,3 +971,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S3 Audit trail | PASS | Every event an Admin causes, follow-on steps included, is stored with `actor_role = ADMIN` and the Admin's id (`staff-orders.pg16` "the Admin accepts…"). |
 | S4 Accidental taps | PASS | On the Counter screen an Admin must answer "Are you sure?" before any order, cash or menu change is sent; "No" sends nothing (`counterPortal` "an Admin on the Counter screen…", proved by switching the ask off). |
 | S5–S10 | N/A | No new route, input field, cookie, upload, webhook, SSE/WSS or loopback change; route roles in `ROUTE_MANIFEST.md` already admit ADMIN on #28/#36/#37–#39. |
+
+### 2026-12-20 — Error-handling audit before push; crash screen (BD-155)
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 Inputs | PASS | Local built API (mock adapters), 46 hostile requests: broken JSON 400, text/form bodies 415, 3 MB body 413, arrays/`__proto__`/5,000-deep nesting 400, non-UUID ids 400, negative and 1e308 quantities 400, NUL and SQL-like login fields 401, 20 KB header 431, traversal and unknown routes 404. Zero 500s, zero "unexpected error" log lines, no stack or path in any body. |
+| S2 Auth / RBAC | PASS | No token, garbage token, `alg:none` token → 401; admin routes 401; `/api/dev/*` and `/api/admin/sql` 404; webhooks with bad signatures 401 INVALID_SIGNATURE. |
+| S3 CSRF | PASS | Every write without the app origin → 403 CSRF_ORIGIN_MISMATCH before the body is read. |
+| S4 Brute force / races | PASS | 16 wrong staff logins → 5 × 401 then 11 × 429 (RT-09); 20 parallel cart creates all 201, server healthy after. |
+| S5 Screens | FIXED | No React error boundary existed: a render crash left a blank page. `crashScreen.ts` (`onUncaughtError`) now shows "Something went wrong" in English and Telugu with a plain Reload link (no inline script, CSP-safe) (`crashScreen.test`, proved by removing the message). Customer bundle 89.98/90.00 KiB brotli. |
+| S6–S10 | N/A | No new route, cookie, upload, webhook, SSE/WSS or loopback change. |
