@@ -893,7 +893,7 @@ async function main() {
 
     activeScreenTag = '06-customer-checkout-step2';
     await page.getByPlaceholder('98480 12345').fill('9848011223');
-    await page.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }).check();
+    await page.getByRole('checkbox', { name: /I consent to Bangaru Vakili Family Restaurant/i }).check();
     await page.getByRole('button', { name: /Continue to Payment/i }).click();
     await page.waitForSelector('button:has-text("Pay via UPI")');
     await capture('06-customer-checkout-step2.png', 'Checkout Step 2 (Payment)', 'customer', {

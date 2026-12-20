@@ -31,7 +31,7 @@ export function renderKycDocument(view: LegalPageView, cssHref: string): string 
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="referrer" content="strict-origin-when-cross-origin">',
-    `<title>${page.title} · Nagaraju Restaurant</title>`,
+    `<title>${page.title} · Bangaru Vakili Family Restaurant</title>`,
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
     `<link rel="stylesheet" href="${cssHref}">`,
     '</head>',

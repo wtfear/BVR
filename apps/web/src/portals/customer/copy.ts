@@ -55,7 +55,7 @@ export const CUSTOMER_COPY = {
     landmarkLabel: 'Nearby Landmark (Required) *',
     areaLabel: 'Locality / Zone *',
     dpdpConsent:
-      'I consent to Nagaraju Restaurant collecting my name, mobile number, and delivery address to fulfill this food delivery order, send transactional WhatsApp order updates, and maintain statutory tax records. I can request data erasure anytime via',
+      'I consent to Bangaru Vakili Family Restaurant collecting my name, mobile number, and delivery address to fulfill this food delivery order, send transactional WhatsApp order updates, and maintain statutory tax records. I can request data erasure anytime via',
     privacyPolicyLink: 'Privacy Policy',
     consentNeeded: 'Tick the “I consent” box above to continue.',
     continueToPayment: 'Continue to Payment →',
@@ -137,7 +137,7 @@ export const CUSTOMER_COPY = {
     landmarkLabel: 'దగ్గరలోని ల్యాండ్‌మార్క్ (తప్పనిసరి) *',
     areaLabel: 'ప్రాంతం / జోన్ *',
     dpdpConsent:
-      'ఈ ఆహార డెలివరీ ఆర్డర్‌ను పూర్తి చేయడానికి, WhatsApp ఆర్డర్ అప్‌డేట్‌లు పంపడానికి మరియు చట్టబద్ధమైన పన్ను రికార్డుల కోసం నాగరాజు రెస్టారెంట్ నా పేరు, మొబైల్ నంబర్ మరియు చిరునామాను సేకరించడానికి నేను సమ్మతిస్తున్నాను. ఎప్పుడైనా డేటా తొలగింపు కోసం చూడండి:',
+      'ఈ ఆహార డెలివరీ ఆర్డర్‌ను పూర్తి చేయడానికి, WhatsApp ఆర్డర్ అప్‌డేట్‌లు పంపడానికి మరియు చట్టబద్ధమైన పన్ను రికార్డుల కోసం బంగారు వాకిలి ఫ్యామిలీ రెస్టారెంట్ నా పేరు, మొబైల్ నంబర్ మరియు చిరునామాను సేకరించడానికి నేను సమ్మతిస్తున్నాను. ఎప్పుడైనా డేటా తొలగింపు కోసం చూడండి:',
     privacyPolicyLink: 'గోప్యతా విధానం',
     consentNeeded: 'కొనసాగడానికి పైన ఉన్న సమ్మతి బాక్స్‌ను టిక్ చేయండి.',
     continueToPayment: 'చెల్లింపుకు వెళ్ళండి →',

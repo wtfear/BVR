@@ -397,7 +397,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     expect(stored()).not.toContain('Srinivas');
     expect(JSON.stringify({ ...window.sessionStorage })).toContain('9848012345');
 
-    await user.click(screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }));
+    await user.click(screen.getByRole('checkbox', { name: /I consent to Bangaru Vakili Family Restaurant/i }));
     await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
     await waitFor(() => expect(detailsOk).toBeTypeOf('function')); // #6 sent
     expect(stored()).not.toContain('9848012345'); // submitted, not yet accepted

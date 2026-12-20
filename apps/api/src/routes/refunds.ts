@@ -38,7 +38,7 @@ export function registerRefundRoutes(routes: Registry, deps: { db: Kysely<DB>; b
         return { refundId: r.refund_id, gatewayOrderId: r.gid, amountPaise: r.amount_paise, speed };
       },
       // refund_id is fixed per payment, so a repeated call is a 409 at Cashfree (= already accepted), never a second refund
-      call: (i) => adapters.cashfree.createRefund({ gatewayOrderId: i.gatewayOrderId, refundId: i.refundId, amountPaise: i.amountPaise, speed: i.speed, note: 'Refund by Nagaraju Restaurant' }),
+      call: (i) => adapters.cashfree.createRefund({ gatewayOrderId: i.gatewayOrderId, refundId: i.refundId, amountPaise: i.amountPaise, speed: i.speed, note: 'Refund by Bangaru Vakili Family Restaurant' }),
       txn2: async (tx, i, o) => {
         if (o.kind === 'unknown') { // runClassB answers GATEWAY_TIMEOUT_RETRY; cf-refund asks again if nobody does
           tx.effects.bossJobs.push(recovery(i.refundId));

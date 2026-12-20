@@ -34,7 +34,7 @@ export function createRefundWorker(d: CfRefundDeps): (job: RefundJob) => Promise
 
     // the sweep leaves a row alone for 15 s after a try, so it never adds a second job beside this one
     await sql`UPDATE refund_ledger SET updated_at = now() WHERE id = ${r.id}::uuid AND status = ${r.status}`.execute(d.db);
-    const o = await d.cashfree.createRefund({ gatewayOrderId: r.gatewayOrderId, refundId, amountPaise: r.amountPaise, speed: r.speed, note: 'Refund by Nagaraju Restaurant' });
+    const o = await d.cashfree.createRefund({ gatewayOrderId: r.gatewayOrderId, refundId, amountPaise: r.amountPaise, speed: r.speed, note: 'Refund by Bangaru Vakili Family Restaurant' });
     if (o.kind === 'failed') {
       const reason = refundFailureText(o.value);
       d.log.error({ refund_id: refundId, reason }, 'Cashfree refused a refund');

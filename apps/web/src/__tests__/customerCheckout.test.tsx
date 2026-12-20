@@ -334,7 +334,7 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
     expect(screen.queryByText(/^GST\b/)).toBeNull();
 
     // DPDP unchecked by default & blocks submit
-    const dpdpBox = screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }) as HTMLInputElement;
+    const dpdpBox = screen.getByRole('checkbox', { name: /I consent to Bangaru Vakili Family Restaurant/i }) as HTMLInputElement;
     expect(dpdpBox.checked).toBe(false);
     const continueBtn = screen.getByRole('button', { name: /Continue to Payment/i });
     expect(continueBtn).toBeDisabled();
@@ -567,7 +567,7 @@ describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
 
     await screen.findByText(/Signed in as Ravi/i);
     await user.type(screen.getByPlaceholderText('98480 12345'), '9848012345');
-    await user.click(screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }));
+    await user.click(screen.getByRole('checkbox', { name: /I consent to Bangaru Vakili Family Restaurant/i }));
 
     // 1) Prepaid ITEM_OUT_OF_STOCK returns to Step 1 and surfaces Remove Unavailable Items button
     await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
