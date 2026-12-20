@@ -227,7 +227,8 @@ describe('A-29 change prices by a percentage (Class A)', () => {
     expect(good(await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id }, key), 200, MenuRepriceResponseSchema)).toEqual(r);
     expect((await prices(cat.id))[0]![1]).toBe(4_700);
     // a new tap against the old preview: prices moved since, so it is refused and changes nothing
-    expect(code(await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id }))).toBe('VERSION_CONFLICT');
+    const stale = await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id });
+    expect([code(stale), reason(stale)]).toEqual(['VERSION_CONFLICT', 'MENU_CHANGED']);
     expect((await prices(cat.id))[0]![2]).toEqual([['Family', 4_700, true], ['Half', 15_000, false], ['Full', 35_000, true]]);
 
     // a cut of 10% on the whole menu, from the version just read
@@ -257,6 +258,11 @@ describe('A-29 change prices by a percentage (Class A)', () => {
     const v = (await menu()).menu_version;
     expect(reason(await send({ percent_bps: 300, expected_menu_version: v, category_id: cat.id }))).toBe('PRICE_TOO_HIGH');
     expect((await prices(cat.id))[0]![2]).toEqual([['Standard', 10_000, true], ['Royal', 490_000, true]]);
+    // exactly the cap is allowed: ₹4,854 + 3% = ₹4,999.62 → ₹5,000
+    const edge = await category('At The Cap');
+    await newDish(dish(edge.id, 'Cap Biryani', [portion('Standard', 485_400, true)]));
+    expect(good(await send({ percent_bps: 300, expected_menu_version: (await menu()).menu_version, category_id: edge.id }), 200, MenuRepriceResponseSchema).changed).toBe(1);
+    expect((await prices(edge.id))[0]![1]).toBe(500_000);
     const tiny = await category('Tiny Rise');
     await newDish(dish(tiny.id, 'Ten Rupee Tea', [portion('Standard', 1_000, true)]));
     const v2 = (await menu()).menu_version;

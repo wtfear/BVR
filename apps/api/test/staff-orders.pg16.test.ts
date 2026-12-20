@@ -252,6 +252,14 @@ describe('#28-#30 transitions, cancel ack, reprints', () => {
     expect(code(await reprint(p.order, { job_type: 'KOT_REPRINT' }))).toBe('INVALID_STATE_TRANSITION'); // already left: do not cook again
     const bill = async () => { expect((await reprint(p.order, { job_type: 'REPRINT' })).statusCode).toBe(201); return slip((await jobs(p.order)).at(-1)!.bytes); };
     expect(await bill()).toContain('COLLECT RS.');
+    // BD-142 + Stryker 2026-12-20: with 2 bill copies set, the dispatch bill prints twice but a reprint is always one
+    await h.q(`UPDATE store_settings SET value_json = '{"bill":{"copies":2}}' WHERE key = 'print_slip_config'`);
+    try {
+      const cuts = (raw: string) => raw.split('\x1DVB\x00').length - 1;
+      expect(cuts(await bill())).toBe(1);
+    } finally {
+      await h.q(`UPDATE store_settings SET value_json = '{}' WHERE key = 'print_slip_config'`);
+    }
     await payCash(p.order, aid, RIDER);
     const paid = await bill();
     expect(paid).toContain('COD - PAID - DO NOT COLLECT');
