@@ -657,6 +657,28 @@ describe("AdminMenuPage loads the menu once and never lets an older reply win (4
     return m;
   }
 
+  // BD-149 (owner's Admin check, 2026-12-20): the dish switch sent `is_available` to #58, whose body (API:L214) has no
+  // such field, so every switch was refused with 400. Stock goes through #37 (API:L186), which ADMIN may call.
+  it("the dish in-stock switch uses the availability request (#37) and shows the dish as sold out", async () => {
+    let soldOut = false;
+    vi.spyOn(apiClient, "get").mockImplementation((path) => {
+      if (path === "/admin/menu") { const m = twoItemMenu(18); m.categories[0]!.items[1]!.is_available = !soldOut; return Promise.resolve(m); }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    const patch = vi.spyOn(apiClient, "patch").mockImplementation((path) => {
+      if (path === "/menu/items/item-2/availability") { soldOut = true; return Promise.resolve({ id: "item-2", is_available: false, menu_version: 19 }); }
+      return Promise.reject(new Error(`Unexpected PATCH ${path}`));
+    });
+    const user = userEvent.setup();
+    render(<I18nProvider><AdminMenuPage /></I18nProvider>);
+    await user.click(await screen.findByRole("switch", { name: "Mutton Biryani in stock" }));
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch).toHaveBeenCalledWith("/menu/items/item-2/availability", { is_available: false }, { staffAuth: true });
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Mutton Biryani in stock" })).toHaveAttribute("aria-checked", "false"));
+    expect(screen.getByRole("switch", { name: "Chicken Dum Biryani in stock" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("fetches #56 once on open and not again when a dish is opened", async () => {
     const getSpy = vi.spyOn(apiClient, "get").mockImplementation((path) => {
       if (path === "/admin/menu") return Promise.resolve(twoItemMenu(18));

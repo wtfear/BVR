@@ -241,7 +241,8 @@ export function AdminMenuPage() {
     setError(null);
     setDone(null);
     try {
-      await apiClient.patch(`/admin/menu/items/${item.id}`, { is_available: !item.is_available }, { staffAuth: true });
+      // BD-149: stock goes through #37 (API:L186); #58 (API:L214) has no is_available and refused every switch
+      await apiClient.patch(`/menu/items/${item.id}/availability`, { is_available: !item.is_available }, { staffAuth: true });
       await load();
     } catch (err) {
       setError(menuError(err));
