@@ -163,6 +163,22 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
   // a step refused because the bag moved on reloads the bags (both refusal codes)
   // Stryker 2026-12-20 (BD-146): a bag already at the door is never offered "Start delivery", even if it was never
   // started; and the connection error is said in Telugu when the rider chose Telugu
+  // Stryker 2026-12-20 (BD-146): two taps that land before the screen redraws send "Start delivery" once
+  it('"Start delivery": a fast double tap sends one request', async () => {
+    mockDeliverySessionAndSse();
+    const fresh = makeBag({ display_code: 'NLG-261212-322', status: 'ASSIGNED', version: 1 });
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ assignments: [fresh], cash_in_hand_paise: 0 });
+    let finish!: (v: unknown) => void;
+    const post = vi.spyOn(apiClient, 'post').mockImplementation(() => new Promise((r) => { finish = r; }) as never);
+    render(<I18nProvider><DeliveryPortal view="active" /></I18nProvider>);
+    const card = within((await screen.findByText('NLG-261212-322')).closest('article')!);
+    const start = card.getAllByRole('button').find((b) => b.className.includes('border-[3px]'))!;
+    act(() => { start.click(); start.click(); });
+    expect(post).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ status: 'ASSIGNED', version: 2, started_at: '2026-12-20T06:00:00Z' }); });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('"Start delivery": not offered at the door even without a start time; the connection error speaks Telugu', async () => {
     window.localStorage.setItem('bvr_lang', 'te');
     try {

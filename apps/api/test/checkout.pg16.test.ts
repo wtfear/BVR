@@ -362,6 +362,12 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     } finally { await h.q('UPDATE delivery_zones SET allow_manual_verify = false WHERE id = $1', [zoneId]); }
   });
   // BD-138 f (owner, 19 Dec 2026): a map pin makes the address words optional; the area shows as "Map pin" when none was typed.
+  // Stryker 2026-12-20 (BD-146): the shortest name the rules allow (one letter, contracts checkout.ts:L98) is accepted
+  it('a one-letter name is accepted', async () => {
+    const sid = await inCart();
+    expect((await details(sid, { customer_name: 'A' })).statusCode).toBe(200);
+    expect((await row(sid)).status).toBe('PAYMENT_METHOD');
+  });
   it('a map pin with no words reaches PAYMENT_METHOD as "Map pin"; blank words without a pin are refused', async () => {
     const blank = { house_no: '  ', colony_or_street: '', landmark: '', area_tag: '' };
     const sid = await inCart();

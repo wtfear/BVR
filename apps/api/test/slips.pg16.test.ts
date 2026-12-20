@@ -151,4 +151,13 @@ describe('KOT_CANCEL_SLIP', () => {
     expect(raw).toContain('Reason: ASK COUNTER');
     noPii(raw, p);
   });
+  // Stryker 2026-12-20 (BD-146): a Counter cancel needs a reason (REASON_REQUIRED), so a blank one never reaches the
+  // kitchen slip; nothing is printed and the order stays as it was
+  it('a cancel with no reason, or only spaces, is refused and prints nothing', async () => {
+    const a = await printed();
+    await expect(runCmd(h, { machine: 'order', id: a.order, event: 'COUNTER_CANCEL_OVERRIDE', actor: 'COUNTER', actorId: counter, facts: { verbalKitchenStopConfirmed: true } })).rejects.toThrow('REASON_REQUIRED');
+    await expect(cancel(a.order, '   ')).rejects.toThrow('REASON_REQUIRED');
+    expect((await h.q(`SELECT 1 FROM print_jobs WHERE order_id = $1 AND job_type = 'KOT_CANCEL_SLIP'`, [a.order])).rows).toHaveLength(0);
+    expect((await h.q<{ status: string }>('SELECT status FROM orders WHERE id = $1', [a.order])).rows[0]!.status).not.toBe('CANCELLED_BY_COUNTER');
+  });
 });

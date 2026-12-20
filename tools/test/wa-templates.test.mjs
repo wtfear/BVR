@@ -4,7 +4,7 @@
 // authentication template from apps/api/src/plugins/auth.ts:373 and routes/customer.ts:51.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildTemplates, createPayload, lintTemplate, planCreate } from '../lib/wa-templates.mjs';
+import { buildTemplates, createPayload, editPayload, lintTemplate, planCreate, planEdit } from '../lib/wa-templates.mjs';
 
 const ORIGIN = 'https://order.bangaruvakili.in';
 const T = buildTemplates(ORIGIN);
@@ -122,5 +122,42 @@ describe('planCreate: never re-submits a template that already exists', () => {
     const plan = planCreate(T, existing);
     expect(plan.skip.map((s) => `${s.name}:${s.status}`)).toEqual(['order_placed_cod:APPROVED', 'counter_offline_alert:REJECTED']);
     expect(plan.create.map((t) => t.name)).toEqual(T.map((t) => t.name).filter((n) => !['order_placed_cod', 'counter_offline_alert'].includes(n)));
+  });
+});
+
+// BD-151 (owner 2026-12-20, "Thank-you, stays Utility"): the delivered message thanks the customer and points to the order
+// page (which has the WhatsApp channel button) instead of asking for a rating; no offer words, so Meta keeps it UTILITY.
+describe('order_delivered_feedback: thank-you wording (BD-151)', () => {
+  const t = byName.order_delivered_feedback;
+  it('thanks the customer, names the channel, keeps the one order-number value and the View Order status link', () => {
+    expect(t.category).toBe('UTILITY');
+    expect(t.body).toBe('Your Bangaru Vakili order {{1}} has been delivered. Thank you for ordering with us! Tap View Order below for your bill and our WhatsApp channel.');
+    expect(t.button.text).toBe('View Order');
+    expect(t.button.url).toBe(`${ORIGIN}/order/{{1}}`);
+    expect(lintTemplate(t, ORIGIN)).toEqual([]);
+  });
+  it('carries no advert words, so Meta does not move it to MARKETING', () => {
+    expect(t.body).not.toMatch(/offer|discount|deal|sale|% off|free|coupon|rate/i);
+  });
+});
+
+describe('editing an approved template (Meta "Edit templates": POST /<TEMPLATE_ID>, components only, replaced whole)', () => {
+  it('editPayload sends only the full components list, never name, language or category', () => {
+    const t = byName.order_delivered_feedback;
+    expect(editPayload(t)).toEqual({ components: createPayload(t).components });
+  });
+  it('planEdit finds the template id by name and language, and refuses a missing, in-review or AUTHENTICATION one', () => {
+    const existing = [
+      { id: '111', name: 'order_delivered_feedback', language: 'en', status: 'APPROVED' },
+      { id: '222', name: 'order_placed_cod', language: 'en', status: 'PENDING' },
+      { id: '333', name: 'order_confirmed_prepaid', language: 'te', status: 'APPROVED' },
+      { id: '444', name: 'returning_cod_otp', language: 'en', status: 'APPROVED' },
+    ];
+    expect(planEdit(T, existing, 'order_delivered_feedback')).toEqual({ id: '111', template: byName.order_delivered_feedback });
+    expect(() => planEdit(T, existing, 'order_placed_cod')).toThrow(/PENDING/);
+    expect(() => planEdit(T, existing, 'order_confirmed_prepaid')).toThrow(/not on this WABA/);
+    expect(() => planEdit(T, existing, 'returning_cod_otp')).toThrow(/AUTHENTICATION/);
+    expect(() => planEdit(T, existing, 'no_such_template')).toThrow(/unknown template/);
+    expect(planEdit(T, [{ id: '9', name: 'order_delivered_feedback', language: 'en', status: 'REJECTED' }], 'order_delivered_feedback').id).toBe('9');
   });
 });

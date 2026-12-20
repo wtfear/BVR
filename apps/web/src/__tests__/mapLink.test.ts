@@ -12,6 +12,11 @@ describe('pinFromMapLink', () => {
     ['https://www.google.co.in/maps?ll=17.0575,79.2684&z=16', 17.0575, 79.2684],
     ['geo:17.0575,79.2684?z=17', 17.0575, 79.2684],
     ['  17.0575, 79.2684 ', 17.0575, 79.2684],
+    // Stryker 2026-12-20 (BD-146): every Google host shape the rule allows
+    ['https://google.com/maps/@17.0575,79.2684,15z', 17.0575, 79.2684], // no sub-domain
+    ['https://www.google.com.au/maps/@17.0575,79.2684,15z', 17.0575, 79.2684], // google.com.<cc>
+    ['https://maps.google.co.uk/?q=17.0575,79.2684', 17.0575, 79.2684], // google.co.<cc>
+    ['https://www.google.de/maps/@17.0575,79.2684,15z', 17.0575, 79.2684], // google.<cc>
     ['Look here https://www.google.com/maps/@17.0575,79.2684,15z thanks', 17.0575, 79.2684],
   ])('reads %s', (link, lat, lng) => {
     expect(pinFromMapLink(link)).toEqual({ ok: true, lat, lng });
@@ -36,6 +41,10 @@ describe('pinFromMapLink', () => {
     ['javascript:alert(1)'],
     ['geo:%E0%A4'], // a broken % code never throws
     ['https://www.google.com/maps/%E0%A4'],
+    ['https://www.google.com/maps/%E0%A4?q=17.0575,79.2684'], // a broken path is refused, even with a pin after it
+    ['https://www.google.com.a/maps/@17.0575,79.2684,15z'], // not a country code
+    ['https://www.google.co.u/maps/@17.0575,79.2684,15z'],
+    ['https://www.google.com.12/maps/@17.0575,79.2684,15z'],
     [''],
     ['x'.repeat(3000)],
   ])('refuses %s', (link) => {

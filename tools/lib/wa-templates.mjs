@@ -37,8 +37,9 @@ export function buildTemplates(origin) {
     },
     {
       name: 'order_delivered_feedback', category: 'UTILITY',
-      body: 'Your Bangaru Vakili order {{1}} has been delivered. Please rate your delivery experience using the link below.',
-      example: ['NLG-261210-042'], button: link('Rate Order'),
+      // BD-151 (owner 2026-12-20): thank-you + the order page's WhatsApp channel button, instead of a rating request
+      body: 'Your Bangaru Vakili order {{1}} has been delivered. Thank you for ordering with us! Tap View Order below for your bill and our WhatsApp channel.',
+      example: ['NLG-261210-042'], button: link('View Order'),
     },
     {
       name: 'delivery_boy_assigned', category: 'UTILITY',
@@ -103,4 +104,22 @@ export function planCreate(templates, existing) {
     if (e) skip.push({ name: t.name, status: e.status }); else create.push(t);
   }
   return { skip, create };
+}
+
+/** Meta "Edit templates": POST /<TEMPLATE_ID> with every component (the list is replaced whole); name, language and
+ * an approved template's category cannot change. An approved template may be edited once a day, 10 times in 30 days. */
+export function editPayload(t) {
+  return { components: createPayload(t).components };
+}
+
+const EDITABLE = new Set(['APPROVED', 'REJECTED', 'PAUSED']);
+/** The Meta id of one of our templates, if it may be edited now. */
+export function planEdit(templates, existing, name) {
+  const template = templates.find((t) => t.name === name);
+  if (!template) throw new Error(`unknown template ${name}`);
+  if (template.category === 'AUTHENTICATION') throw new Error(`${name} is AUTHENTICATION: Meta writes its text`);
+  const e = existing.find((x) => x.name === name && x.language === TEMPLATE_LANGUAGE);
+  if (!e) throw new Error(`${name} is not on this WABA yet: use --create`);
+  if (!EDITABLE.has(e.status)) throw new Error(`${name} is ${e.status}: only APPROVED, REJECTED or PAUSED can be edited`);
+  return { id: e.id, template };
 }

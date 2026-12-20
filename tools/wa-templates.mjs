@@ -4,15 +4,17 @@
 //   pnpm wa:templates              dry run: lint all 8 and print the payloads; no network
 //   pnpm wa:templates --status     list this WABA's templates and their status (read-only)
 //   pnpm wa:templates --create     submit the ones not yet on this WABA (never re-submits an existing name)
+//   pnpm wa:templates --edit <name>  send this file's wording for one existing template; Meta reviews it again
 // Reads APP_ORIGIN, META_WA_ACCESS_TOKEN and META_WA_BUSINESS_ACCOUNT_ID from the environment or, if present, the
 // git-ignored .env.deploy. Never prints the token. Meta review takes up to 24 hours.
 import { existsSync } from 'node:fs';
-import { buildTemplates, createPayload, lintTemplate, planCreate } from './lib/wa-templates.mjs';
+import { buildTemplates, createPayload, editPayload, lintTemplate, planCreate, planEdit } from './lib/wa-templates.mjs';
 
 const GRAPH = 'https://graph.facebook.com/v27.0'; // = META_GRAPH_VERSION in apps/api/src/adapters/whatsapp.ts
 const envFile = new URL('../.env.deploy', import.meta.url);
 if (existsSync(envFile)) process.loadEnvFile(envFile);
-const mode = process.argv.includes('--create') ? 'create' : process.argv.includes('--status') ? 'status' : 'dry-run';
+const mode = process.argv.includes('--edit') ? 'edit' : process.argv.includes('--create') ? 'create' : process.argv.includes('--status') ? 'status' : 'dry-run';
+const editName = mode === 'edit' ? process.argv[process.argv.indexOf('--edit') + 1] ?? '' : '';
 const origin = process.env.APP_ORIGIN || 'https://order.bangaruvakili.in';
 if (!/^https:\/\/[a-z0-9.-]+$/.test(origin)) { console.error(`APP_ORIGIN must be an https origin with no path: ${origin}`); process.exit(1); }
 
@@ -35,7 +37,7 @@ const metaError = (j) => (j?.error ? `code ${j.error.code}${j.error.error_subcod
 
 async function listExisting() {
   const out = [];
-  let url = `${GRAPH}/${waba}/message_templates?fields=name,language,status,category,rejected_reason&limit=100`;
+  let url = `${GRAPH}/${waba}/message_templates?fields=id,name,language,status,category,rejected_reason&limit=100`;
   while (url) {
     const r = await fetch(url, { headers });
     const j = await r.json().catch(() => ({}));
@@ -59,6 +61,16 @@ const report = () => {
 };
 
 if (mode === 'status') { report(); return 0; }
+
+if (mode === 'edit') {
+  const { id, template } = planEdit(templates, existing, editName);
+  if (!/^\d+$/.test(String(id))) throw new Error('Meta gave no numeric template id');
+  const r = await fetch(`${GRAPH}/${id}`, { method: 'POST', headers, body: JSON.stringify(editPayload(template)) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.success !== true) { console.log(`edit ${editName}: FAILED HTTP ${r.status} ${metaError(j)}`); return 1; }
+  console.log(`edit ${editName}: sent; Meta reviews it again (up to 24 hours). Check with: pnpm wa:templates --status`);
+  return 0;
+}
 
 const plan = planCreate(templates, existing);
 for (const s of plan.skip) console.log(`skip   ${s.name} (already ${s.status})`);
