@@ -571,6 +571,12 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
         order('NLG-NEW', { assigned_at: '2026-12-12T12:07:30Z' }), // 2½ min, not started yet
         order('NLG-GONE', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:05:00Z', version: 2 }),
         order('NLG-DOOR', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:02:00Z', status: 'AWAITING_OTP', version: 2 }), // at the door: no start line any more
+        // Stryker 2026-12-20 (BD-146): a locked PIN is a problem on its own; a cash order paying by UPI at the door waits
+        order('NLG-LOCK', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:02:00Z', status: 'OTP_LOCKED', version: 3 }),
+        { ...order('NLG-UPI', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:02:00Z', status: 'AWAITING_COD_SETTLEMENT', version: 3 }),
+          payment_mode: 'COD', cod: { status: 'UPI_QR_PENDING', expected_paise: 29000 } } as OrderDetail,
+        { ...order('NLG-PRE-UPI', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:02:00Z', status: 'AWAITING_OTP', version: 3 }),
+          payment_mode: 'PREPAID', cod: { status: 'UPI_QR_PENDING', expected_paise: 29000 } } as OrderDetail,
       ];
       vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
         '/orders?': { data: orders, pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] },
@@ -586,9 +592,16 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
       expect(within(await card('NLG-NEW')).queryByText(/hasn’t started/)).toBeNull();
       expect((await card('NLG-NEW')).className).not.toMatch(/border-t-non-veg-red/);
       expect(within(await card('NLG-DOOR')).queryByText(/hasn’t started|Rider started/)).toBeNull();
+      expect((await card('NLG-DOOR')).className).not.toMatch(/border-t-non-veg-red/);
+      expect((await card('NLG-LOCK')).className).toMatch(/border-t-non-veg-red/);
+      const upi = within(await card('NLG-UPI'));
+      expect(upi.getByText('Waiting for the customer’s UPI payment')).toBeInTheDocument();
+      expect(upi.queryByRole('button', { name: 'Mark delivered' })).toBeNull();
+      expect(within(await card('NLG-PRE-UPI')).getByRole('button', { name: 'Mark delivered' })).toBeInTheDocument(); // only a cash order waits
       const lateNotes = () => note.mock.calls.filter(([, n]) => n.id.startsWith('rider-late-'));
       await waitFor(() => expect(lateNotes().map(([, n]) => n.id)).toEqual(['rider-late-a-NLG-LATE']));
-      expect(lateNotes()[0]![1]).toMatchObject({ tone: 'warn', title: 'Rider hasn’t started: NLG-LATE' });
+      expect(lateNotes()[0]).toEqual(['counter', { id: 'rider-late-a-NLG-LATE', tone: 'warn', title: 'Rider hasn’t started: NLG-LATE',
+        body: 'Ravi got this order 6 min ago. Call them, or change the rider.', href: '/counter' }]);
 
       vi.setSystemTime(new Date('2026-12-12T12:13:00Z')); // NLG-NEW passes 5 minutes; the 1-second tick redraws the board
       await waitFor(() => expect(within(screen.getByRole('button', { name: /NLG-NEW/ }).closest('article')!).getByText('Rider hasn’t started (5 min)')).toBeInTheDocument(), { timeout: 3000 });

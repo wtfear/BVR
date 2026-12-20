@@ -159,6 +159,40 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
     expect(await startOf('NLG-261212-303')).toBeEnabled(); // the other bag is untouched
   });
 
+  // Stryker 2026-12-20 (BD-146): a bag already started shows the time, not the button; a bag at the door shows neither;
+  // a step refused because the bag moved on reloads the bags (both refusal codes)
+  it('"Start delivery": a started bag shows its time, a bag at the door shows nothing, and a moved-on bag reloads', async () => {
+    mockDeliverySessionAndSse();
+    const started = makeBag({ assignment_id: AID_PREPAID, display_code: 'NLG-261212-311', status: 'ASSIGNED', payment_mode: 'PREPAID', cod_status: null, collect_paise: 0, started_at: '2026-12-12T12:03:00.000Z' });
+    const door = makeBag({ assignment_id: AID_REVOKED, display_code: 'NLG-261212-312', status: 'AWAITING_OTP', payment_mode: 'PREPAID', cod_status: null, collect_paise: 0, started_at: '2026-12-12T12:01:00.000Z' });
+    const fresh = makeBag({ display_code: 'NLG-261212-313', status: 'ASSIGNED', version: 1 });
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ assignments: [started, door, fresh], cash_in_hand_paise: 0 });
+    const post = vi.spyOn(apiClient, 'post')
+      .mockRejectedValueOnce(new ApiClientError(409, 'INVALID_STATE_TRANSITION', 'moved on'))
+      .mockRejectedValueOnce(new ApiClientError(409, 'VERSION_CONFLICT', 'changed'))
+      .mockRejectedValueOnce(new ApiClientError(400, 'VALIDATION_ERROR', 'bad'));
+    const user = userEvent.setup();
+    render(<I18nProvider><DeliveryPortal view="active" /></I18nProvider>);
+    const cardOf = async (code: string) => within((await screen.findByText(code)).closest('article')!);
+    const s1 = await cardOf('NLG-261212-311');
+    expect(s1.getByText(/Started at/)).toBeInTheDocument();
+    expect(s1.queryByRole('button', { name: 'Start delivery' })).toBeNull();
+    const d = await cardOf('NLG-261212-312');
+    expect(d.queryByText(/Started at/)).toBeNull();
+    expect(d.queryByRole('button', { name: 'Start delivery' })).toBeNull();
+    const f = await cardOf('NLG-261212-313');
+    expect(f.queryByText(/Started at/)).toBeNull();
+    for (const [n, reloads] of [[1, true], [2, true], [3, false]] as const) {
+      await waitFor(() => expect(f.getByRole('button', { name: 'Start delivery' })).toBeEnabled());
+      const loads = get.mock.calls.length;
+      await user.click(f.getByRole('button', { name: 'Start delivery' }));
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(n));
+      await screen.findByRole('alert');
+      if (reloads) await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(loads));
+      else expect(get.mock.calls.length).toBe(loads);
+    }
+  });
+
   it('distinguishes COD orange hatch vs Prepaid solid green with >=56px touch buttons, supports #44 UPI_QR & HOSTED_URL SVG + #12 poll + #45 switch-cash, and handles #46 keypad -> OTP_LOCKED', async () => {
     mockDeliverySessionAndSse();
 

@@ -253,12 +253,19 @@ describe('#28-#30 transitions, cancel ack, reprints', () => {
     const bill = async () => { expect((await reprint(p.order, { job_type: 'REPRINT' })).statusCode).toBe(201); return slip((await jobs(p.order)).at(-1)!.bytes); };
     expect(await bill()).toContain('COLLECT RS.');
     // BD-142 + Stryker 2026-12-20: with 2 bill copies set, the dispatch bill prints twice but a reprint is always one
-    await h.q(`UPDATE store_settings SET value_json = '{"bill":{"copies":2}}' WHERE key = 'print_slip_config'`);
+    const had = (await h.q<{ v: unknown }>(`SELECT value_json AS v FROM store_settings WHERE key = 'print_slip_config'`)).rows[0];
+    await h.q(`INSERT INTO store_settings (key, value_json) VALUES ('print_slip_config', '{"bill":{"copies":2}}') ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json`);
     try {
       const cuts = (raw: string) => raw.split('\x1DVB\x00').length - 1;
       expect(cuts(await bill())).toBe(1);
+      // the same setting does print two of a new bill: the check above is not passing for want of the setting
+      const q = await placedOrder(h);
+      ok(await event(q.order, 'COUNTER_ACCEPT'));
+      ok(await event(q.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[RIDER] }));
+      expect((await jobs(q.order)).filter((j) => j.job_type === 'ORDER_BILL').map((j) => cuts(slip(j.bytes)))).toEqual([2]);
     } finally {
-      await h.q(`UPDATE store_settings SET value_json = '{}' WHERE key = 'print_slip_config'`);
+      if (had) await h.q(`UPDATE store_settings SET value_json = $1::jsonb WHERE key = 'print_slip_config'`, [JSON.stringify(had.v)]);
+      else await h.q(`DELETE FROM store_settings WHERE key = 'print_slip_config'`);
     }
     await payCash(p.order, aid, RIDER);
     const paid = await bill();

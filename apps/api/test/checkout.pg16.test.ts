@@ -376,6 +376,18 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     // words that sanitize to nothing are still refused without a pin
     expect(code(await details(await inCart(), { address: address(null, { landmark: '\t\t\t' }) }))).toBe('VALIDATION_ERROR');
   });
+  // Stryker 2026-12-20 (BD-146): a broken GST setting stops pricing instead of guessing a mode (BD-140)
+  it('a GST mode that is neither INCLUSIVE nor EXCLUSIVE prices nothing', async () => {
+    const sid = await newSession();
+    const before = (await h.q<{ v: unknown }>(`SELECT value_json AS v FROM store_settings WHERE key = 'tax_config'`)).rows[0]!.v;
+    await h.q(`UPDATE store_settings SET value_json = jsonb_set(value_json, '{gst_mode}', '"BOGUS"') WHERE key = 'tax_config'`);
+    try {
+      expect((await cart(sid, [{ variant_id: biryani.full, qty: 1 }])).statusCode).toBe(500);
+    } finally {
+      await h.q(`UPDATE store_settings SET value_json = $1::jsonb WHERE key = 'tax_config'`, [JSON.stringify(before)]);
+    }
+    expect((await cart(sid, [{ variant_id: biryani.full, qty: 1 }])).statusCode).toBe(200);
+  });
   it('lat without lng is a VALIDATION_ERROR', async () => {
     expect(code(await details(await inCart(), { address: { ...address(null), lat: 17.06 } }))).toBe('VALIDATION_ERROR');
   });

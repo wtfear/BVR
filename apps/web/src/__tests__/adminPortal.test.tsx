@@ -322,6 +322,47 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     expect(await screen.findByText('2 prices changed. Customers see them now.')).toBeInTheDocument();
   });
 
+  // Stryker 2026-12-20 (BD-146): the limits of the percentage box, one group only, a one-portion "Standard" dish by its
+  // name alone, a change of nothing, one price in the words, and a refused change that reloads the menu (A-29, BD-141)
+  it('Menu: change prices refuses 0 and over 50, works on one group, and shows a refusal then reloads', async () => {
+    const m = makeAdminMenu();
+    const base = m.categories[0]!.items[0]!;
+    const one = (id: string, name: string, paise: number) => ({ ...base, id, category_id: 'cat-2', sku: id, name, price_paise: paise,
+      variants: [{ ...base.variants[0]!, id: `${id}-v`, label: 'Standard', price_paise: paise }] });
+    m.categories.push({ ...m.categories[0]!, id: 'cat-2', slug: 'drinks', name: 'Drinks', items: [one('tea', 'Tea', 1_000), one('lassi', 'Lassi', 6_000)] });
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue(m as never);
+    const post = vi.spyOn(apiClient, 'post')
+      .mockRejectedValueOnce(new ApiClientError(409, 'VERSION_CONFLICT', 'The menu changed.', { reason: 'MENU_CHANGED' }))
+      .mockResolvedValueOnce({ menu_version: 19, changed: 1 });
+    const user = userEvent.setup();
+    render(<I18nProvider><AdminMenuPage /></I18nProvider>);
+    await user.click(await screen.findByRole('button', { name: 'Change prices' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const box = dialog.getByLabelText('By how much (%)');
+    for (const typed of ['0', '51', '-3']) {
+      await user.clear(box); await user.type(box, typed);
+      expect(dialog.queryByText(/will change|No price changes/)).toBeNull();
+      expect(dialog.getByRole('button', { name: 'Change 0 prices' })).toBeDisabled();
+    }
+    await user.clear(box); await user.type(box, '50');
+    expect(dialog.getByText('3 prices will change:')).toBeInTheDocument(); // 50 is allowed: biryani, tea and lassi
+    await user.clear(box); await user.type(box, '0.01');
+    expect(dialog.getByText('No price changes.')).toBeInTheDocument(); // every new price rounds back to the old one
+    expect(dialog.getByRole('button', { name: 'Change 0 prices' })).toBeDisabled();
+    await user.clear(box); await user.type(box, '3');
+    await user.selectOptions(dialog.getByLabelText('Which dishes'), 'cat-2');
+    expect(dialog.getByText('1 price will change:')).toBeInTheDocument(); // tea ₹10.30 → ₹10 does not change
+    expect(dialog.getByText('Lassi').closest('li')!.textContent).toMatch(/₹60\s*→\s*₹62/); // one Standard portion: its name only
+    expect(dialog.queryByText(/Chicken Dum Biryani/)).toBeNull();
+    const loads = get.mock.calls.length;
+    await user.click(dialog.getByRole('button', { name: 'Change 1 price' }));
+    expect(await dialog.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(loads)); // the menu as it is now
+    expect(post).toHaveBeenLastCalledWith('/admin/menu/reprice', { percent_bps: 300, expected_menu_version: 18, category_id: 'cat-2' }, expect.objectContaining({ idempotent: true }));
+    await user.click(dialog.getByRole('button', { name: 'Change 1 price' }));
+    expect(await screen.findByText('1 price changed. Customers see them now.')).toBeInTheDocument();
+  });
+
   it('Zones (#65/#66) enforces RADIUS type and 100-25000m bounds; Refunds (#33/#34) sends idempotent PG & manual ARN', async () => {
     mockAdminSse();
 

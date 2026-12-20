@@ -130,10 +130,21 @@ describe('the delivery details of the last order (BD-136)', () => {
     const link = screen.getByLabelText(/Google Maps link/i);
     fireEvent.change(link, { target: { value: 'https://maps.app.goo.gl/AbCd' } });
     expect(await screen.findByText(/open the link and copy the long link/i)).toBeInTheDocument();
+    // Stryker 2026-12-20 (BD-146): a link with no pin says so, an emptied box says nothing, and neither gives a pin
+    fireEvent.change(link, { target: { value: 'https://example.com/somewhere' } });
+    expect(await screen.findByText(/This link has no map pin/)).toBeInTheDocument();
+    expect(screen.queryByText(/open the link and copy the long link/i)).toBeNull();
+    fireEvent.change(link, { target: { value: '   ' } });
+    expect(screen.queryByText(/This link has no map pin/)).toBeNull();
+    expect(link).not.toHaveValue('https://example.com/somewhere'); // the box shows what was typed (a url box trims spaces)
+    expect(field('addr-house').required).toBe(true);
     fireEvent.change(link, { target: { value: 'https://www.google.com/maps/@17.0575,79.2684,17z' } });
     expect(screen.getByText(/17\.0575, 79\.2684/)).toBeInTheDocument();
     expect(field('addr-house').required).toBe(false);
     expect(field('addr-landmark').required).toBe(false);
+    expect(document.querySelector('label[for="addr-house"]')!.textContent).toBe('House / Flat No (optional)');
+    expect(document.querySelector('label[for="addr-landmark"]')!.textContent).toBe('Nearby Landmark (optional)');
+    expect(screen.getByText(/Your map pin is attached/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
     await waitFor(() => expect(details).toHaveLength(1));
     expect(details[0]!.address).toMatchObject({ house_no: '', colony_or_street: '', landmark: '', lat: 17.0575, lng: 79.2684 });

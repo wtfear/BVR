@@ -302,6 +302,20 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     await user.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(4));
     expect((put.mock.calls[3]![1] as Partial<StoreSettings>).print_slip_config!.bill).toMatchObject({ copies: 2, qr_url: 'https://whatsapp.com/channel/0029VaTestChannel123' });
+    // Stryker 2026-12-20 (BD-146): the whole bill part, empty boxes left out, the hidden note/landmark switches kept on
+    expect((put.mock.calls[3]![1] as Partial<StoreSettings>).print_slip_config!.bill).toEqual({ show_note: true, show_landmark: true, copies: 2, qr_url: 'https://whatsapp.com/channel/0029VaTestChannel123' });
+    expect(screen.getByText('Added on top of your prices.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^GST rate/)).toHaveAttribute('type', 'number');
+    expect(screen.getByLabelText(/^Bill copies/)).toHaveAttribute('max', '3');
+    await fill(/^Name at the top/, 'BANGARU VAKILI');
+    await fill(/^Address line/, 'CLOCK TOWER');
+    await fill(/^Phone line/, 'PH 9000000000');
+    await fill(/^Website/, 'ORDER.EXAMPLE.TEST');
+    await user.type(screen.getByLabelText(/^Lines at the bottom/), '  THANK YOU  {Enter}{Enter}VISIT AGAIN');
+    await user.click(save);
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(5));
+    expect((put.mock.calls[4]![1] as Partial<StoreSettings>).print_slip_config!.bill).toEqual({ header_name: 'BANGARU VAKILI', address_line: 'CLOCK TOWER', phone_line: 'PH 9000000000',
+      support_url: 'ORDER.EXAMPLE.TEST', footer_lines: ['THANK YOU', 'VISIT AGAIN'], show_note: true, show_landmark: true, copies: 2, qr_url: 'https://whatsapp.com/channel/0029VaTestChannel123' });
   });
 
   it('#69 a staff edit sends only what the server takes; switching off is the Remove button, and a removed account has no edit (adminStore.ts, BD-128)', async () => {
