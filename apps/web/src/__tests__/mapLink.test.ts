@@ -47,6 +47,8 @@ describe('pinFromMapLink', () => {
     ['https://www.google.com.12/maps/@17.0575,79.2684,15z'],
     [''],
     ['x'.repeat(3000)],
+    // Stryker 2026-12-20 (BD-152): a real link with a pin is still refused past 2,048 characters
+    [`https://www.google.com/maps/@17.0575,79.2684,15z?x=${'a'.repeat(2048)}`],
   ])('refuses %s', (link) => {
     expect(pinFromMapLink(link)).toEqual({ ok: false, reason: 'NO_PIN' });
   });

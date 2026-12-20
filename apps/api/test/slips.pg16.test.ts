@@ -129,6 +129,30 @@ describe('ORDER_BILL', () => {
     expect(raw).not.toMatch(/Address {2}:|Landmark :|Rider :|Ring the bell/);
     expect((await job(p.order, 'ORDER_BILL')).printer_role).toBe('COUNTER_BILL');
   });
+
+  // Stryker 2026-12-20 (BD-152): each dish line carries its own frozen price, and a bill never warns the Counter about a
+  // withheld note (only a kitchen slip can withhold one)
+  it('each dish prints with its own price, and printing the bill raises no note warning', async () => {
+    const p = await placedOrder(h);
+    await dishNote(p.order, 'Extra masala');
+    const rider = (await h.staffRow(RIDER)).id;
+    await h.q('UPDATE staff_users SET is_on_duty = true WHERE id = $1', [rider]);
+    await accept(p.order);
+    const r = await runCmd(h, { machine: 'order', id: p.order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: counter, data: { riderId: rider } });
+    expect(r.status).toBe('DISPATCHED');
+    expect(r.alerts ?? []).not.toContainEqual(expect.objectContaining({ what: 'KOT_NOTE_WITHHELD' }));
+    const raw = await slip(p.order, 'ORDER_BILL');
+    const items = (await h.q<{ items: Array<{ qty: number; line_total_paise: number }> }>('SELECT items_snapshot_json AS items FROM orders WHERE id = $1', [p.order])).rows[0]!.items;
+    const rs = (n: number) => `${Math.trunc(n / 100)}.${String(n % 100).padStart(2, '0')}`;
+    // eslint-disable-next-line no-control-regex -- the printer codes are what is stripped
+    const visible = (l: string) => l.replace(/\x1D![\s\S]|\x1BE[\s\S]/g, ''); // drop the bold / big-letter codes
+    const dishLines = raw.split('\n').map(visible).filter((l) => /^ ?\d+ {2}\S/.test(l));
+    expect(items.length).toBeGreaterThan(0);
+    items.forEach((it, k) => {
+      expect(it.line_total_paise).toBeGreaterThan(0);
+      expect(dishLines[k]).toMatch(new RegExp(`${rs(it.line_total_paise).replace('.', '\\.')}\\s*$`));
+    });
+  });
 });
 
 describe('KOT_CANCEL_SLIP', () => {

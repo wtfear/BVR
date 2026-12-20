@@ -145,9 +145,12 @@ describe('the delivery details of the last order (BD-136)', () => {
     expect(document.querySelector('label[for="addr-house"]')!.textContent).toBe('House / Flat No (optional)');
     expect(document.querySelector('label[for="addr-landmark"]')!.textContent).toBe('Nearby Landmark (optional)');
     expect(screen.getByText(/Your map pin is attached/)).toBeInTheDocument();
+    // Stryker 2026-12-20 (BD-152): a pin from a pasted link is the customer's own, so typing a street keeps it
+    fireEvent.change(field('addr-street'), { target: { value: 'Main Road' } });
+    expect(screen.getByText(/Your map pin is attached/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
     await waitFor(() => expect(details).toHaveLength(1));
-    expect(details[0]!.address).toMatchObject({ house_no: '', colony_or_street: '', landmark: '', lat: 17.0575, lng: 79.2684 });
+    expect(details[0]!.address).toMatchObject({ house_no: '', colony_or_street: 'Main Road', landmark: '', lat: 17.0575, lng: 79.2684 });
   });
 
   // Stryker 2026-12-20 (BD-146): the same map-link messages in Telugu, and the Telugu "required" marks dropped with a pin

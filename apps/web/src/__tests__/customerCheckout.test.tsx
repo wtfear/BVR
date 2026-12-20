@@ -740,5 +740,33 @@ describe('a note for one dish', () => {
     await user.click(screen.getByRole('button', { name: /increase|add one|\+/i }));
     await waitFor(() => expect(patchSpy).toHaveBeenLastCalledWith(
       `/checkout/sessions/${SID_1}/cart`, expect.objectContaining({ items: [{ variant_id: VAR_FULL, qty: 2, note: 'extra masala' }] }), { staffAuth: false }));
+
+    // Stryker 2026-12-20 (BD-152): spaces around a note are dropped, and a note of only spaces is no note
+    fireEvent.change(box, { target: { value: '  less oil  ' } });
+    await waitFor(() => expect(patchSpy).toHaveBeenLastCalledWith(
+      `/checkout/sessions/${SID_1}/cart`, expect.objectContaining({ items: [{ variant_id: VAR_FULL, qty: 2, note: 'less oil' }] }), { staffAuth: false }));
+    fireEvent.change(box, { target: { value: '   ' } });
+    await waitFor(() => expect(patchSpy).toHaveBeenLastCalledWith(
+      `/checkout/sessions/${SID_1}/cart`, expect.objectContaining({ items: [{ variant_id: VAR_FULL, qty: 2 }] }), { staffAuth: false }));
+  });
+
+  it('a note saved in the cart is shown open when the customer comes back', async () => {
+    window.history.replaceState({}, '', '/checkout');
+    seedCart(32000, 1);
+    const cart = JSON.parse(window.localStorage.getItem('bvr_cart_v1') || '{}') as { items: Record<string, { note?: string }> };
+    cart.items[VAR_FULL]!.note = 'no onion';
+    window.localStorage.setItem('bvr_cart_v1', JSON.stringify(cart));
+    writeStoredSessionId(SID_1);
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [] });
+      return Promise.reject(new ApiClientError(401, 'UNAUTHORIZED', 'no session'));
+    });
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      session_id: SID_1, status: 'CART', menu_version: 9, lines: [], special_instructions: null, zone_id: null,
+      pricing: makePricing(32000), eta_min: 30, eta_label: '30 min', expires_at: '2099-01-01T00:00:00Z',
+    });
+    render(<I18nProvider><CustomerCartProvider><CheckoutPage /></CustomerCartProvider></I18nProvider>);
+    expect(await screen.findByLabelText('Note for Chicken Dum Biryani')).toHaveValue('no onion');
   });
 });

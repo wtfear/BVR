@@ -382,6 +382,18 @@ describe('#6 POST /api/checkout/sessions/:sid/details (API:L140, C1:L172–L175)
     // words that sanitize to nothing are still refused without a pin
     expect(code(await details(await inCart(), { address: address(null, { landmark: '\t\t\t' }) }))).toBe('VALIDATION_ERROR');
   });
+  // Stryker 2026-12-20 (BD-152): hidden control characters are refused by the request check itself (contracts input.ts
+  // FORBIDDEN_CONTROL), so the route's own BLANK_AFTER_SANITIZING check is a backup no request reaches (equivalent mutants)
+  it('a name or a landmark made only of hidden control characters is refused, and the session stays in CART', async () => {
+    const a = await inCart();
+    const r1 = await details(a, { customer_name: '\u0001\u0002\u0003' });
+    expect(code(r1)).toBe('VALIDATION_ERROR');
+    expect((await row(a)).status).toBe('CART');
+    const b = await inCart();
+    const r2 = await details(b, { address: address(null, { landmark: '\u0001\u0002\u0003' }) });
+    expect(code(r2)).toBe('VALIDATION_ERROR');
+    expect((await row(b)).status).toBe('CART');
+  });
   // Stryker 2026-12-20 (BD-146): a broken GST setting stops pricing instead of guessing a mode (BD-140)
   it('a GST mode that is neither INCLUSIVE nor EXCLUSIVE prices nothing', async () => {
     const sid = await newSession();

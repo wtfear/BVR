@@ -601,6 +601,53 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     const details = within(await screen.findByRole('dialog', { name: /Order NLG-WAIT/ }));
     await user.click(await details.findByRole('button', { name: 'Change rider' }));
     expect(await screen.findByRole('dialog', { name: 'Change rider for NLG-WAIT' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /Order NLG-WAIT/ })).toBeNull(); // Details closes first
+  });
+
+  // Stryker 2026-12-20 (BD-152): Details offers Change rider only on the Board, only for an order on the way, and only an
+  // ASSIGNED bag with no start counts as "not started" (a rider at the door is past that)
+  it('Change rider in Details: not for an order still in the kitchen, quiet for a rider at the door, never on History', async () => {
+    mockCounterSession();
+    createControllableSse();
+    const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null };
+    const door = makeOrder({ id: 'o-door', display_code: 'NLG-DOOR', status: 'DISPATCHED', version: 5,
+      assignment: { id: 'a-door', status: 'AWAITING_OTP', version: 4, ...rider } });
+    const kitchen = makeOrder({ id: 'o-kit', display_code: 'NLG-KIT', status: 'KOT_PREPARING', version: 3, assignment: null });
+    const done = makeOrder({ id: 'o-done', display_code: 'NLG-DONE', status: 'DELIVERED', version: 9,
+      assignment: { id: 'a-done', status: 'COMPLETED', version: 6, ...rider } });
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/orders?': { data: [door, kitchen, done], pagination: { has_more: false, next_cursor: null } },
+      '/orders/o-door': door, '/orders/o-kit': kitchen, '/orders/o-done': done,
+      '/riders/dispatchable': { on_duty: [{ rider_id: 'r-2', name: 'Kiran', active_bags: 0 }], off_duty: [] },
+    }) as never);
+    const user = userEvent.setup();
+    const view = render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+    const openDetails = async (code: string) => {
+      await user.click(await screen.findByRole('button', { name: new RegExp(code) }));
+      return within(await screen.findByRole('dialog', { name: new RegExp(`Order ${code}`) }));
+    };
+
+    const atDoor = await openDetails('NLG-DOOR');
+    const btn = await atDoor.findByRole('button', { name: 'Change rider' });
+    expect(btn.className).not.toMatch(/bg-burnt-brown/);
+    await user.click(btn);
+    const d = within(await screen.findByRole('dialog', { name: 'Change rider for NLG-DOOR' }));
+    expect(d.getByRole('checkbox', { name: /The food bag for NLG-DOOR is back at the counter/ })).not.toBeChecked();
+    await user.click(d.getByRole('button', { name: 'Close' }));
+
+    const inKitchen = await openDetails('NLG-KIT');
+    await inKitchen.findByText(/Total/);
+    expect(inKitchen.queryByRole('button', { name: 'Change rider' })).toBeNull();
+    await user.click(inKitchen.getByRole('button', { name: 'Close' }));
+    view.unmount();
+
+    // History: the same window, with no rider change
+    render(<I18nProvider><CounterPortal view="history" /></I18nProvider>);
+    const row = (await screen.findByText(/NLG-DOOR/)).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Details' }));
+    const hist = within(await screen.findByRole('dialog', { name: /Order NLG-DOOR/ }));
+    await hist.findByText(/Total/);
+    expect(hist.queryByRole('button', { name: 'Change rider' })).toBeNull();
   });
 
   // BD-139 (owner, 19 Dec 2026): "if delivary boy did not click start delivary 5 min after assign it should tell the counter
