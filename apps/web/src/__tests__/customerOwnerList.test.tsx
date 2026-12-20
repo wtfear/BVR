@@ -44,6 +44,7 @@ describe('menu', () => {
     open('menu');
     await screen.findByText('Chicken Biryani');
     const chip = (name: string) => screen.getByRole('button', { name });
+    fireEvent.click(chip('Filters')); // the filters sit behind one button beside the search box (owner 2026-12-20)
     fireEvent.click(chip('Veg'));
     expect(dishes()).toEqual(['Veg Biryani', 'Butter Naan']);
     fireEvent.click(chip('Under ₹150'));
@@ -57,6 +58,47 @@ describe('menu', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear Filters' })[0]!);
     expect(dishes()).toHaveLength(4);
     expect(chip('Veg').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  // Owner 2026-12-20: the language switch, My Orders and the cart sit in one line, and a Filter button sits beside the
+  // search box; the filters open under it and the button counts how many are on.
+  it('header: language, My Orders and cart in one row; Filter button beside search opens the filters and counts them', async () => {
+    open('menu');
+    await screen.findByText('Chicken Biryani');
+    const row = screen.getByRole('group', { name: 'Language, orders and cart' });
+    expect(within(row).getByRole('group', { name: 'Language switcher' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'My Orders' })).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Checkout and Cart' })).toBeInTheDocument();
+
+    const search = screen.getByRole('group', { name: 'Search and filter' });
+    expect(within(search).getByRole('searchbox')).toBeInTheDocument();
+    const filters = within(search).getByRole('button', { name: 'Filters' });
+    expect(filters).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Veg' })).toBeNull();
+
+    fireEvent.click(filters);
+    expect(filters).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Veg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Under ₹150' }));
+    expect(within(filters).getByText('2')).toBeInTheDocument();
+    fireEvent.click(filters); // closing keeps them on
+    expect(screen.queryByRole('button', { name: 'Veg' })).toBeNull();
+    expect(dishes()).toEqual(['Veg Biryani', 'Butter Naan']);
+    expect(within(filters).getByText('2')).toBeInTheDocument();
+  });
+
+  it('the Filter button speaks Telugu', async () => {
+    window.localStorage.setItem('bvr_lang', 'te');
+    try {
+      open('menu');
+      await screen.findByText('Chicken Biryani');
+      const filters = within(screen.getByRole('group', { name: 'Search and filter' })).getByRole('button', { name: 'Filters' });
+      expect(filters.textContent).toContain('ఫిల్టర్లు');
+      fireEvent.click(filters);
+      expect(screen.getByRole('button', { name: 'శాకాహారం' })).toBeInTheDocument();
+    } finally {
+      window.localStorage.removeItem('bvr_lang');
+    }
   });
 
   it('promises no free delivery when the delivery area did not load, and loads tile-sized photos', async () => {

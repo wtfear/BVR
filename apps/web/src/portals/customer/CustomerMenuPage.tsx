@@ -83,9 +83,11 @@ export function CustomerMenuPage() {
   );
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [diets, setDiets] = useState<readonly DietType[]>([]);
   const [priceBand, setPriceBand] = useState<PriceBandKey | null>(null);
   const filtersOn = diets.length > 0 || priceBand !== null;
+  const filterCount = diets.length + (priceBand === null ? 0 : 1);
   const clearFilters = () => {
     setSearchQuery('');
     setDiets([]);
@@ -235,8 +237,18 @@ export function CustomerMenuPage() {
               <BrandWordmark />
             </h1>
 
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Owner 2026-12-20: language, My Orders and the cart in one line */}
+            <div role="group" aria-label="Language, orders and cart" className="flex items-center gap-1.5 shrink-0">
               <LanguageToggle />
+              <button
+                type="button"
+                onClick={() => setOrdersOpen(true)}
+                aria-label={locale === 'te' ? 'నా ఆర్డర్లు' : 'My Orders'}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-bold text-champagne-gold hover:bg-white/10 min-[400px]:border min-[400px]:border-antique-gold/60 min-[400px]:px-3 min-[400px]:h-9"
+              >
+                <ReceiptIcon size={18} />
+                <span className="hidden min-[400px]:inline">{locale === 'te' ? 'నా ఆర్డర్లు' : 'My Orders'}</span>
+              </button>
               <Link
                 href="/checkout"
                 aria-label="Checkout and Cart"
@@ -265,14 +277,6 @@ export function CustomerMenuPage() {
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setOrdersOpen(true)}
-              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-antique-gold/60 px-3 text-xs font-bold text-champagne-gold hover:bg-white/10"
-            >
-              <ReceiptIcon size={15} />
-              {locale === 'te' ? 'నా ఆర్డర్లు' : 'My Orders'}
-            </button>
           </div>
         </div>
       </header>
@@ -313,7 +317,8 @@ export function CustomerMenuPage() {
           aria-label="Search and filters"
           className="space-y-2.5 bg-royal-ivory px-4 pt-3 pb-2.5 lg:flex lg:items-center lg:gap-4 lg:space-y-0"
         >
-          <div className="relative flex items-center min-w-0 lg:w-[360px] lg:shrink-0">
+          <div role="group" aria-label="Search and filter" className="flex items-center gap-2 min-w-0 lg:w-[460px] lg:shrink-0">
+          <div className="relative flex flex-1 items-center min-w-0">
             <input
               id="menu-search"
               type="search"
@@ -337,8 +342,26 @@ export function CustomerMenuPage() {
               <path d="m21 21-4.3-4.3" />
             </svg>
           </div>
+            <button
+              type="button"
+              aria-label="Filters"
+              aria-expanded={filtersOpen}
+              aria-controls="menu-filters"
+              onClick={() => setFiltersOpen((o) => !o)}
+              className={`telugu-leading ${TAP} relative inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-bold ${filtersOpen || filterCount > 0 ? 'border-burnt-brown bg-burnt-brown text-royal-ivory' : 'border-antique-gold/50 bg-crisp-white text-dark-espresso'}`}
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 5h18M6 12h12M10 19h4" />
+              </svg>
+              <span>{locale === 'te' ? 'ఫిల్టర్లు' : 'Filter'}</span>
+              {filterCount > 0 ? (
+                <span aria-hidden="true" className="inline-flex min-w-5 items-center justify-center rounded-full bg-golden-champagne px-1 text-[11px] font-extrabold text-dark-espresso tabular-nums">{filterCount}</span>
+              ) : null}
+            </button>
+          </div>
 
-          <div role="group" aria-label="Filters" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 lg:mx-0 lg:px-0">
+          {filtersOpen ? (
+          <div id="menu-filters" role="group" aria-label="Filters" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 lg:mx-0 lg:px-0">
             {DIET_FILTERS.map((d) => {
               const on = diets.includes(d.key);
               return (
@@ -375,6 +398,7 @@ export function CustomerMenuPage() {
               </button>
             ) : null}
           </div>
+          ) : null}
         </section>
 
         {/* 3. Underline Category Tabs */}
