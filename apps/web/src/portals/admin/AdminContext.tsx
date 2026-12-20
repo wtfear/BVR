@@ -11,6 +11,7 @@ import { apiClient } from '../../api/client';
 import { watchPrinters } from '../../api/printers';
 import { createSseClient, type SseConnectionState } from '../../api/sse';
 import type {
+  AdminHealthResponse,
   PrinterStatus,
   StaffProfile,
   StoreAvailabilityResponse,
@@ -86,7 +87,15 @@ export function AdminProvider({
       setLiveEventSeq((n) => n + 1);
     });
 
+    // BD-148: the bar starts from what the server already knows (#77), so a page load does not say "not connected"
+    // for up to 15 s while System check says "Ready". A live report always wins over this slower first answer.
+    let reported = false;
+    void apiClient.get<AdminHealthResponse>('/admin/health', { staffAuth: true }).then((h) => {
+      const p = h?.st13_printers_health;
+      if (!reported && p) setPrintersHealth({ COUNTER_BILL: p.COUNTER_BILL, KITCHEN_KOT: p.KITCHEN_KOT });
+    }, () => { /* the bar stays as it was; the next report fixes it */ });
     const unsubPrinter = watchPrinters(client, (payload) => {
+      reported = true;
       setPrintersHealth({
         COUNTER_BILL: payload.printers.COUNTER_BILL,
         KITCHEN_KOT: payload.printers.KITCHEN_KOT,

@@ -286,8 +286,22 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     // BD-140 (owner 2026-12-19): GST inside the menu price, or added on top
     const gst = within(screen.getByRole('group', { name: 'GST on menu prices' }));
     expect(gst.getByRole('button', { name: 'Inside the menu price' })).toHaveAttribute('aria-pressed', 'true');
+    // Stryker 2026-12-20 (BD-146): the words for each GST choice, and the slip boxes' hints and limits
+    expect(screen.getByText('The menu price already includes GST. The bill shows the GST inside it.')).toBeInTheDocument();
+    expect(screen.getByText('Already inside your prices.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^GST rate/)).toBeRequired();
+    expect(screen.getByLabelText(/^GST rate/)).toHaveAttribute('max', '28');
+    expect(screen.getByText('1 to 3. A reprint is always one.')).toBeInTheDocument();
+    expect(screen.getByText('Printed as a QR code at the bottom of the bill. Leave empty for none.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Bill copies/)).toBeRequired();
+    expect(screen.getByLabelText(/^Bill copies/)).toHaveAttribute('type', 'number');
+    expect(screen.getByLabelText(/^WhatsApp channel link/)).toHaveAttribute('type', 'url');
+    expect(screen.getByLabelText(/^WhatsApp channel link/)).toHaveAttribute('maxLength', '120');
     await user.click(gst.getByRole('button', { name: 'Added on top' }));
     expect(screen.getByText(/Customers pay 5\.5% more than the menu price/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/^GST rate/));
+    expect(screen.getByText(/Customers pay 0% more than the menu price/)).toBeInTheDocument(); // an empty box reads as 0, never "%"
+    await user.type(screen.getByLabelText(/^GST rate/), '5.5');
     await user.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
     expect((put.mock.calls[2]![1] as Partial<StoreSettings>).tax_config).toEqual({ ...settings.tax_config, gst_rate_bps: 550, gst_mode: 'EXCLUSIVE' });
@@ -316,7 +330,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
     await waitFor(() => expect(put).toHaveBeenCalledTimes(5));
     expect((put.mock.calls[4]![1] as Partial<StoreSettings>).print_slip_config!.bill).toEqual({ header_name: 'BANGARU VAKILI', address_line: 'CLOCK TOWER', phone_line: 'PH 9000000000',
       support_url: 'ORDER.EXAMPLE.TEST', footer_lines: ['THANK YOU', 'VISIT AGAIN'], show_note: true, show_landmark: true, copies: 2, qr_url: 'https://whatsapp.com/channel/0029VaTestChannel123' });
-  });
+  }, 30_000); // long walk through many screens: the full suite on one machine can pass 10 s (BD-146)
 
   it('#69 a staff edit sends only what the server takes; switching off is the Remove button, and a removed account has no edit (adminStore.ts, BD-128)', async () => {
     mockSse();

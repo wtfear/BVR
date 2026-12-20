@@ -149,4 +149,24 @@ describe('the delivery details of the last order (BD-136)', () => {
     await waitFor(() => expect(details).toHaveLength(1));
     expect(details[0]!.address).toMatchObject({ house_no: '', colony_or_street: '', landmark: '', lat: 17.0575, lng: 79.2684 });
   });
+
+  // Stryker 2026-12-20 (BD-146): the same map-link messages in Telugu, and the Telugu "required" marks dropped with a pin
+  it('speaks Telugu for the map link: short link, no pin, pin attached, optional labels', async () => {
+    window.localStorage.setItem('bvr_lang', 'te');
+    fillCart();
+    window.history.replaceState({}, '', '/checkout');
+    open('checkout');
+    await waitFor(() => expect(field('addr-house')).toBeTruthy());
+    const link = screen.getByLabelText('లేదా Google Maps లింక్ పేస్ట్ చేయండి (ఐచ్ఛికం)');
+    expect(document.querySelector('label[for="addr-landmark"]')!.textContent).toBe('దగ్గరలోని ల్యాండ్‌మార్క్ (తప్పనిసరి) *');
+    fireEvent.change(link, { target: { value: 'https://maps.app.goo.gl/AbCd' } });
+    expect(await screen.findByText(/^ఈ చిన్న లింక్ ఇక్కడ చదవలేము/)).toBeInTheDocument();
+    fireEvent.change(link, { target: { value: 'https://example.com/somewhere' } });
+    expect(await screen.findByText(/^ఈ లింక్‌లో మ్యాప్ పిన్ లేదు/)).toBeInTheDocument();
+    fireEvent.change(link, { target: { value: 'https://www.google.com/maps/@17.0575,79.2684,17z' } });
+    expect(await screen.findByText(/^మీ మ్యాప్ పిన్ జత అయింది/)).toBeInTheDocument();
+    expect(document.querySelector('label[for="addr-landmark"]')!.textContent).toBe('దగ్గరలోని ల్యాండ్‌మార్క్ (optional)');
+    expect(document.querySelector('label[for="addr-house"]')!.textContent).toBe('ఇల్లు / ఫ్లాట్ నం (optional)');
+    window.localStorage.removeItem('bvr_lang');
+  });
 });

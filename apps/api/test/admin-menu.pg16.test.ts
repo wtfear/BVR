@@ -222,6 +222,8 @@ describe('A-29 change prices by a percentage (Class A)', () => {
     expect(await prices(cat.id)).toEqual([['Raise Biryani', 4_700, [['Family', 4_700, true], ['Half', 15_000, false], ['Full', 35_000, true]]]]);
     expect(await prices(other.id)).toEqual(otherBefore);
     expect(published.filter((e) => e.type === 'MENU_UPDATED')).toHaveLength(1);
+    // Stryker 2026-12-20 (BD-146): the one notice names the group that changed, with the new menu version
+    expect(published.find((e) => e.type === 'MENU_UPDATED')!.payload).toEqual({ menu_version: r.menu_version, changed_entity: 'CATEGORY', entity_id: cat.id, is_available: true });
 
     // a double tap or a retry with the same key answers the same and raises nothing twice
     expect(good(await send({ percent_bps: 300, expected_menu_version: before.menu_version, category_id: cat.id }, key), 200, MenuRepriceResponseSchema)).toEqual(r);

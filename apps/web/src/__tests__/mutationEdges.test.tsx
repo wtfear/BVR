@@ -7,7 +7,7 @@ import { repriceBody } from '../api/menuReprice';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { validatePrintSlipConfig } from '../portals/admin/adminUtils';
 import { pinFromMapLink } from '../portals/customer/mapLink';
-import { channelJoined, channelUrlFrom, WhatsAppChannelPrompt } from '../portals/customer/whatsappChannel';
+import { channelJoined, channelUrlFrom, WhatsAppChannelButton, WhatsAppChannelPrompt } from '../portals/customer/whatsappChannel';
 
 const NO_PIN = { ok: false, reason: 'NO_PIN' };
 const at = (lat: number, lng: number) => ({ ok: true, lat, lng });
@@ -79,6 +79,26 @@ describe('WhatsApp channel invite edges (BD-138 g)', () => {
     window.localStorage.setItem('bvr_lang', 'te');
     render(<I18nProvider><WhatsAppChannelPrompt url="https://whatsapp.com/channel/abc" onPlace={vi.fn()} onClose={vi.fn()} /></I18nProvider>);
     expect(screen.getByRole('button', { name: 'నా ఆర్డర్ ప్లేస్ చేయండి' })).toBeInTheDocument();
+    // Stryker 2026-12-20 (BD-146): every line of the invite in Telugu, none left in English
+    expect(screen.getByRole('heading', { name: 'మా WhatsApp ఛానల్‌లో చేరండి' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'మా WhatsApp ఛానల్‌లో చేరండి' })).toHaveAttribute('href', 'https://whatsapp.com/channel/abc');
+    expect(screen.getByRole('button', { name: 'మూసివేయండి' })).toBeInTheDocument();
+    expect(screen.getByText(/^మా ఆఫర్లు, పండుగ ప్రత్యేకతలు ముందుగా పొందండి/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Join|offers|Place my order/);
+    window.localStorage.removeItem('bvr_lang');
+  });
+  it('the order page button: hidden without a link, in the chosen language, never printed', () => {
+    const { container, rerender } = render(<I18nProvider><WhatsAppChannelButton url={null} /></I18nProvider>);
+    expect(container.textContent).toBe('');
+    rerender(<I18nProvider><WhatsAppChannelButton url="https://whatsapp.com/channel/abc" /></I18nProvider>);
+    const link = screen.getByRole('link', { name: 'Join our WhatsApp channel for offers' });
+    expect(link).toHaveAttribute('href', 'https://whatsapp.com/channel/abc');
+    expect(link.className).toMatch(/print:hidden/);
+    expect(link.className).toMatch(/bg-veg-green/);
+    window.localStorage.setItem('bvr_lang', 'te');
+    render(<I18nProvider><WhatsAppChannelButton url="https://whatsapp.com/channel/abc" /></I18nProvider>);
+    expect(screen.getByRole('link', { name: 'ఆఫర్ల కోసం మా WhatsApp ఛానల్‌లో చేరండి' })).toBeInTheDocument();
+    window.localStorage.removeItem('bvr_lang');
   });
 });
 

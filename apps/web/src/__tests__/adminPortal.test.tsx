@@ -264,6 +264,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     // BD-138 d: a new dish can take its photo at once; it goes up after the dish exists
     await user.upload(dialog().getByLabelText('Photo (optional)'), new File(['RIFF....WEBP'], 'paneer.webp', { type: 'image/webp' }));
     expect(uploadSpy).toHaveBeenCalledTimes(1); // nothing is sent before the dish is saved
+    expect(dialog().getByText('Photo: paneer.webp')).toBeInTheDocument(); // Stryker 2026-12-20 (BD-146)
     await user.click(dialog().getByRole('button', { name: 'Add to menu' }));
     await waitFor(() => expect(uploadSpy).toHaveBeenLastCalledWith('/admin/menu/item-new/image', expect.any(FormData), { staffAuth: true }));
 
@@ -280,6 +281,25 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     expect(createdPayload.variants).toMatchObject([{ label: 'Full', price_paise: 29000, is_default: true }, { label: 'Half', price_paise: 16050, is_default: false }]);
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Stryker 2026-12-20 (BD-146): the owner is told what happened to the photo, every way it can go (BD-138 d)
+    expect(await screen.findByText('Paneer Dum Biryani is on the menu with its photo.')).toBeInTheDocument();
+    const addDish = async (name: string, photo: boolean) => {
+      await user.click(screen.getByRole('button', { name: 'Add dish' }));
+      await user.type(dialog().getByLabelText('Dish name'), name);
+      await user.type(dialog().getByLabelText('Size 1 price'), '120');
+      await user.type(dialog().getByLabelText('Cooking time (minutes)'), '15');
+      if (photo) await user.upload(dialog().getByLabelText('Photo (optional)'), new File(['RIFF....WEBP'], 'x.webp', { type: 'image/webp' }));
+      else expect(dialog().getByText('Photo (optional)', { selector: 'label' })).toBeInTheDocument();
+      await user.click(dialog().getByRole('button', { name: 'Add to menu' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    const uploads = uploadSpy.mock.calls.length;
+    await addDish('Plain Rice', false);
+    expect(await screen.findByText('Plain Rice is on the menu. Open it to add a photo.')).toBeInTheDocument();
+    expect(uploadSpy.mock.calls.length).toBe(uploads);
+    uploadSpy.mockRejectedValueOnce(new ApiClientError(502, 'STORAGE_UNAVAILABLE', 'down'));
+    await addDish('Curd Rice', true);
+    expect(await screen.findByText('Curd Rice is on the menu, but the photo did not save. Open the dish to add it again.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Import menu file' }));
     const paste = dialog().getByLabelText('Or paste its text here');
     fireEvent.change(paste, { target: { value: 'not a menu' } });
@@ -294,7 +314,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
         expect.objectContaining({ idempotent: true, staffAuth: true }),
       ),
     );
-  });
+  }, 30_000); // long walk through many screens: the full suite on one machine can pass 10 s (BD-146)
 
   // BD-141 (owner 2026-12-19): "increase by some percentage, decrease to some percentage"
   it('Menu: change prices by a percentage shows every new price first, then sends one safe request with the menu version it showed (A-29)', async () => {
@@ -383,6 +403,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
         };
         return Promise.resolve(list);
       }
+      if (path === '/admin/health') return Promise.reject(new Error('not in this test')); // the Admin bar's first look (BD-148)
       throw new Error(`Unexpected GET ${path}`);
     });
 

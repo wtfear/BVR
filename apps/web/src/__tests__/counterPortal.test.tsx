@@ -614,6 +614,27 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
   });
 
   // C1:L295. Until 2026-12-16 the dialog left out voice_verified and custody_confirmed, so the server refused every one.
+  // Stryker 2026-12-20 (BD-146): the order detail names a size only when it is not the usual one, and shows each dish's
+  // note beside it in brackets, as the KOT does (BD-143, BD-144)
+  it('order detail: "Standard" is not written, other sizes are, and a dish note sits beside its dish', async () => {
+    mockCounterSession();
+    createControllableSse();
+    const dish = makeOrder().items[0]!;
+    const o = makeOrder({ id: 'o-detail', display_code: 'NLG-DETAIL', items: [
+      { ...dish, name: 'Veg Biryani', variant_label: 'Standard', qty: 1 },
+      { ...dish, name: 'Chicken Dum Biryani', variant_label: 'Full', qty: 2, note: 'extra masala' },
+    ] });
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/orders?': { data: [o], pagination: { has_more: false, next_cursor: null } }, '/orders/o-detail': o, '/riders/dispatchable': { on_duty: [], off_duty: [] },
+    }) as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+    await user.click(await screen.findByRole('button', { name: /NLG-DETAIL/ }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '1 × Veg Biryani')).toBeInTheDocument();
+    expect(drawer.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '2 × Chicken Dum Biryani (Full) (extra masala)')).toBeInTheDocument();
+  });
+
   it('“Not delivered” asks for the call, the bag and the cash, and sends all three answers', async () => {
     mockCounterSession();
     createControllableSse();

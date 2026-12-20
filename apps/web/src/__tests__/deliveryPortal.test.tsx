@@ -161,6 +161,32 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
 
   // Stryker 2026-12-20 (BD-146): a bag already started shows the time, not the button; a bag at the door shows neither;
   // a step refused because the bag moved on reloads the bags (both refusal codes)
+  // Stryker 2026-12-20 (BD-146): a bag already at the door is never offered "Start delivery", even if it was never
+  // started; and the connection error is said in Telugu when the rider chose Telugu
+  it('"Start delivery": not offered at the door even without a start time; the connection error speaks Telugu', async () => {
+    window.localStorage.setItem('bvr_lang', 'te');
+    try {
+      mockDeliverySessionAndSse();
+      const door = makeBag({ assignment_id: AID_REVOKED, display_code: 'NLG-261212-321', status: 'AWAITING_OTP', payment_mode: 'PREPAID', cod_status: null, collect_paise: 0, started_at: null });
+      const fresh = makeBag({ display_code: 'NLG-261212-322', status: 'ASSIGNED', version: 1 });
+      vi.spyOn(apiClient, 'get').mockResolvedValue({ assignments: [door, fresh], cash_in_hand_paise: 0 });
+      vi.spyOn(apiClient, 'post').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const user = userEvent.setup();
+      render(<I18nProvider><DeliveryPortal view="active" /></I18nProvider>);
+      const cardOf = async (code: string) => within((await screen.findByText(code)).closest('article')!);
+      const d = await cardOf('NLG-261212-321');
+      const f = await cardOf('NLG-261212-322');
+      const starts = f.getAllByRole('button').filter((b) => b.className.includes('border-[3px]'));
+      expect(starts).toHaveLength(1); // the Start button of the fresh bag only
+      expect(d.getAllByRole('button').filter((b) => b.className.includes('border-[3px]'))).toHaveLength(0);
+      await user.click(starts[0]!);
+      expect(await screen.findByText('కనెక్ట్ కాలేదు. మళ్ళీ ప్రయత్నించండి.')).toBeInTheDocument();
+      expect(screen.queryByText('Could not connect. Please try again.')).toBeNull();
+    } finally {
+      window.localStorage.removeItem('bvr_lang');
+    }
+  });
+
   it('"Start delivery": a started bag shows its time, a bag at the door shows nothing, and a moved-on bag reloads', async () => {
     mockDeliverySessionAndSse();
     const started = makeBag({ assignment_id: AID_PREPAID, display_code: 'NLG-261212-311', status: 'ASSIGNED', payment_mode: 'PREPAID', cod_status: null, collect_paise: 0, started_at: '2026-12-12T12:03:00.000Z' });
