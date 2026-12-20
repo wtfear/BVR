@@ -313,3 +313,24 @@ describe('every slip', () => {
     expect(slips.bill(bill({ items })).length).toBeLessThan(16_384);
   });
 });
+
+// Mutation run 2026-12-20 (Stryker): the QR command and the masked phone at their edges (BD-142, BD-144).
+describe('QR code and masked phone edges', () => {
+  it('the QR is centred and alignment goes back to the left after it', () => {
+    const raw = new EscPos().qr('https://x.in').cut();
+    expect(raw.startsWith('\x1B@\x1Ba\x01\x1D(k')).toBe(true);
+    expect(raw).toContain('\x1D(k\x03\x00\x31\x51\x30\n\x1Ba\x00');
+  });
+  it('refuses QR data that is empty, too long or not plain printable ASCII anywhere in it', () => {
+    for (const bad of ['', 'x'.repeat(121), 'https://x.in ', ' https://x.in', 'é' + 'https://x.in', 'https://x.in/é']) {
+      expect(() => new EscPos().qr(bad), JSON.stringify(bad)).toThrow(RangeError);
+    }
+    expect(() => new EscPos().qr('x'.repeat(120))).not.toThrow();
+  });
+  it('a phone that is not +91 and ten digits prints fully hidden, never half shown', () => {
+    for (const phone of ['+9198480123456', '+1984801234', '9848012345']) {
+      const raw = slips.bill(bill({ customerPhone: phone }));
+      expect(raw, phone).toContain('Ramesh Kumar (XXXXX)');
+    }
+  });
+});

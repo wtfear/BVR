@@ -123,3 +123,21 @@ describe('properties over random carts (PRD §2.2 rule 6)', () => {
     }), { numRuns: 2000 });
   });
 });
+
+// Mutation run 2026-12-20 (Stryker): input guards of the money path that no test had reached (BD-140, BD-R28).
+describe('computePricing refuses broken inputs instead of pricing them', () => {
+  const ok = input(20_000, 'EXCLUSIVE');
+  it('an empty cart', () => {
+    expect(() => computePricing({ ...ok, lines: [] })).toThrow('cart is empty');
+  });
+  it('a GST rate outside 0..100% or not a whole basis point; both ends are allowed', () => {
+    for (const bad of [-1, 10_001, 2.5, Number.NaN]) expect(() => computePricing({ ...ok, tax: { gstMode: 'EXCLUSIVE', gstRateBps: bad } }), String(bad)).toThrow(/bad gstRateBps/);
+    expect(computePricing({ ...ok, tax: { gstMode: 'EXCLUSIVE', gstRateBps: 0 } }).ok).toBe(true);
+    expect(computePricing({ ...ok, tax: { gstMode: 'EXCLUSIVE', gstRateBps: 10_000 } }).ok).toBe(true);
+  });
+  it('a broken free-delivery threshold, and an order so large that GST maths would lose precision', () => {
+    expect(() => computePricing({ ...ok, zone: { ...ZONE, freeDeliveryAbovePaise: -1 } })).toThrow(/freeDeliveryAbovePaise/);
+    const huge = { ...ok, lines: [{ unitPricePaise: 2 ** 45, qty: 1, packagingFeePaise: 0 }], limits: { maxOrderValuePaise: 2 ** 50, maxCodOrderValuePaise: 2 ** 50 } };
+    expect(() => computePricing(huge)).toThrow(/gross/);
+  });
+});

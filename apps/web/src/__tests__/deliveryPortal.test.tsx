@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
@@ -119,6 +119,44 @@ describe('Sector 6 — Delivery Boy PWA, Doorstep QR, Keypad & Dexie Offline Que
     await act(async () => release({ status: 'ASSIGNED', version: 2, started_at: '2026-12-12T12:03:00.000Z' }));
     expect(await screen.findByText(/Started at/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start delivery' })).toBeNull();
+  });
+
+  // Mutation run 2026-12-20 (Stryker): failure recovery of "Start delivery" and the other bags staying as they were.
+  it('"Start delivery" while sending is disabled; a dropped link retries with the same key, a refusal reloads with a new one', async () => {
+    mockDeliverySessionAndSse();
+    const one = makeBag({ assignment_id: AID_PREPAID, status: 'ASSIGNED', version: 1, payment_mode: 'PREPAID', cod_status: null, collect_paise: 0 });
+    const two = makeBag({ assignment_id: AID_COD, display_code: 'NLG-261212-303', status: 'ASSIGNED', version: 1 });
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ assignments: [one, two], cash_in_hand_paise: 0 });
+    let release: (v: unknown) => void = () => {};
+    const post = vi.spyOn(apiClient, 'post')
+      .mockRejectedValueOnce(new ApiClientError(504, 'GATEWAY_TIMEOUT_RETRY', 'slow'))
+      .mockRejectedValueOnce(new ApiClientError(409, 'VERSION_CONFLICT', 'changed'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise((r) => { release = r; }) as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><DeliveryPortal view="active" /></I18nProvider>);
+    const startOf = async (code: string) => within((await screen.findByText(code)).closest('article')!).getByRole('button', { name: 'Start delivery' });
+    const key = (n: number) => (post.mock.calls[n]![2] as { idempotencyKey: string }).idempotencyKey;
+
+    await user.click(await startOf('NLG-261212-301'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.click(await startOf('NLG-261212-301'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(key(1)).toBe(key(0)); // a timeout may have been recorded: same key
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThanOrEqual(2)); // a refusal reloads the bags
+    await user.click(await startOf('NLG-261212-301'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(key(2)).not.toBe(key(1)); // refused for good: a fresh key
+    expect(await screen.findByText('Could not connect. Please try again.')).toBeInTheDocument();
+
+    const start = await startOf('NLG-261212-301');
+    await user.click(start);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(4));
+    expect(start).toBeDisabled();
+    await act(async () => release({ status: 'ASSIGNED', version: 2, started_at: '2026-12-12T12:03:00.000Z' }));
+    expect(await screen.findByText(/Started at/)).toBeInTheDocument();
+    expect(await startOf('NLG-261212-303')).toBeEnabled(); // the other bag is untouched
   });
 
   it('distinguishes COD orange hatch vs Prepaid solid green with >=56px touch buttons, supports #44 UPI_QR & HOSTED_URL SVG + #12 poll + #45 switch-cash, and handles #46 keypad -> OTP_LOCKED', async () => {

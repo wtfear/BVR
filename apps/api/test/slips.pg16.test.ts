@@ -83,6 +83,23 @@ describe('KOT_SLIP', () => {
     expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
   });
 
+  // Mutation run 2026-12-20 (Stryker): two dishes, only the second note names the customer; a blank note is ignored
+  it('one naming dish note among plain ones withholds them all; a note of spaces is no note', async () => {
+    const p = await placedOrder(h);
+    const notes = (first: string, second: string) => h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', to_jsonb($2::text))
+      || jsonb_build_array((items_snapshot_json->0) || jsonb_build_object('name', 'Butter Naan', 'variant_label', 'Standard', 'note', $3::text)) WHERE id = $1`, [p.order, first, second]);
+    await notes('extra masala', 'for lakshmi devi');
+    const r = await accept(p.order);
+    const raw = await slip(p.order, 'KOT_SLIP');
+    expect(raw).toContain('NOTE WITHHELD - ASK COUNTER');
+    expect(raw.toUpperCase()).not.toContain('EXTRA MASALA');
+    expect(r.alerts).toContainEqual({ target: 'COUNTER', what: 'KOT_NOTE_WITHHELD', orderId: p.order });
+    const q = await placedOrder(h);
+    await dishNote(q.order, '   ');
+    const r2 = await accept(q.order);
+    expect(await slip(q.order, 'KOT_SLIP')).not.toContain('WITHHELD');
+    expect(r2.alerts ?? []).not.toContainEqual(expect.objectContaining({ what: 'KOT_NOTE_WITHHELD' }));
+  });
   it('a customer whose name or house number is on every slip anyway never blocks the order', async () => {
     for (const set of [`customer_name = 'Biryani'`, `customer_name = 'Direct Delivery'`, `customer_name = 'Special Note'`,
       `delivery_address_json = delivery_address_json || jsonb_build_object('house_no', right(display_code, 3))`]) {

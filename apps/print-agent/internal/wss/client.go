@@ -25,6 +25,9 @@ const (
 	closeRevoked  websocket.StatusCode = 4401
 )
 
+// closeCodeWait is how long a failed write waits for the read side to report the hub's close code.
+const closeCodeWait = time.Second
+
 // ErrTokenRejected: the hub refused the device token (HTTP 401 or close 4401). Retrying cannot help; the operator
 // must pair the agent again (loopback UI, 3.7d).
 var ErrTokenRejected = errors.New("the server rejected the device token")
@@ -295,7 +298,21 @@ func (c *Client) serve(ctx context.Context, conn *websocket.Conn) error {
 		b, _ := json.Marshal(v)
 		wctx, done := context.WithTimeout(ctx, 10*time.Second)
 		defer done()
-		return conn.Write(wctx, websocket.MessageText, b)
+		err := conn.Write(wctx, websocket.MessageText, b)
+		if err == nil {
+			return nil
+		}
+		// A hub close (1013 try later, 4001 replaced, 4401 revoked) that lands while a frame is being written fails
+		// the write with a bare "closed connection" error; the close code arrives on the read side. Prefer it, so
+		// the agent keeps the hub's retry delay instead of reconnecting at once (CI 2026-12-20, about 1 run in 30).
+		select {
+		case r := <-readErr:
+			if websocket.CloseStatus(r) != -1 {
+				return r
+			}
+		case <-time.After(closeCodeWait):
+		}
+		return err
 	}
 	if err := write(c.heartbeat()); err != nil {
 		return err

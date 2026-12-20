@@ -951,3 +951,13 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S1 IDOR / scope | PASS | The note rides inside the rider's own live bags only (existing `rider_id` filter); another rider's order and history never carry it (`delivery.pg16` #40/#41). |
 | S2 PII | PASS | Same audience that already sees the customer's name, phone and address; history stays free of customer data. Rendered as text by React (no HTML). |
 | S3–S10 | N/A | No new route, input, cookie, upload, webhook, SSE/WSS or loopback change. |
+
+### 2026-12-20 — Mutation-test pass and print-agent WSS close codes (BD-146)
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 Input / SSRF | PASS | Map links: look-alike hosts (`evilgoogle.com`, `google.com.evil.in`) and broken % codes give no pin; client only, no server fetch (`mutationEdges`). |
+| S2 PII on KOT / kitchen | PASS | One naming dish note among plain ones withholds every note on the KOT and the kitchen screen (`slips.pg16`, `staff-orders.pg16`); address lists and nested objects are screened (`kotPrivacy`). |
+| S3 WSS (print agent) | PASS | A write failing on a hub close keeps the hub's close code, so 1013/4001 delays and 4401 stop are honoured; waits at most 1 s, no new input parsed (`go test ./...`, `TestCloseCodesSetTheRetryDelay` 150/150). |
+| S4 Supply chain | PASS | Stryker 10.2.0 is a dev-only exact pin from npm; the api image drops HIGH busybox CVE-2026-124747 (Trivy 0.77.0: 0 HIGH/CRITICAL). |
+| S5–S10 | N/A | No route, auth, cookie, upload, webhook or loopback change. |

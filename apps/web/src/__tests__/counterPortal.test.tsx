@@ -570,7 +570,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
         order('NLG-LATE', { assigned_at: '2026-12-12T12:04:00Z' }), // 6 min, not started
         order('NLG-NEW', { assigned_at: '2026-12-12T12:07:30Z' }), // 2½ min, not started yet
         order('NLG-GONE', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:05:00Z', version: 2 }),
-        order('NLG-DOOR', { assigned_at: '2026-12-12T12:00:00Z', status: 'AWAITING_OTP', version: 2 }), // at the door without tapping Start
+        order('NLG-DOOR', { assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:02:00Z', status: 'AWAITING_OTP', version: 2 }), // at the door: no start line any more
       ];
       vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
         '/orders?': { data: orders, pagination: { has_more: false, next_cursor: null } }, '/riders/dispatchable': { on_duty: [], off_duty: [] },

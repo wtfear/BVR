@@ -125,6 +125,24 @@ describe('#26 / #27 order reads (BD-R23)', () => {
   });
 });
 
+// Mutation run 2026-12-20 (Stryker): with two dishes, ONE note naming the customer is enough to withhold every note
+// from the kitchen screen (BD-59, BD-143); before, every test order had a single dish.
+describe('kitchen screen with two dish notes (BD-143, BD-R23)', () => {
+  it('one naming note withholds both; two plain notes both show', async () => {
+    const p = await placedOrder(h);
+    const kitchen = async () => KitchenOrderSchema.parse((await call(KOT, 'GET', `/api/orders/${p.order}`)).json());
+    const notes = (first: string, second: string) => h.q(`UPDATE orders SET items_snapshot_json = jsonb_set(items_snapshot_json, '{0,note}', to_jsonb($2::text))
+      || jsonb_build_array((items_snapshot_json->0) || jsonb_build_object('name', 'Butter Naan', 'variant_label', 'Standard', 'note', $3::text)) WHERE id = $1`, [p.order, first, second]);
+    await notes('extra masala', 'no onion');
+    const plain = await kitchen();
+    expect(plain.note_withheld).toBe(false);
+    expect([plain.items[0]!.note, plain.items.at(-1)!.note]).toEqual(['extra masala', 'no onion']);
+    await notes('extra masala', 'for lakshmi devi');
+    const k = await kitchen();
+    expect(k.note_withheld).toBe(true);
+    expect(k.items.every((i) => (i.note ?? null) === null)).toBe(true);
+  });
+});
 describe('#28-#30 transitions, cancel ack, reprints', () => {
   it('accept: a stale version is refused with the latest state, two taps race to one win, and a replay acts once and stores no customer data', async () => {
     const p = await placedOrder(h);

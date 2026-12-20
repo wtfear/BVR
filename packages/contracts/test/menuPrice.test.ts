@@ -24,3 +24,16 @@ describe('repricePaise (BD-141)', () => {
       { ...ok, expected_menu_version: -1 }, { ...ok, category_id: 'x' }, { ...ok, extra: 1 }]) expect(MenuRepriceBodySchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 });
+
+// Mutation run 2026-12-20 (Stryker): the guards were never exercised. A price change must refuse bad input, never guess.
+describe('repricePaise refuses what it cannot price (BD-141, CLAUDE.md §6)', () => {
+  it('refuses a price that is not a positive whole number of paise', () => {
+    for (const bad of [0, -100, 100.5, Number.NaN, 2 ** 53]) expect(() => repricePaise(bad, 300), String(bad)).toThrow(RangeError);
+    expect(repricePaise(1, 0)).toBe(100); // the smallest price stays ₹1, never ₹0
+  });
+  it('accepts exactly ±50% and refuses anything past it or a fraction of a basis point', () => {
+    expect(repricePaise(10_000, 5_000)).toBe(15_000);
+    expect(repricePaise(10_000, -5_000)).toBe(5_000);
+    for (const bad of [5_001, -5_001, 2.5, Number.NaN]) expect(() => repricePaise(10_000, bad), String(bad)).toThrow(RangeError);
+  });
+});

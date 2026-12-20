@@ -105,3 +105,17 @@ describe('cleanAddressWords', () => {
     expect(cleanAddressWords({ ...words, area_tag: 'R' }, false)).toBeNull();
   });
 });
+
+// Mutation run 2026-12-20 (Stryker): the exact PRD §4.1 minimums are allowed, one less is not (BD-138 f).
+describe('cleanAddressWords at the exact minimums', () => {
+  const at = { house_no: '4', colony_or_street: 'Abc', landmark: 'Sbi', area_tag: 'Ab' };
+  it('accepts every word at its minimum length, with or without a pin', () => {
+    expect(cleanAddressWords(at, false)).toEqual(at);
+    expect(cleanAddressWords(at, true)).toEqual(at);
+  });
+  it('one letter short: refused without a pin; with a pin only a short area becomes the map-pin area', () => {
+    expect(cleanAddressWords({ ...at, landmark: 'Sb' }, false)).toBeNull();
+    expect(cleanAddressWords({ ...at, landmark: 'Sb' }, true)).toEqual({ ...at, landmark: 'Sb' });
+    expect(cleanAddressWords({ ...at, area_tag: 'A' }, true)).toEqual({ ...at, area_tag: 'Map pin' });
+  });
+});

@@ -57,3 +57,26 @@ describe('the finished slip', () => {
     expect(findCustomerData('Order : NLG-261210-984 Time: 80:12 345', c, [])).toBeNull();
   });
 });
+
+// Mutation run 2026-12-20 (Stryker): shapes of customer data the privacy check had never been shown (BD-59, BD-R23).
+describe('customer data in every shape the address can take', () => {
+  it('reads words inside lists and nested objects, and skips only the routing fields', () => {
+    const d = customerDataOf({ name: 'Lakshmi Devi', phone: '+919848012345', areaTag: 'Ramagiri',
+      address: { label: 'Home', id: 'x1', zone_id: 'z1', area_tag: 'Ramagiri', extra: ['Gandhi Nagar'], geo: { street: 'Prakasham Bazar' } } });
+    expect(noteHoldsCustomerData('near gandhi nagar', d)).toBe(true);
+    expect(noteHoldsCustomerData('come to prakasham bazar', d)).toBe(true);
+    expect(noteHoldsCustomerData('home style spicy', d)).toBe(false); // the label is a routing word, not personal
+    expect(noteHoldsCustomerData('ramagiri special', d)).toBe(false); // the area prints on every KOT
+  });
+  it('a phone written with spaces or a +91 counts; words under three letters never do', () => {
+    const d = customerDataOf({ name: 'Al', phone: '+91 98480 12345', address: {} });
+    expect(d.phone).toBe('9848012345');
+    expect(noteHoldsCustomerData('call 98480 12345', d)).toBe(true);
+    expect(noteHoldsCustomerData('al dente rice', d)).toBe(false);
+    expect(findCustomerData('PHONE 9848-012-345', d, [])).toBe('PHONE');
+  });
+  it('a word of exactly 40 letters is already treated as one that may be cut across lines', () => {
+    expect(noteHoldsCustomerData('x'.repeat(28) + 'lakshmidevi' + 'x', c)).toBe(true); // 40 letters
+    expect(noteHoldsCustomerData('x'.repeat(27) + 'lakshmidevi' + 'x', c)).toBe(false); // 39: wraps whole
+  });
+});

@@ -59,3 +59,21 @@ describe('AddressInputSchema / DetailsBodySchema (#6, PRD §4.1)', () => {
     expect(DetailsBodySchema.safeParse({ ...b, phone: '9848012345', customer_name: 'x'.repeat(61) }).success).toBe(false);
   });
 });
+
+// Mutation run 2026-12-20 (Stryker): the pin needs both halves, and the word minimums are inclusive (BD-138 f, PRD §4.1).
+describe('AddressInputSchema edges', () => {
+  const at = { label: 'Home', house_no: '4', colony_or_street: 'Abc', landmark: 'Sbi', area_tag: 'Ab' };
+  it('a latitude without a longitude (or the other way) is refused, on the lat field', () => {
+    for (const half of [{ lat: 17.05 }, { lng: 79.26 }]) {
+      const r = AddressInputSchema.safeParse({ ...at, ...half });
+      expect(r.success).toBe(false);
+      expect(r.error!.issues.some((i) => i.path[0] === 'lat' && i.message === 'lat and lng go together')).toBe(true);
+    }
+  });
+  it('accepts each word at exactly its minimum; one short is refused on that field', () => {
+    expect(AddressInputSchema.safeParse(at).success).toBe(true);
+    const r = AddressInputSchema.safeParse({ ...at, colony_or_street: 'Ab ' });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues.map((i) => i.path[0])).toEqual(['colony_or_street']);
+  });
+});

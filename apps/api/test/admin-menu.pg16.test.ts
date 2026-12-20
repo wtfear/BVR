@@ -249,6 +249,23 @@ describe('A-29 change prices by a percentage (Class A)', () => {
     expect(code(await send({ percent_bps: 300, expected_menu_version: v }, undefined, counter))).toBe('FORBIDDEN_ROLE');
     expect((await menu()).menu_version).toBe(v);
   });
+  // Mutation run 2026-12-20 (Stryker): one portion over the cap refuses the whole change; a rise that rounds back to the
+  // same rupees changes nothing, keeps the menu version and tells no screen (BD-141)
+  it('one dear portion among cheap ones refuses the whole change; a rise that rounds to the same prices is a no-op', async () => {
+    const cat = await category('Mixed Dear');
+    await newDish(dish(cat.id, 'Mixed Biryani', [portion('Standard', 10_000, true), portion('Royal', 490_000)]));
+    const v = (await menu()).menu_version;
+    expect(reason(await send({ percent_bps: 300, expected_menu_version: v, category_id: cat.id }))).toBe('PRICE_TOO_HIGH');
+    expect((await prices(cat.id))[0]![2]).toEqual([['Standard', 10_000, true], ['Royal', 490_000, true]]);
+    const tiny = await category('Tiny Rise');
+    await newDish(dish(tiny.id, 'Ten Rupee Tea', [portion('Standard', 1_000, true)]));
+    const v2 = (await menu()).menu_version;
+    published.length = 0;
+    const r = good(await send({ percent_bps: 100, expected_menu_version: v2, category_id: tiny.id }), 200, MenuRepriceResponseSchema); // ₹10.10 → ₹10
+    expect(r).toEqual({ menu_version: v2, changed: 0 });
+    expect(published.filter((e) => e.type === 'MENU_UPDATED')).toHaveLength(0);
+  });
+
 });
 const i0 = (paise: number) => Math.floor((paise * 9_000 + 500_000) / 1_000_000) * 100 !== paise;
 

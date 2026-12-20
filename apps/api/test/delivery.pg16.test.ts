@@ -147,6 +147,7 @@ describe('#42 / #43 / #46 / #48 the doorstep steps', () => {
     const again = await act(p.aid, 'submit-otp', body, RIDER, key); // a resent request is not a second wrong try
     expect([...status(again), details(again)]).toEqual([422, 'INVALID_OTP', details(first)]);
     expect((await asg(p.aid)).otp_attempts).toBe(1);
+    expect((await bag(p.aid)).otp_attempts_left).toBe(4); // Stryker 2026-12-20: the rider app counts down, not up
     expect(status(await act(p.aid, 'submit-otp', { expected_version: 2, otp: wrong }))).toEqual([409, 'VERSION_CONFLICT']);
     for (const bad of ['123', '12345', 1234, 'abcd']) expect(code(await act(p.aid, 'submit-otp', { otp: bad }))).toBe('VALIDATION_ERROR');
     for (let i = 2; i <= 4; i++) expect(code(await act(p.aid, 'submit-otp', { otp: wrong }))).toBe('INVALID_OTP');

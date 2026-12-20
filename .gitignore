@@ -27,3 +27,7 @@ apps/web/playwright-report/
 
 # Owner-only filled-in copies of guides (tools/deploy-values.mjs): real IPs, names and merchant details.
 *.local.md
+
+# Stryker mutation runs (dev only)
+reports/stryker/
+.stryker-tmp/
