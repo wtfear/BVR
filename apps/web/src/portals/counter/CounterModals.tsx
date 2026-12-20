@@ -97,7 +97,8 @@ export function RiderDispatchModal({ order, mode, riders, initialOffDutyRider = 
   onRidersChanged: () => void;
 }) {
   const change = mode === 'reassign';
-  const [bagBack, setBagBack] = useState(false);
+  // BD-152: before Start delivery the bag has not left, so the tick comes ticked (the Counter can untick it)
+  const [bagBack, setBagBack] = useState(change && notStarted(order));
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [offDuty, setOffDuty] = useState<RiderChip | null>(initialOffDutyRider);
@@ -160,7 +161,9 @@ export function RiderDispatchModal({ order, mode, riders, initialOffDutyRider = 
 
         {change ? (
           <>
-            <MustConfirm checked={bagBack} onChange={setBagBack}>The food bag for {order.display_code} is back at the counter.</MustConfirm>
+            <MustConfirm checked={bagBack} onChange={setBagBack}>
+              {notStarted(order) ? 'Rider hasn’t started yet — the bag is still at the counter.' : `The food bag for ${order.display_code} is back at the counter.`}
+            </MustConfirm>
             <Field label="Why? (optional)">
               <input type="text" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass} />
             </Field>
@@ -322,7 +325,12 @@ export function OverrideOrFailureModal({ order, mode, onClose, onDone }: {
 
 // ---- 4. Everything about one order (#27), with its prints (#30). Refunds have their own page.
 
-export function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClose: () => void }) {
+/** BD-152: the rider has the order but has not tapped "Start delivery" yet. */
+export const notStarted = (o: OrderDetail): boolean => o.assignment?.status === 'ASSIGNED' && !o.assignment.started_at;
+/** C1:L355 / assignment.ts ACTIVE: the states the Counter can change the rider from. */
+const CAN_CHANGE_RIDER = ['ASSIGNED', 'AWAITING_COD_SETTLEMENT', 'AWAITING_OTP', 'OTP_LOCKED'];
+
+export function OrderDetailDrawer({ orderId, onClose, onChangeRider }: { orderId: string; onClose: () => void; onChangeRider?: (order: OrderDetail) => void }) {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -400,6 +408,9 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClo
 
             <section className={`${block} space-y-2`}>
               <div className="flex flex-wrap gap-2">
+                {onChangeRider && order.status === 'DISPATCHED' && order.assignment && CAN_CHANGE_RIDER.includes(order.assignment.status) ? (
+                  <button type="button" onClick={() => onChangeRider(order)} className={notStarted(order) ? btn.primary : btn.secondary}>Change rider</button>
+                ) : null}
                 <button type="button" disabled={busy} onClick={() => void print('REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Print bill</button>
                 <button type="button" disabled={busy} onClick={() => void print('KOT_REPRINT', 'KITCHEN_KOT')} className={btn.secondary}>Print kitchen slip</button>
                 <button type="button" disabled={busy} onClick={() => void print('KOT_REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Kitchen slip on the bill printer</button>

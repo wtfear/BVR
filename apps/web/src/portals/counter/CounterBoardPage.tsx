@@ -9,7 +9,7 @@ import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/State
 import { notify } from '../../components/ui/notify';
 import { useCounter } from './CounterContext';
 import { elapsedSecondsSince, extractCounterError, formatInr, formatIstTime, formatMmSs } from './counterFormat';
-import { CancelOrRejectModal, OrderDetailDrawer, OverrideOrFailureModal, RiderDispatchModal, type CancelEvent } from './CounterModals';
+import { CancelOrRejectModal, notStarted, OrderDetailDrawer, OverrideOrFailureModal, RiderDispatchModal, type CancelEvent } from './CounterModals';
 
 const NEW_STATUSES = ['ORDER_PLACED', 'EXCEPTION_REVIEW', 'KOT_REJECT_REQUESTED'];
 const KITCHEN_STATUSES = ['KOT_SENT', 'KOT_ACCEPTED', 'KOT_PREPARING', 'KOT_PACKED'];
@@ -359,7 +359,8 @@ export function CounterBoardPage() {
                         Mark delivered
                       </button>
                     )}
-                    <button type="button" onClick={() => setDispatch({ order: o, mode: 'reassign' })} className={btn.secondary}>Change rider</button>
+                    {/* BD-152: before Start delivery, changing the rider is the likely next step */}
+                    <button type="button" onClick={() => setDispatch({ order: o, mode: 'reassign' })} className={notStarted(o) ? btn.primary : btn.secondary}>Change rider</button>
                     <button type="button" disabled={busy} onClick={() => void send(o, 'COUNTER_RESEND_OTP')} className={btn.secondary}>Send code again</button>
                     <button type="button" disabled={busy} onClick={() => void print(o, 'REPRINT', 'COUNTER_BILL')} className={btn.secondary}>Print bill</button>
                   </div>
@@ -370,7 +371,9 @@ export function CounterBoardPage() {
         </div>
       )}
 
-      {detailId ? <OrderDetailDrawer orderId={detailId} onClose={() => setDetailId(null)} /> : null}
+      {detailId ? (
+        <OrderDetailDrawer orderId={detailId} onClose={() => setDetailId(null)} onChangeRider={(o) => { setDetailId(null); setDispatch({ order: o, mode: 'reassign' }); }} />
+      ) : null}
       {cancel ? <CancelOrRejectModal order={cancel.order} event={cancel.event} onClose={() => setCancel(null)} onDone={() => void load()} /> : null}
       {dispatch ? (
         <RiderDispatchModal

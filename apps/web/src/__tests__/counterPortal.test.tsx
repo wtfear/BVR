@@ -153,7 +153,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
         rider_name: 'Ravi',
         rider_phone_e164: '+919848011111',
         otp_attempts: 0,
-        otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null,
+        otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: '2026-12-12T12:03:00Z', // started: the Counter ticks the bag itself (BD-152)
       },
     });
 
@@ -552,6 +552,55 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     expect(post.mock.lastCall![1]).not.toHaveProperty('reason');
     expect(await deliver('NLG-D')).toMatch(/paid ₹315 in cash/);
     expect(post).toHaveBeenLastCalledWith('/orders/o-due/transition', expect.objectContaining({ event: 'COUNTER_RECORD_CASH_AND_OVERRIDE', reason: 'RIDER_DEVICE_DEAD' }), expect.anything());
+  });
+
+  // BD-152 (owner, 20 Dec 2026): "no option for delivary boy change before delivary boy accepting", "give option to change
+  // order if the delivary boy did not start delivary". Change rider is also in the order's Details window; while the rider
+  // has not tapped Start delivery the button is a main one and the bag tick (C1:L355 custody) comes ticked with the reason.
+  it('Change rider: from the card or Details; before Start delivery the bag tick comes ticked, after it the Counter ticks it', async () => {
+    mockCounterSession();
+    createControllableSse();
+    const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z' };
+    const waiting = makeOrder({ id: 'o-wait', display_code: 'NLG-WAIT', status: 'DISPATCHED', version: 5,
+      assignment: { id: 'a-wait', status: 'ASSIGNED', version: 2, started_at: null, ...rider } });
+    const gone = makeOrder({ id: 'o-gone', display_code: 'NLG-GONE', status: 'DISPATCHED', version: 5,
+      assignment: { id: 'a-gone', status: 'ASSIGNED', version: 3, started_at: '2026-12-12T12:05:00Z', ...rider } });
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/orders?': { data: [waiting, gone], pagination: { has_more: false, next_cursor: null } },
+      '/orders/o-wait': waiting,
+      '/riders/dispatchable': { on_duty: [{ rider_id: 'r-1', name: 'Ravi', active_bags: 2 }, { rider_id: 'r-2', name: 'Kiran', active_bags: 0 }], off_duty: [] },
+    }) as never);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+    const card = async (code: string) => within((await screen.findByRole('button', { name: new RegExp(code) })).closest('article')!);
+
+    // not started: a main button, and the dialog comes ready to pick a rider
+    const waitBtn = (await card('NLG-WAIT')).getByRole('button', { name: 'Change rider' });
+    expect(waitBtn.className).toMatch(/bg-burnt-brown/);
+    await user.click(waitBtn);
+    let d = within(screen.getByRole('dialog'));
+    const tick = d.getByRole('checkbox', { name: /Rider hasn’t started yet — the bag is still at the counter/ });
+    expect(tick).toBeChecked();
+    await user.click(d.getByRole('button', { name: /Kiran \(0\)/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/o-wait/transition',
+      expect.objectContaining({ event: 'COUNTER_REASSIGN_RIDER', expected_version: 2, rider_id: 'r-2', custody_confirmed: true }), expect.anything()));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // started: a quiet button, and the Counter must tick that the bag is back
+    const goneBtn = (await card('NLG-GONE')).getByRole('button', { name: 'Change rider' });
+    expect(goneBtn.className).not.toMatch(/bg-burnt-brown/);
+    await user.click(goneBtn);
+    d = within(screen.getByRole('dialog'));
+    expect(d.getByRole('checkbox', { name: /The food bag for NLG-GONE is back at the counter/ })).not.toBeChecked();
+    expect(d.getByRole('button', { name: /Kiran \(0\)/ })).toBeDisabled();
+    await user.click(d.getByRole('button', { name: 'Close' }));
+
+    // Details window: Change rider is there too, and opens the same dialog
+    await user.click(await screen.findByRole('button', { name: /NLG-WAIT/ }));
+    const details = within(await screen.findByRole('dialog', { name: /Order NLG-WAIT/ }));
+    await user.click(await details.findByRole('button', { name: 'Change rider' }));
+    expect(await screen.findByRole('dialog', { name: 'Change rider for NLG-WAIT' })).toBeInTheDocument();
   });
 
   // BD-139 (owner, 19 Dec 2026): "if delivary boy did not click start delivary 5 min after assign it should tell the counter
