@@ -32,6 +32,12 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss(), previewTryFilesLikeCaddy()],
+    // BD-147: the zod-free contracts entry (BD-33) is read from its source, so the web build never needs a built
+    // packages/contracts/dist. The deploy job builds only the web; the first value import (repricePaise, BD-141)
+    // broke deploy-prod #29 when it found no dist.
+    resolve: {
+      alias: [{ find: /^@bvr\/contracts\/types$/, replacement: resolve(import.meta.dirname, '../../packages/contracts/src/types.ts') }],
+    },
     server: {
       port: 5173,
       proxy: {
