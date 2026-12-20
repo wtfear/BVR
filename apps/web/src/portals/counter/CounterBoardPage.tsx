@@ -9,6 +9,7 @@ import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/State
 import { notify } from '../../components/ui/notify';
 import { useCounter } from './CounterContext';
 import { elapsedSecondsSince, extractCounterError, formatInr, formatIstTime, formatMmSs } from './counterFormat';
+import { useAdminConfirm } from './adminConfirm';
 import { CancelOrRejectModal, notStarted, OrderDetailDrawer, OverrideOrFailureModal, RiderDispatchModal, type CancelEvent } from './CounterModals';
 
 const NEW_STATUSES = ['ORDER_PLACED', 'EXCEPTION_REVIEW', 'KOT_REJECT_REQUESTED'];
@@ -16,6 +17,15 @@ const KITCHEN_STATUSES = ['KOT_SENT', 'KOT_ACCEPTED', 'KOT_PREPARING', 'KOT_PACK
 const BOARD = [...NEW_STATUSES, ...KITCHEN_STATUSES, 'DISPATCHED'].join(',');
 
 type BoardEvent = 'COUNTER_ACCEPT' | 'COUNTER_APPROVE_EXCEPTION' | 'COUNTER_RESEND_KOT' | 'ASSIGN_RIDER_DISPATCH' | 'COUNTER_RESEND_OTP';
+/** BD-154: what the Admin is asked to confirm. */
+const ASK_WORDS: Record<BoardEvent, string> = {
+  COUNTER_ACCEPT: 'accept and send to the kitchen?',
+  COUNTER_APPROVE_EXCEPTION: 'approve and send to the kitchen?',
+  COUNTER_RESEND_KOT: 'send to the kitchen again?',
+  ASSIGN_RIDER_DISPATCH: 'give to the rider',
+  COUNTER_RESEND_OTP: 'send the delivery code to the customer again?',
+};
+
 const DONE_WORDS: Record<BoardEvent, string> = {
   COUNTER_ACCEPT: 'accepted and sent to the kitchen.',
   COUNTER_APPROVE_EXCEPTION: 'approved and sent to the kitchen.',
@@ -115,6 +125,7 @@ function Column({ title, count, empty, children }: { title: string; count: numbe
 }
 
 export function CounterBoardPage() {
+  const sure = useAdminConfirm(); // BD-154
   const { orderRevision, riderRevision, storeStatus, triggerBoardRefresh } = useCounter();
   const [orders, setOrders] = useState<OrderDetail[]>([]);
   const [riders, setRiders] = useState<DispatchableResponse>({ on_duty: [], off_duty: [] });
@@ -162,6 +173,7 @@ export function CounterBoardPage() {
   }, [load, orderRevision, riderRevision]);
 
   const send = async (order: OrderDetail, event: BoardEvent, rider?: RiderChip) => {
+    if (!(await sure(`${order.display_code}: ${ASK_WORDS[event]}${rider ? ` ${rider.name}` : ''}`))) return; // BD-154
     setBusyId(order.id);
     setError(null);
     try {

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { useStaffSession } from '../../api/staffSession';
+import { AdminConfirmProvider } from './adminConfirm';
 import { btn } from '../../components/staff/ui';
 import { plain } from '../../components/staff/words';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
@@ -56,9 +57,11 @@ export default function CounterPortal({ view }: { view: CounterTab }) {
   const Page = VIEWS[view];
   return (
     <CounterProvider staff={user} logout={logout}>
-      <CounterShell activeTab={view}>
-        <Page />
-      </CounterShell>
+      <AdminConfirmProvider isAdmin={user.role === 'ADMIN'}>
+        <CounterShell activeTab={view}>
+          <Page />
+        </CounterShell>
+      </AdminConfirmProvider>
     </CounterProvider>
   );
 }

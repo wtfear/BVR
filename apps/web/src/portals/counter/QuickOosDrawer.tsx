@@ -10,10 +10,12 @@ import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { useCounter } from './CounterContext';
 import { extractCounterError, formatInr } from './counterFormat';
 import { mergeStock, recallStock, rememberStock, setStock, type StockCategory, type StockItem } from './soldOut';
+import { useAdminConfirm } from './adminConfirm';
 
 const anyOff = (c: StockCategory, i: StockItem) => !c.is_available || !i.is_available || i.variants.some((v) => !v.is_available);
 
 export function AvailabilityPanel() {
+  const sure = useAdminConfirm(); // BD-154
   const { menuRevision } = useCounter();
   const [categories, setCategories] = useState<StockCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,6 +43,7 @@ export function AvailabilityPanel() {
   }, [load, menuRevision]);
 
   const toggle = async (kind: 'categories' | 'items' | 'variants', id: string, on: boolean) => {
+    if (!(await sure(on ? 'Show this on the menu again?' : 'Mark this as sold out?'))) return; // BD-154
     setBusyId(id);
     setError(null);
     const keep = (value: boolean | null) =>

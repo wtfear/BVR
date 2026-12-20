@@ -6,6 +6,7 @@ import { btn, Done, Field, inputClass, Modal } from '../../components/staff/ui';
 import { plain } from '../../components/staff/words';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { extractCounterError, formatInr, formatIstTime } from './counterFormat';
+import { useAdminConfirm } from './adminConfirm';
 
 export type CancelEvent = 'COUNTER_REJECT' | 'COUNTER_REJECT_EXCEPTION' | 'COUNTER_VERIFY_REJECT' | 'COUNTER_CANCEL_OVERRIDE';
 
@@ -26,6 +27,7 @@ function MustConfirm({ checked, onChange, children }: { checked: boolean; onChan
 const REASONS = ['Customer asked to cancel', 'A dish is finished', 'Too busy right now', 'Cannot deliver there'];
 
 export function CancelOrRejectModal({ order, event, onClose, onDone }: { order: OrderDetail; event: CancelEvent; onClose: () => void; onDone: () => void }) {
+  const sure = useAdminConfirm(); // BD-154
   const inKitchen = event === 'COUNTER_CANCEL_OVERRIDE';
   const [reason, setReason] = useState('');
   const [kitchenTold, setKitchenTold] = useState(false);
@@ -36,6 +38,7 @@ export function CancelOrRejectModal({ order, event, onClose, onDone }: { order: 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!reason.trim() || (inKitchen && !kitchenTold)) return;
+    if (!(await sure(`${order.display_code}: ${plain(event).toLowerCase()}?`))) return; // BD-154
     setBusy(true);
     setError(null);
     try {
@@ -96,6 +99,7 @@ export function RiderDispatchModal({ order, mode, riders, initialOffDutyRider = 
   onDone: () => void;
   onRidersChanged: () => void;
 }) {
+  const sure = useAdminConfirm(); // BD-154
   const change = mode === 'reassign';
   // BD-152: before Start delivery the bag has not left, so the tick comes ticked (the Counter can untick it)
   const [bagBack, setBagBack] = useState(change && notStarted(order));
@@ -107,6 +111,7 @@ export function RiderDispatchModal({ order, mode, riders, initialOffDutyRider = 
 
   const give = async (rider: RiderChip, putOnDuty: boolean) => {
     if (blocked) return;
+    if (!(await sure(`${order.display_code}: ${change ? 'change the rider to' : 'give to'} ${rider.name}?`))) return; // BD-154
     setBusy(true);
     setError(null);
     try {
@@ -219,6 +224,7 @@ export function OverrideOrFailureModal({ order, mode, onClose, onDone }: {
   onClose: () => void;
   onDone: () => void;
 }) {
+  const sure = useAdminConfirm(); // BD-154
   const failed = mode === 'confirm-failed';
   const cod = order.payment_mode === 'COD';
   const [reason, setReason] = useState('');
@@ -233,6 +239,7 @@ export function OverrideOrFailureModal({ order, mode, onClose, onDone }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (blocked) return;
+    if (!(await sure(`${order.display_code}: ${failed ? 'mark as not delivered' : 'mark as delivered'}?`))) return; // BD-154
     setBusy(true);
     setError(null);
     try {

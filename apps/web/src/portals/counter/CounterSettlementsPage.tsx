@@ -7,8 +7,10 @@ import { btn, Done, Fact, Field, inputClass, Section } from '../../components/st
 import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { useCounter } from './CounterContext';
 import { extractCounterError, formatInr, formatIstTime } from './counterFormat';
+import { useAdminConfirm } from './adminConfirm';
 
 export function CounterSettlementsPage() {
+  const sure = useAdminConfirm(); // BD-154
   const { orderRevision } = useCounter();
   const post = useSafePost();
   const [riders, setRiders] = useState<RiderSettlementSummary[]>([]);
@@ -57,6 +59,7 @@ export function CounterSettlementsPage() {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!rider || countedPaise === null || noteMissing) return;
+    if (!(await sure(`Save the cash count for ${rider.name}?`))) return; // BD-154
     setError(null);
     setDone(null);
     setSaving(true);

@@ -31,7 +31,8 @@ describe('SM3 Order', () => {
     expect(k.effects).not.toContainEqual(expect.objectContaining({ kind: 'ENQUEUE_PRINT' }));
     expectTo(run(O, 'EXCEPTION_REVIEW', 'COUNTER_APPROVE_EXCEPTION', 'ADMIN', od({ note: 'stock ok', kitchenModeLive: 'KDS' })), 'KOT_SENT');
     expectCode(run(O, 'EXCEPTION_REVIEW', 'COUNTER_APPROVE_EXCEPTION', 'COUNTER', od()), 'VALIDATION_ERROR');
-    expectCode(run(O, 'ORDER_PLACED', 'COUNTER_ACCEPT', 'ADMIN', od()), 'FORBIDDEN_ROLE');
+    expectTo(run(O, 'ORDER_PLACED', 'COUNTER_ACCEPT', 'ADMIN', od()), 'KOT_PREPARING'); // BD-154: the Admin may take the Counter's step
+    expectCode(run(O, 'ORDER_PLACED', 'COUNTER_ACCEPT', 'KOT', od()), 'FORBIDDEN_ROLE');
   });
 
   it('L282 + BD-04 reject exception (staff + reason) or post-close timeout 90 m after the store CLOSED; refund always', () => {

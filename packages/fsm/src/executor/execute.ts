@@ -21,7 +21,7 @@ import { sanitizeFreeText } from '../pure/sanitize.js';
 import { attemptExpiryMin, reconStepsMin } from '../pure/paymentTimers.js';
 import { assertRiderFree, lockRider } from '../effects/riders.js';
 import { hashCode, issueStatusToken, newCode, newSalt, seal } from '../effects/secrets.js';
-import { MACHINES } from '../machines/index.js';
+import { MACHINES, actorMayTake } from '../machines/index.js';
 import { classifyPaymentSuccess } from '../machines/payment.js';
 import { OTP_MAX_ATTEMPTS } from '../machines/assignment.js';
 import { resolveTransition, type Actor, type Effect, type MachineDef } from '../machines/types.js';
@@ -68,7 +68,7 @@ const orderIdOf = (run: Run) => run.graph.orderId ?? run.lastCreated.order ?? nu
 /** Rows of (from, event) decide the actor a cascade runs as: the caller's role if the row lists it, else SYSTEM. */
 function cascadeActor(m: ExecMachine, from: string | null, event: string, actor: Actor): Actor {
   const rows = def(m).transitions.filter((t) => t.event === event && (from === null ? t.from === 'CREATE' : t.from !== 'CREATE' && t.from.includes(from)));
-  if (rows.length === 0 || rows.some((t) => t.actors.includes(actor))) return actor;
+  if (rows.length === 0 || rows.some((t) => actorMayTake(t.actors, actor))) return actor; // BD-154: the Admin stays the Admin
   if (rows.some((t) => t.actors.includes('SYSTEM'))) return 'SYSTEM';
   return rows[0]?.actors[0] ?? actor;
 }

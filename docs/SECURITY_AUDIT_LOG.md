@@ -961,3 +961,13 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S3 WSS (print agent) | PASS | A write failing on a hub close keeps the hub's close code, so 1013/4001 delays and 4401 stop are honoured; waits at most 1 s, no new input parsed (`go test ./...`, `TestCloseCodesSetTheRetryDelay` 150/150). |
 | S4 Supply chain | PASS | Stryker 10.2.0 is a dev-only exact pin from npm; the api image drops HIGH busybox CVE-2026-124747 (Trivy 0.77.0: 0 HIGH/CRITICAL). |
 | S5–S10 | N/A | No route, auth, cookie, upload, webhook or loopback change. |
+
+### 2026-12-20 — The Admin may take the Counter's steps, asked twice (BD-154)
+
+| # | Result | Evidence |
+|---|---|---|
+| S1 RBAC widened only as approved | PASS | One rule (`actorMayTake`): ADMIN may take a row whose actors list COUNTER; used by the route check (#28 `mayStaffSend`), `resolveTransition` (a row naming ADMIN still wins) and follow-on steps. Kitchen (KOT), rider (DELIVERY_BOY) and SYSTEM rows stay closed to ADMIN; the Counter gains nothing (`adminAsCounter.test`, `staff-orders.pg16` role table). |
+| S2 Guards unchanged | PASS | The Counter's guards run for the Admin: no bag tick → VALIDATION_ERROR; settled cash → COD_ALREADY_SETTLED_ADMIN_DISPUTE_REQUIRED; wrong state → INVALID_STATE_TRANSITION (`adminAsCounter.test`, `staff-orders.pg16`). |
+| S3 Audit trail | PASS | Every event an Admin causes, follow-on steps included, is stored with `actor_role = ADMIN` and the Admin's id (`staff-orders.pg16` "the Admin accepts…"). |
+| S4 Accidental taps | PASS | On the Counter screen an Admin must answer "Are you sure?" before any order, cash or menu change is sent; "No" sends nothing (`counterPortal` "an Admin on the Counter screen…", proved by switching the ask off). |
+| S5–S10 | N/A | No new route, input field, cookie, upload, webhook, SSE/WSS or loopback change; route roles in `ROUTE_MANIFEST.md` already admit ADMIN on #28/#36/#37–#39. |

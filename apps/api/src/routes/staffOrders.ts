@@ -1,6 +1,6 @@
 // Staff order routes #26-#30 (Slice 2.10, BD-76): API:L175-L179; C1 SM3/SM4 rows; BD-R19, BD-R23, BD-07c, E26; G4.
 import { sql, type DB, type Kysely } from '@bvr/db';
-import { GatewayError, appendEvent, assignmentMachine, lockRows, orderMachine, queueSlip, refundMachine, runClassA, type Command } from '@bvr/fsm';
+import { GatewayError, actorMayTake, appendEvent, assignmentMachine, lockRows, orderMachine, queueSlip, refundMachine, runClassA, type Command } from '@bvr/fsm';
 import {
   OrderIdParamsSchema, PRINTER_ROLES, ReprintBodySchema, STAFF_ASSIGNMENT_EVENTS, StaffOrdersQuerySchema, TransitionBodySchema,
   type PrinterRole, type ReprintResponse, type StaffRole, type TransitionBody,
@@ -18,7 +18,7 @@ const machineOf = (e: Event) => (e === 'ADMIN_DISCRETIONARY_REFUND' ? refundMach
 
 /** The C1 rows decide who may send an event (G4): no second role table to drift from them. */
 export const mayStaffSend = (role: StaffRole, e: Event): boolean =>
-  (machineOf(e).transitions as ReadonlyArray<{ event: string; actors: readonly string[] }>).some((t) => t.event === e && t.actors.includes(role));
+  (machineOf(e).transitions as ReadonlyArray<{ event: string; actors: readonly string[] }>).some((t) => t.event === e && actorMayTake(t.actors, role)); // BD-154
 
 const opt = <K extends string, V>(k: K, v: V | undefined) => (v === undefined ? {} : { [k]: v }) as { [P in K]?: V };
 

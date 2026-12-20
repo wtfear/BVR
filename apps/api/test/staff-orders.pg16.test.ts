@@ -161,11 +161,33 @@ describe('#28-#30 transitions, cancel ack, reprints', () => {
     expect(JSON.stringify(stored)).not.toMatch(/Lakshmi|\+91|Prakasham/);
   });
 
+  // BD-154 (owner, 20 Dec 2026): "give admin to acess and perform the counter action"
+  it('the Admin accepts, dispatches and changes the rider like the Counter; the history names the Admin', async () => {
+    await mode('PRINTER_KOT');
+    await onDuty(RIDER);
+    await onDuty(RIDER2);
+    const p = await placedOrder(h);
+    expect(ok(await event(p.order, 'COUNTER_ACCEPT', {}, ADMIN)).status).toBe('KOT_PREPARING');
+    expect(ok(await event(p.order, 'ASSIGN_RIDER_DISPATCH', { rider_id: ids[RIDER] }, ADMIN)).status).toBe('DISPATCHED');
+    const a = (await get(p.order, ADMIN)).assignment!;
+    const moved = ok(await call(ADMIN, 'POST', `/api/orders/${p.order}/transition`,
+      { event: 'COUNTER_REASSIGN_RIDER', expected_version: a.version, rider_id: ids[RIDER2], custody_confirmed: true, reason: 'Rider not started' }));
+    expect(moved.assignment!.rider_id).toBe(ids[RIDER2]);
+    const who = (await h.q<{ role: string; id: string | null }>(
+      `SELECT DISTINCT actor_role AS role, actor_id AS id FROM order_state_events WHERE order_id = $1 AND actor_role IN ('ADMIN', 'COUNTER')`, [p.order])).rows;
+    expect(who).toEqual([{ role: 'ADMIN', id: ids[ADMIN] }]);
+    // the Counter's guards still apply: no bag tick, no rider change
+    const b = (await get(p.order, ADMIN)).assignment!;
+    expect(code(await call(ADMIN, 'POST', `/api/orders/${p.order}/transition`,
+      { event: 'COUNTER_REASSIGN_RIDER', expected_version: b.version, rider_id: ids[RIDER], reason: 'x' }))).toBe('VALIDATION_ERROR');
+  });
+
   it('each event only from the roles of its C1 rows (G4); system events, unknown fields and unknown orders are refused', async () => {
     const p = await placedOrder(h);
     const roles: Array<[string, string[]]> = [
-      ['COUNTER_ACCEPT', [KOT, ADMIN]], ['COUNTER_REJECT', [KOT, ADMIN]], ['COUNTER_CANCEL_OVERRIDE', [KOT]], ['COUNTER_APPROVE_EXCEPTION', [KOT]],
-      ['ASSIGN_RIDER_DISPATCH', [KOT, ADMIN]], ['KOT_ACCEPT', [COUNTER, ADMIN]], ['MARK_PACKED', [COUNTER, ADMIN]], ['COUNTER_REASSIGN_RIDER', [KOT, ADMIN]],
+      // BD-154: the Admin may take every Counter step, so only the kitchen is refused those
+      ['COUNTER_ACCEPT', [KOT]], ['COUNTER_REJECT', [KOT]], ['COUNTER_CANCEL_OVERRIDE', [KOT]], ['COUNTER_APPROVE_EXCEPTION', [KOT]],
+      ['ASSIGN_RIDER_DISPATCH', [KOT]], ['KOT_ACCEPT', [COUNTER, ADMIN]], ['MARK_PACKED', [COUNTER, ADMIN]], ['COUNTER_REASSIGN_RIDER', [KOT]],
       ['ADMIN_DISPUTE_REASSIGN', [KOT, COUNTER]], ['ADMIN_DISCRETIONARY_REFUND', [KOT, COUNTER]],
     ];
     for (const [name, no] of roles) for (const who of no) expect([name, code(await event(p.order, name, {}, who))]).toEqual([name, 'FORBIDDEN_ROLE']);

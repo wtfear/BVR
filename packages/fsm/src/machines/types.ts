@@ -78,12 +78,19 @@ export type Resolution<S extends string> =
  * every row → INVALID_STATE_TRANSITION (e.g. KDS-only events on a PRINTER_KOT order); then the guard.
  * More than one matching row is a table bug and throws.
  */
+/** BD-154 (owner, 20 Dec 2026): may this actor take a row with these actors? The Admin may take a Counter row. */
+export const actorMayTake = (actors: readonly string[], actor: string): boolean =>
+  actors.includes(actor) || (actor === 'ADMIN' && actors.includes('COUNTER'));
+
 export function resolveTransition<S extends string, C>(
   m: MachineDef<S, C>, from: S | null, event: string, actor: Actor, ctx: C,
 ): Resolution<S> {
   const rows = m.transitions.filter((t) => t.event === event && (from === null ? t.from === 'CREATE' : t.from !== 'CREATE' && t.from.includes(from)));
   if (rows.length === 0) return { ok: false, code: m.noRowCode?.(from, event, actor) ?? 'INVALID_STATE_TRANSITION' };
-  const byActor = rows.filter((t) => t.actors.includes(actor));
+  // BD-154 (owner, 20 Dec 2026): the Admin may take a Counter-only row, under the same guards (the Counter screen asks
+  // the Admin "Are you sure?" a second time). A row that already names the Admin is chosen as before.
+  const own = rows.filter((t) => t.actors.includes(actor));
+  const byActor = own.length > 0 ? own : rows.filter((t) => actorMayTake(t.actors, actor));
   if (byActor.length === 0) return { ok: false, code: m.noRowCode?.(from, event, actor) ?? 'FORBIDDEN_ROLE' };
   const applicable = byActor.filter((t) => t.when === undefined || t.when(ctx, from));
   if (applicable.length === 0) return { ok: false, code: 'INVALID_STATE_TRANSITION' };

@@ -554,6 +554,50 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     expect(post).toHaveBeenLastCalledWith('/orders/o-due/transition', expect.objectContaining({ event: 'COUNTER_RECORD_CASH_AND_OVERRIDE', reason: 'RIDER_DEVICE_DEAD' }), expect.anything());
   });
 
+  // BD-154 (owner, 20 Dec 2026): "give admin to acess and perform the counter action by asking are you sure second time".
+  // The Counter is never asked twice; an Admin on the Counter screen is, before anything is sent.
+  it('an Admin on the Counter screen is asked "Are you sure?" a second time; No sends nothing, Yes sends it', async () => {
+    mockCounterSession();
+    vi.mocked(staffSessionModule.useStaffSession).mockReturnValue({
+      ...vi.mocked(staffSessionModule.useStaffSession)(),
+      user: { id: 'ad-1', name: 'Owner', role: 'ADMIN', is_on_duty: false, phone_e164: '+910000000001', pin_change_required: false },
+    } as never);
+    createControllableSse();
+    const placed = makeOrder({ id: 'o-new', display_code: 'NLG-NEW1', status: 'ORDER_PLACED', version: 1, assignment: null });
+    const rider = { rider_id: 'r-1', rider_name: 'Ravi', rider_phone_e164: '+919848011111', otp_attempts: 0, otp_resend_count: 0, assigned_at: '2026-12-12T12:00:00Z', started_at: null };
+    const out = makeOrder({ id: 'o-out', display_code: 'NLG-OUT1', status: 'DISPATCHED', version: 5, assignment: { id: 'a-out', status: 'ASSIGNED', version: 2, ...rider } });
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => ready(path, {
+      '/orders?': { data: [placed, out], pagination: { has_more: false, next_cursor: null } },
+      '/riders/dispatchable': { on_duty: [{ rider_id: 'r-1', name: 'Ravi', active_bags: 1 }, { rider_id: 'r-2', name: 'Kiran', active_bags: 0 }], off_duty: [] },
+    }) as never);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<I18nProvider><CounterPortal view="board" /></I18nProvider>);
+    const card = async (code: string) => within((await screen.findByRole('button', { name: new RegExp(code) })).closest('article')!);
+
+    await user.click((await card('NLG-NEW1')).getByRole('button', { name: 'Accept and print' }));
+    let sure = within(await screen.findByRole('dialog', { name: 'Are you sure?' }));
+    expect(sure.getByText(/NLG-NEW1/)).toBeInTheDocument();
+    expect(sure.getByText(/signed in as the Admin/)).toBeInTheDocument();
+    await user.click(sure.getByRole('button', { name: 'No, go back' }));
+    expect(screen.queryByRole('dialog', { name: 'Are you sure?' })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    await user.click((await card('NLG-NEW1')).getByRole('button', { name: 'Accept and print' }));
+    sure = within(await screen.findByRole('dialog', { name: 'Are you sure?' }));
+    await user.click(sure.getByRole('button', { name: 'Yes, do it' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/o-new/transition', expect.objectContaining({ event: 'COUNTER_ACCEPT' }), expect.anything()));
+
+    // a window that already asks (Change rider) asks once more before sending
+    post.mockClear();
+    await user.click((await card('NLG-OUT1')).getByRole('button', { name: 'Change rider' }));
+    const d = within(screen.getByRole('dialog', { name: 'Change rider for NLG-OUT1' }));
+    await user.click(d.getByRole('button', { name: /Kiran \(0\)/ }));
+    sure = within(await screen.findByRole('dialog', { name: 'Are you sure?' }));
+    expect(post).not.toHaveBeenCalled();
+    await user.click(sure.getByRole('button', { name: 'Yes, do it' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/o-out/transition', expect.objectContaining({ event: 'COUNTER_REASSIGN_RIDER', rider_id: 'r-2' }), expect.anything()));
+  });
+
   // BD-152 (owner, 20 Dec 2026): "no option for delivary boy change before delivary boy accepting", "give option to change
   // order if the delivary boy did not start delivary". Change rider is also in the order's Details window; while the rider
   // has not tapped Start delivery the button is a main one and the bag tick (C1:L355 custody) comes ticked with the reason.
