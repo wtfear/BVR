@@ -228,7 +228,7 @@ describe('coupon codes through checkout (BD-159)', () => {
     const id = await make();
     const dup = await adminCall('POST', '/api/admin/coupons', coupon());
     expect(dup.statusCode).toBe(400);
-    expect(reason(dup).details?.reason).toBe('CODE_TAKEN');
+    expect(reason(dup).details).toEqual({ fields: ['code'], reason: 'CODE_TAKEN' });
     expect((await adminCall('PATCH', `/api/admin/coupons/${id}`, coupon({ code: 'OTHER100' }))).statusCode).toBe(404);
     expect((await adminCall('PATCH', `/api/admin/coupons/${randomUUID()}`, coupon())).statusCode).toBe(404);
     const off = await adminCall('PATCH', `/api/admin/coupons/${id}`, coupon({ enabled: false }));

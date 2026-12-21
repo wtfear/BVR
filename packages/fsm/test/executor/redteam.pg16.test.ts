@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { sql } from '@bvr/db';
 import { adminQuery } from '../../../db/test/support/pg16.js';
 import { ASSIGNMENT_PIN_PURPOSE, executeCommand, type Command, type ExecutorDeps, type ExecResult, type Facts } from '../../src/executor/index.js';
-import { secretKeys, open } from '../../src/effects/index.js';
+import { checkCoupon, secretKeys, open } from '../../src/effects/index.js';
 import { GatewayError } from '../../src/gateway/index.js';
 import { fakeSlips, gatewayEnv, fakePorts, uuidv7, type GatewayEnv } from '../gateway/support.js';
 
@@ -295,5 +295,14 @@ describe('RT-G forged prices at SELECT_PREPAID (BD-159 f)', () => {
     expect(await frozen(sid)).toMatchObject({ discount: 0, coupon: null });
     expect(await pay(sid, priced(10000), 'REDTEAM100')).toBe('ok');
     expect(await frozen(sid)).toMatchObject({ total: PRICING.total_paise - 10000, discount: 10000, coupon: expect.any(String) });
+  });
+
+  it('checkCoupon on its own: cash, no phone yet and an unknown code are refused by name; a live code with a phone is allowed', async () => {
+    const base = { code: 'REDTEAM100', sessionId: uuidv7(), customerId: uuidv7(), subtotalPaise: 40000, nowMs: Date.now(), prepaid: true };
+    expect(await checkCoupon(env.db, { ...base, prepaid: false })).toEqual({ ok: false, reason: 'ONLINE_ONLY' });
+    expect(await checkCoupon(env.db, { ...base, customerId: null })).toEqual({ ok: false, reason: 'DETAILS_FIRST' });
+    expect(await checkCoupon(env.db, { ...base, code: 'NOSUCHCODE' })).toEqual({ ok: false, reason: 'NOT_FOUND' });
+    expect(await checkCoupon(env.db, { ...base, subtotalPaise: 100 })).toEqual({ ok: false, reason: 'NOTHING_TO_DISCOUNT' });
+    expect(await checkCoupon(env.db, base)).toMatchObject({ ok: true, code: 'REDTEAM100', discountPaise: 10000 });
   });
 });
