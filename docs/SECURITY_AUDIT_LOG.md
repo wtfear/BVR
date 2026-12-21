@@ -982,3 +982,13 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S4 Brute force / races | PASS | 16 wrong staff logins → 5 × 401 then 11 × 429 (RT-09); 20 parallel cart creates all 201, server healthy after. |
 | S5 Screens | FIXED | No React error boundary existed: a render crash left a blank page. `crashScreen.ts` (`onUncaughtError`) now shows "Something went wrong" in English and Telugu with a plain Reload link (no inline script, CSP-safe) (`crashScreen.test`, proved by removing the message). Customer bundle 89.98/90.00 KiB brotli. |
 | S6–S10 | N/A | No new route, cookie, upload, webhook, SSE/WSS or loopback change. |
+
+### 2026-12-21 — A-30 `GET /api/menu/festival` + Admin festival look (BD-08.16, BD-158) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S2 PII / G2 | PASS | Public route answers the public festival fields only; `enabled` and `starts_at` never appear (`festival.pg16` "needs no sign-in and carries no Admin-only field"). No customer, order or staff data is read. |
+| S3 SQL / inputs | PASS | A-30 takes no input: one fixed `SELECT value_json FROM store_settings WHERE key = 'festivals'`. The stored value is parsed with `FestivalsSettingSchema` before use; a damaged value answers `null` (3 damaged shapes tested). Saving goes through #72 (ADMIN only, unchanged guard) with a strict schema: unknown fields, control characters, overlong text, too many dishes or festivals, bad zones and overlaps are refused with 400 VALIDATION_ERROR and nothing changes ("a refused save changes nothing that is on show"). |
+| S5 Abuse / rate | PASS | Registry tier `120/m/IP`, the same as #2 and A-27; one primary-key read. |
+| XSS | PASS | Admin text is rendered by React as text (no `dangerouslySetInnerHTML`); colours come from a fixed list, never from the Admin. |
+| S1, S4, S6–S10 | N/A | No new auth, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. Counter, print agent and slips untouched. |

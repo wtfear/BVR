@@ -294,6 +294,12 @@ export type MenuCategory = Infer<typeof C.MenuCategorySchema>;
 export type MenuResponse = Infer<typeof C.MenuResponseSchema>;
 /** A-27 (BD-08.13): popular dish ids for the order page. */
 export type PopularMenuResponse = Infer<typeof C.PopularMenuResponseSchema>;
+/** A-30 (BD-08.16, BD-158): the festival on show now, or null. */
+export type FestivalResponse = Infer<typeof C.FestivalResponseSchema>;
+export type PublicFestival = Infer<typeof C.PublicFestivalSchema>;
+/** store_settings['festivals'] (BD-158), edited in Admin → Menu. */
+export type FestivalsSetting = Infer<typeof C.FestivalsSettingSchema>;
+export type Festival = Infer<typeof C.FestivalSchema>;
 
 export type PublicZone = Infer<typeof C.PublicZoneSchema>;
 

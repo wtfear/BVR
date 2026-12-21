@@ -3,6 +3,7 @@
 // An unset key or field prints the frozen NFR §6 layout.
 import { z } from 'zod';
 import { KITCHEN_MODES } from './enums.js';
+import { FestivalsSettingSchema } from './festival.js';
 
 /** One printable line: ASCII only (the printer has no Telugu), so the Admin sees an error and not '?????' on paper. */
 const line = (max: number) => z.string().max(max).regex(/^[\x20-\x7E]+$/, 'printable English characters only').refine((s) => s.trim() === s && s !== '', { message: 'no blank text or outer spaces' });
@@ -70,8 +71,9 @@ export const MerchantLegalSchema = z.strictObject({
 export const KitchenModeSchema = z.strictObject({ mode: z.enum(KITCHEN_MODES), kot_print_sla_sec: z.literal(90), kot_reprint_max_age_min: z.literal(15) });
 export const StoreSettingsSchema = z.strictObject({
   tax_config: TaxConfigSchema, pricing_defaults: PricingDefaultsSchema, merchant_legal: MerchantLegalSchema, kitchen_mode: KitchenModeSchema, print_slip_config: PrintSlipConfigSchema,
+  festivals: FestivalsSettingSchema, // BD-158: look only, no money
 });
 export const SettingsPutBodySchema = StoreSettingsSchema.partial().refine((o) => Object.values(o).some((v) => v !== undefined), { message: 'nothing to change' });
 /** Reading back never fails on an old or damaged value: the Admin has to see it to fix it. */
-export const SettingsResponseSchema = z.strictObject({ settings: z.record(z.enum(['tax_config', 'pricing_defaults', 'merchant_legal', 'kitchen_mode', 'print_slip_config']), z.unknown()) });
+export const SettingsResponseSchema = z.strictObject({ settings: z.record(z.enum(['tax_config', 'pricing_defaults', 'merchant_legal', 'kitchen_mode', 'print_slip_config', 'festivals']), z.unknown()) });
 export type StoreSettings = z.infer<typeof StoreSettingsSchema>;

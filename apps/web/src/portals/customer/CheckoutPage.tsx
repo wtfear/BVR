@@ -31,6 +31,7 @@ import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { formatNextOpenIst } from '../../i18n/nextOpenTime';
 import { customerSeesGstLine } from './gstDisplay';
 import { choice, ctl, QtyStepper, TAP } from './controls';
+import { CHECKOUT_COPY } from './checkoutCopy';
 import { CUSTOMER_COPY } from './copy';
 import {
   clearCheckoutDraft,
@@ -92,7 +93,7 @@ function isSessionBeyondCartEdits(err: unknown): boolean {
 
 export function CheckoutPage() {
   const { locale, pickText } = useI18n();
-  const copy = CUSTOMER_COPY[locale];
+  const copy = { ...CUSTOMER_COPY[locale], ...CHECKOUT_COPY[locale] };
   const [, setLocation] = useLocation();
   const {
     entries,

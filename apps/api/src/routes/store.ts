@@ -1,6 +1,7 @@
 // Public read routes #1–#3 (API §4.1 L135–L137; Slice 2.6a, BD-67). No customer data, no secrets: the zone list
 // leaves out the geometry and the manual-verify flag (admin data).
-import type { DB, Kysely } from '@bvr/db';
+import { activeFestival } from '@bvr/contracts';
+import { sql, type DB, type Kysely } from '@bvr/db';
 import type { Registry } from '../registry.js';
 import { activeZones, popularItemIds, publicMenu, storeNow, storeView } from '../checkout/catalog.js';
 
@@ -12,6 +13,11 @@ export function registerStoreRoutes(routes: Registry, deps: { db: Kysely<DB>; no
   routes.register(2, { handler: async () => publicMenu(db) });
   // A-27 (BD-08.13): ids only, the page joins them with #2
   routes.register('A-27', { handler: async () => ({ item_ids: await popularItemIds(db) }) });
+  // A-30 (BD-08.16, BD-158): the festival on show now, by the server clock. A damaged setting shows none.
+  routes.register('A-30', { handler: async () => {
+    const v = (await sql<{ v: unknown }>`SELECT value_json AS v FROM store_settings WHERE key = 'festivals'`.execute(db)).rows[0]?.v;
+    return { festival: activeFestival(v, deps.now()) };
+  } });
 
   routes.register(3, { handler: async () => ({
     zones: (await activeZones(db)).map((z) => ({

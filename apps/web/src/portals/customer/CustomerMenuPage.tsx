@@ -33,6 +33,7 @@ import {
 import { merchantFssaiNumber } from './merchantEnv';
 import { PortionSheet } from './PortionSheet';
 
+const FestivalCard = lazy(() => import('./FestivalCard')); // BD-158, own chunk
 const MyOrdersDrawer = lazy(() =>
   import('./MyOrdersDrawer').then((m) => ({ default: m.MyOrdersDrawer })),
 );
@@ -440,6 +441,7 @@ export function CustomerMenuPage() {
 
         {/* 4. Hairline Editorial Dish Rows */}
         <main className="px-4 pt-1">
+          {menu ? <Suspense><FestivalCard menu={menu} onPick={checkoutAllowed ? setSheetState : undefined} /></Suspense> : null}
           {loading ? (
             <div className="space-y-3 py-4">
               <SkeletonCard lines={2} />

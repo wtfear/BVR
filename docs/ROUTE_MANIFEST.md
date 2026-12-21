@@ -150,5 +150,6 @@ its DTO **before** any code; it is listed here only once defined.
 | A-27 | GET | `/api/menu/popular` | Public (item ids only, zero PII; 120/m/IP) | **DEFINED: BD-08.13** |
 | A-28 | POST | `/api/assignments/:aid/start-trip` | DELIVERY_BOY (own bag only; Class A; 60/m/user) | **DEFINED: BD-08.14** (BD-139) |
 | A-29 | POST | `/api/admin/menu/reprice` | ADMIN (Class A; 10/m/user) | **DEFINED: BD-08.15** (BD-141) |
+| A-30 | GET | `/api/menu/festival` | Public (festival look only, zero PII; 120/m/IP) | **DEFINED: BD-08.16** (BD-158) |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.

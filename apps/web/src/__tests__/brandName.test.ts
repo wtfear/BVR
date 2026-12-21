@@ -6,9 +6,10 @@ import indexHtml from '../../index.html?raw';
 import manifest from '../../public/manifest.webmanifest?raw';
 import i18n from '../i18n/I18nProvider.tsx?raw';
 import copy from '../portals/customer/copy.ts?raw';
+import checkoutCopy from '../portals/customer/checkoutCopy.ts?raw'; // the consent box moved here (BD-158 budget)
 import prerender from '../legal/prerenderEntry.tsx?raw';
 
-const FILES: [string, string][] = [['index.html', indexHtml], ['manifest', manifest], ['I18nProvider', i18n], ['copy', copy], ['prerenderEntry', prerender]];
+const FILES: [string, string][] = [['index.html', indexHtml], ['manifest', manifest], ['I18nProvider', i18n], ['copy', copy], ['checkoutCopy', checkoutCopy], ['prerenderEntry', prerender]];
 
 describe('restaurant name (BD-156)', () => {
   it.each(FILES)('%s never shows the old name', (_name, text) => {
@@ -20,6 +21,6 @@ describe('restaurant name (BD-156)', () => {
     expect((JSON.parse(manifest) as { name: string }).name).toBe('Bangaru Vakili Family Restaurant');
     expect(i18n).toContain("restaurantName: 'Bangaru Vakili Family Restaurant'");
     expect(i18n).toContain("restaurantName: 'బంగారు వాకిలి ఫ్యామిలీ రెస్టారెంట్'");
-    expect(copy).toContain('I consent to Bangaru Vakili Family Restaurant collecting');
+    expect(checkoutCopy).toContain('I consent to Bangaru Vakili Family Restaurant collecting');
   });
 });

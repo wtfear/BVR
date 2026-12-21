@@ -353,7 +353,8 @@ describe('settings #71, #72 (API:L220, PRD §2.1, BD-68, BD-75)', () => {
   it('saves only the parts sent, strictly, shows nothing internal, and the next order uses them', async () => {
     await h.q(`INSERT INTO store_settings (key, value_json) VALUES ('WA_BILLING_BLOCKED', '{"blocked": false}') ON CONFLICT (key) DO NOTHING`);
     const s0 = await read();
-    expect(Object.keys(s0).sort()).toEqual(['kitchen_mode', 'merchant_legal', 'pricing_defaults', 'print_slip_config', 'tax_config']);
+    expect(Object.keys(s0).sort()).toEqual(['festivals', 'kitchen_mode', 'merchant_legal', 'pricing_defaults', 'print_slip_config', 'tax_config']);
+    expect(s0['festivals']).toEqual({});
     expect(s0['print_slip_config']).toEqual({});
     const legal = { ...s0['merchant_legal'], gstin: '36ABCDE1234F1Z5', fssai_number: '12345678901234', support_phone_e164: '+918682222222' };
     const pricing = { ...s0['pricing_defaults'], max_cod_order_value_paise: 90_000, default_free_delivery_above_paise: null };

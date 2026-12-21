@@ -243,6 +243,7 @@ describe('Slice 3.2 contract alignment (BD-90)', () => {
       merchant_legal: { legal_name: 'Demo Foods', trade_name: 'Demo Kitchen', address_line: 'Clock Tower, Nalgonda', gstin: '', fssai_number: '', support_phone_e164: '+919000000000',
         grievance_officer: { name: 'The Owner', email: 'old@example.test', phone_e164: '+919000000000' } },
       print_slip_config: {},
+      festivals: {}, // BD-158: unset shows as {}
     };
     vi.spyOn(apiClient, 'get').mockImplementation((path) => (path === '/admin/settings' ? Promise.resolve({ settings }) : notFound(path)));
     const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ settings });
