@@ -86,3 +86,48 @@ describe('computePricing with a discount (BD-159 a, b)', () => {
       }));
   });
 });
+
+// Mutation pass 2026-12-21 (Stryker node group): exact edges and the named errors for bad rules.
+describe('coupon edges and refusals by name (BD-159 a)', () => {
+  const pct = (percentBps: number | null, maxDiscountPaise: number | null = null) =>
+    ({ kind: 'PERCENT' as const, amountPaise: null, percentBps, maxDiscountPaise, minSubtotalPaise: 0 });
+  const flat = (amountPaise: number | null) => ({ kind: 'FLAT' as const, amountPaise, percentBps: null, maxDiscountPaise: null, minSubtotalPaise: 0 });
+
+  it('a discount of exactly food − ₹1 is allowed; one paisa more is refused', () => {
+    expect(ok(input(30000, 29900)).total_paise).toBe(100 + 3000); // ₹1 of food + delivery
+    expect(() => computePricing(input(30000, 29901))).toThrow(/discount 29901 not below subtotal 30000 - 100/);
+  });
+  it('% off: 0.01 % and 100 % are the edges; 0, 10001, fractions and null are refused by name', () => {
+    expect(couponDiscountPaise(pct(1), 1_000_000)).toEqual({ ok: true, discountPaise: 100 });
+    expect(couponDiscountPaise(pct(10000), 30000)).toEqual({ ok: true, discountPaise: 29900 }); // 100 % still leaves ₹1
+    for (const bad of [0, 10001, 1.5, null]) expect(() => couponDiscountPaise(pct(bad), 30000), String(bad)).toThrow(/bad percentBps/);
+  });
+  it('% off with no cap is not capped; a cap of 0 is refused by name', () => {
+    expect(couponDiscountPaise(pct(5000), 200000)).toEqual({ ok: true, discountPaise: 100000 });
+    expect(() => couponDiscountPaise(pct(5000, 0), 200000)).toThrow(/maxDiscountPaise/);
+  });
+  it('₹ off: a missing or zero amount is refused by name', () => {
+    expect(() => couponDiscountPaise(flat(null), 30000)).toThrow(/FLAT coupon without amountPaise/);
+    expect(() => couponDiscountPaise(flat(0), 30000)).toThrow(/amountPaise must be/);
+  });
+  it('a bad subtotal or minimum is refused by name', () => {
+    expect(() => couponDiscountPaise(flat(100), 0)).toThrow(/subtotal must be/);
+    expect(() => couponDiscountPaise({ ...flat(100), minSubtotalPaise: -1 }, 30000)).toThrow(/minSubtotalPaise must be/);
+  });
+});
+
+describe('computePricing names the bad input (mutation pass 2026-12-21)', () => {
+  const base = input(30000, 0);
+  const cases: [string, PricingInput, RegExp][] = [
+    ['unit price', { ...base, lines: [{ unitPricePaise: 0, qty: 1, packagingFeePaise: 0 }] }, /lines\[0\]\.unitPricePaise/],
+    ['qty', { ...base, lines: [{ unitPricePaise: 100, qty: 0, packagingFeePaise: 0 }] }, /lines\[0\]\.qty/],
+    ['packaging', { ...base, lines: [{ unitPricePaise: 100, qty: 1, packagingFeePaise: -1 }] }, /lines\[0\]\.packagingFeePaise/],
+    ['packaging total', { ...base, lines: [{ unitPricePaise: 100, qty: 1, packagingFeePaise: 0.5 }] }, /lines\[0\]\.packagingFeePaise/],
+    ['delivery fee', { ...base, zone: { ...ZONE, deliveryFeePaise: -1 } }, /zone\.deliveryFeePaise/],
+    ['minimum', { ...base, zone: { ...ZONE, minOrderValuePaise: -1 } }, /zone\.minOrderValuePaise/],
+    ['max order', { ...base, limits: { ...LIMITS, maxOrderValuePaise: -1 } }, /limits\.maxOrderValuePaise/],
+    ['max COD', { ...base, limits: { ...LIMITS, maxCodOrderValuePaise: -1 } }, /limits\.maxCodOrderValuePaise/],
+    ['discount', input(30000, -1), /discountPaise/],
+  ];
+  it.each(cases)('%s', (_n, i, msg) => { expect(() => computePricing(i)).toThrow(msg); });
+});

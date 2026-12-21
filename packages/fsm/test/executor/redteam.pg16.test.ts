@@ -259,3 +259,41 @@ describe('RT-F database privilege abuse as app_runtime', () => {
     expect(await probe(q)).toBe('ALLOWED');
   });
 });
+
+// Mutation pass 2026-12-21 (Stryker pg16, BD-159 f): a forged price never freezes. The API computes the price, but the
+// executor checks it again, so a caller that skipped the API still cannot freeze a broken or unearned price.
+describe('RT-G forged prices at SELECT_PREPAID (BD-159 f)', () => {
+  const pay = async (sid: string, pricing: unknown, coupon?: string) =>
+    outcome(exec({ machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: OPEN, data: { pricing, ...(coupon ? { coupon: { code: coupon } } : {}) } } as Command));
+  const frozen = async (sid: string) => one<{ total: number | null; discount: number; coupon: string | null }>(
+    'SELECT total_paise AS total, discount_paise AS discount, coupon_id::text AS coupon FROM checkout_sessions WHERE id = $1', [sid]);
+
+  it('each broken number is refused as VALIDATION_ERROR and nothing is frozen', async () => {
+    const sid = await session(newPhone());
+    const forged: [string, unknown][] = [
+      ['no pricing', undefined],
+      ...(['subtotal_paise', 'packaging_fee_paise', 'delivery_fee_paise', 'taxable_value_paise', 'cgst_paise', 'sgst_paise', 'total_paise', 'discount_paise'] as const)
+        .flatMap((k) => [[`${k} negative`, { ...PRICING, [k]: -1 }], [`${k} fractional`, { ...PRICING, [k]: 0.5 }]] as [string, unknown][]),
+      ['round-off fractional', { ...PRICING, round_off_paise: 0.5 }],
+      ['total zero', { ...PRICING, subtotal_paise: 1, taxable_value_paise: 0, cgst_paise: 0, sgst_paise: 0, total_paise: 0 }],
+      ['parts do not add up', { ...PRICING, cgst_paise: 1025 }],
+      ['unknown GST mode', { ...PRICING, gst_mode: 'ZERO' }],
+      ['a discount without a coupon', { ...PRICING, discount_paise: 10000 }],
+    ];
+    for (const [name, p] of forged) expect(await pay(sid, p), name).toBe('VALIDATION_ERROR');
+    expect(await frozen(sid)).toMatchObject({ discount: 0, coupon: null });
+    expect(await pay(sid, PRICING)).toBe('ok'); // the honest price still goes through
+  });
+
+  it('a coupon with a discount that does not match the rule is PRICE_OR_ZONE_CHANGED; the right one freezes with the coupon', async () => {
+    await adminQuery(env.tdb, `INSERT INTO coupons (id, code, kind, amount_paise, starts_at, ends_at) VALUES ($1, 'REDTEAM100', 'FLAT', 10000, now() - interval '1 day', now() + interval '1 day')`, [uuidv7()]);
+    const sid = await session(newPhone());
+    const priced = (discount: number) => ({ ...PRICING, discount_paise: discount, total_paise: PRICING.total_paise - discount, taxable_value_paise: PRICING.taxable_value_paise - discount });
+    expect(await pay(sid, priced(20000), 'REDTEAM100')).toBe('PRICE_OR_ZONE_CHANGED');
+    expect(await pay(sid, PRICING, 'REDTEAM100')).toBe('PRICE_OR_ZONE_CHANGED'); // a coupon claimed with no discount at all
+    expect(await pay(sid, priced(10000), 'NOSUCHCODE')).toBe('COUPON_NOT_VALID');
+    expect(await frozen(sid)).toMatchObject({ discount: 0, coupon: null });
+    expect(await pay(sid, priced(10000), 'REDTEAM100')).toBe('ok');
+    expect(await frozen(sid)).toMatchObject({ total: PRICING.total_paise - 10000, discount: 10000, coupon: expect.any(String) });
+  });
+});

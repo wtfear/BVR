@@ -143,6 +143,55 @@ describe('coupon codes through checkout (BD-159)', () => {
     expect(reason(await check(s.sid, 'WELCOME50')).details?.reason).toBe('FIRST_ORDER_ONLY');
   });
 
+  // Mutation pass 2026-12-21 (Stryker pg16): the locked #7 path, exact edges, limits above one, and the payment retry.
+  it('#7 with an unknown code: NOT_FOUND, no payment attempt, nothing reserved', async () => {
+    const s = await toPayment();
+    expect(reason(await prepaid(s, 'NOPE1234'))).toMatchObject({ code: 'COUPON_NOT_VALID', details: { reason: 'NOT_FOUND' } });
+    expect(await h.q('SELECT 1 FROM payment_attempts WHERE checkout_session_id = $1', [s.sid])).toMatchObject({ rowCount: 0 });
+    expect(await h.q('SELECT 1 FROM coupon_redemptions')).toMatchObject({ rowCount: 0 });
+  });
+
+  it('a code works from its start time exactly, and not one millisecond before', async () => {
+    await make({ starts_at: IST(NOON) }); // LUNCH is 13:00 IST
+    const s = await toPayment();
+    expect((await check(s.sid, 'FEAST100')).statusCode).toBe(200);
+    h.clock = LUNCH - 1;
+    expect(reason(await check(s.sid, 'FEAST100')).details?.reason).toBe('NOT_STARTED');
+    h.clock = LUNCH;
+    const p = await prepaid(s, 'FEAST100');
+    expect(p.statusCode, p.body).toBe(201);
+  });
+
+  it('an ordinary code still works for a returning customer (only first-order codes look at past orders)', async () => {
+    await make();
+    const s = await toPayment();
+    await h.q('UPDATE customers SET delivered_orders_count = 5 WHERE phone_e164 = $1', [s.phone]);
+    expect((await check(s.sid, 'FEAST100')).statusCode).toBe(200);
+    expect((await prepaid(s, 'FEAST100')).statusCode).toBe(201);
+  });
+
+  it('two uses per phone: the second is allowed, the third is ALREADY_USED', async () => {
+    await make({ per_phone_limit: 2 });
+    const phone = newPhone();
+    for (let i = 0; i < 2; i++) { const s = await toPayment(phone); const p = await prepaid(s, 'FEAST100'); expect(p.statusCode, p.body).toBe(201); }
+    const third = await toPayment(phone);
+    expect(reason(await prepaid(third, 'FEAST100'))).toMatchObject({ details: { reason: 'ALREADY_USED' } });
+  });
+
+  it('a failed payment retried (#8) is charged the same discounted price and keeps one reserved use', async () => {
+    await make();
+    const s = await toPayment();
+    const first = (await prepaid(s, 'FEAST100')).json() as { attempt_id: string; amount_paise: number };
+    expect(first.amount_paise).toBe(fullPrice - 10000 + (await h.q<{ d: number }>('SELECT delivery_fee_paise + packaging_fee_paise AS d FROM checkout_sessions WHERE id = $1', [s.sid])).rows[0]!.d);
+    await runCmd(h, { machine: 'payment', id: first.attempt_id, event: 'PAYMENT_FAILED_WEBHOOK', actor: 'CASHFREE', data: { webhook: { amountPaise: first.amount_paise, failureReason: 'UPI timeout' } } });
+    const r = await post(h, 'POST', `/api/checkout/sessions/${s.sid}/prepaid/retry`, { menu_version: s.mv }, { key: true });
+    expect(r.statusCode, r.body).toBe(201);
+    expect((r.json() as { attempt_no: number }).attempt_no).toBe(2);
+    const a = await h.q<{ amount_paise: number }>('SELECT amount_paise FROM payment_attempts WHERE checkout_session_id = $1 ORDER BY created_at', [s.sid]);
+    expect(a.rows).toEqual([{ amount_paise: first.amount_paise }, { amount_paise: first.amount_paise }]);
+    expect((await h.q('SELECT discount_paise FROM coupon_redemptions')).rows).toEqual([{ discount_paise: 10000 }]);
+  });
+
   it('race: six phones pay at once for the last use: exactly one gets it, the rest are told USED_UP and charged nothing', async () => {
     await make({ total_limit: 1 });
     const sessions = await Promise.all(Array.from({ length: 6 }, () => toPayment()));

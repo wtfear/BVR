@@ -35,6 +35,22 @@ describe('coupon codes (BD-159)', () => {
     for (const b of refused) expect(AdminCouponBodySchema.safeParse(b).success, JSON.stringify(b)).toBe(false);
   });
 
+  // Mutation pass 2026-12-21: every half-filled shape is refused on its own, and the error points at the field to fix.
+  it('each half-filled shape is refused on its own field with words the Admin can read', () => {
+    const issue = (b: unknown) => { const r = AdminCouponBodySchema.safeParse(b); expect(r.success, JSON.stringify(b)).toBe(false); return !r.success && r.error.issues.map((i) => [i.path.join('.'), i.message]); };
+    const PCT = { ...FLAT, kind: 'PERCENT', amount_paise: null, percent_bps: 1000, max_discount_paise: 15000 };
+    expect(issue({ ...FLAT, amount_paise: null })).toEqual([['amount_paise', '₹ off needs an amount only']]);
+    expect(issue({ ...FLAT, percent_bps: 1000 })).toEqual([['amount_paise', '₹ off needs an amount only']]);
+    expect(issue({ ...FLAT, max_discount_paise: 5000 })).toEqual([['amount_paise', '₹ off needs an amount only']]);
+    expect(issue({ ...PCT, percent_bps: null })).toEqual([['percent_bps', '% off needs a percent']]);
+    expect(issue({ ...PCT, amount_paise: 10000 })).toEqual([['percent_bps', '% off needs a percent']]);
+    expect(issue({ ...FLAT, ends_at: '2026-12-31T17:59:59+05:30' })).toEqual([['ends_at', 'end after start']]);
+    expect(issue({ ...FLAT, min_subtotal_paise: 60050 })).toEqual([['min_subtotal_paise', 'whole rupees']]);
+    expect(issue({ ...FLAT, code: 'NEW YEAR' })).toEqual([['code', '4 to 16 letters or digits']]);
+    expect(AdminCouponBodySchema.parse({ ...FLAT, min_subtotal_paise: 0 }).min_subtotal_paise).toBe(0);
+    expect(AdminCouponBodySchema.parse({ ...PCT, max_discount_paise: null }).max_discount_paise).toBeNull(); // no cap is allowed
+  });
+
   it('COUPON_NOT_VALID is a 422 the customer can act on, and every reason has words', () => {
     expect(ERROR_CATALOG.COUPON_NOT_VALID).toMatchObject({ http: 422, retryable: false });
     expect(COUPON_REFUSALS).toEqual(['NOT_FOUND', 'NOT_STARTED', 'ENDED', 'BELOW_MINIMUM', 'USED_UP', 'ALREADY_USED', 'FIRST_ORDER_ONLY', 'ONLINE_ONLY', 'NOTHING_TO_DISCOUNT', 'DETAILS_FIRST']);
