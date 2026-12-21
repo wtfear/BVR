@@ -9,6 +9,7 @@ import { PAYMENT_MODES, PUBLIC_STAGES } from './enums.js';
 export const PricingBreakdownSchema = z.object({
   subtotal_paise: z.number().int().nonnegative(),
   discount_paise: z.number().int().nonnegative().optional(), // BD-159: coupon on the food; absent on rows priced before 0011
+  offer_discount_paise: z.number().int().nonnegative().optional(), // BD-160: dish price cuts (online only); absent before 0012
   packaging_fee_paise: z.number().int().nonnegative(),
   delivery_fee_paise: z.number().int().nonnegative(),
   taxable_value_paise: z.number().int().nonnegative(),

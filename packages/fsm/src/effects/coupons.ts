@@ -5,13 +5,14 @@
 import { sql, type DB, type Kysely } from '@bvr/db';
 import type { CouponRefusal } from '@bvr/contracts/types';
 import { uuidv7 } from 'uuidv7';
-import { couponDiscountPaise } from '../pure/pricing.js';
+import { couponDiscountPaise, dishCouponDiscountPaise, type LineCut, type PlateLine } from '../pure/pricing.js';
 import type { TxCtx } from '../gateway/transaction.js';
 import { requireParentLock } from './common.js';
 
 interface CouponRow {
   id: string; code: string; kind: 'FLAT' | 'PERCENT'; amount_paise: number | null; percent_bps: number | null; max_discount_paise: number | null;
   min_subtotal_paise: number; starts_at: Date; ends_at: Date; total_limit: number | null; per_phone_limit: number; first_order_only: boolean; enabled: boolean;
+  applies_to: 'ALL_FOOD' | 'DISHES';
 }
 export type CouponVerdict =
   | { ok: true; couponId: string; code: string; discountPaise: number }
@@ -47,8 +48,10 @@ export async function couponUseCounts(x: Kysely<DB>): Promise<Map<string, number
 /**
  * Can this code be used on this session now? `customerId` is null until the details step (phone known); `prepaid`
  * false means a cash order (BD-159 c). With `lock`, the coupon row is locked first (call inside the session's txn).
+ * `cart` (BD-160): the lines and their dish cuts; an all-food code works after the cuts, a chosen-dishes code on its
+ * dishes' plates after their cut. Without it the cart has no cuts and no chosen dishes.
  */
-export async function checkCoupon(x: Kysely<DB>, o: { code: string; sessionId: string; customerId: string | null; subtotalPaise: number; nowMs: number; prepaid: boolean; lock?: TxCtx }): Promise<CouponVerdict> {
+export async function checkCoupon(x: Kysely<DB>, o: { code: string; sessionId: string; customerId: string | null; subtotalPaise: number; nowMs: number; prepaid: boolean; lock?: TxCtx; cart?: { lines: readonly PlateLine[]; cuts: readonly LineCut[]; offerPaise: number } }): Promise<CouponVerdict> {
   if (o.lock) {
     const id = (await sql<{ id: string }>`SELECT id::text AS id FROM coupons WHERE code = ${o.code}`.execute(x)).rows[0]?.id;
     if (id === undefined) return { ok: false, reason: 'NOT_FOUND' };
@@ -57,15 +60,27 @@ export async function checkCoupon(x: Kysely<DB>, o: { code: string; sessionId: s
     await sql`SELECT id FROM coupons WHERE id = ${id}::uuid FOR UPDATE`.execute(x);
   }
   const c = (await sql<CouponRow>`SELECT id::text AS id, code, kind, amount_paise, percent_bps, max_discount_paise, min_subtotal_paise, starts_at, ends_at,
-                                         total_limit, per_phone_limit, first_order_only, enabled FROM coupons WHERE code = ${o.code}`.execute(x)).rows[0];
+                                         total_limit, per_phone_limit, first_order_only, enabled, applies_to FROM coupons WHERE code = ${o.code}`.execute(x)).rows[0];
   if (!c || !c.enabled) return { ok: false, reason: 'NOT_FOUND' }; // a switched-off code looks unknown to customers
   if (o.nowMs < c.starts_at.getTime()) return { ok: false, reason: 'NOT_STARTED' };
   if (o.nowMs >= c.ends_at.getTime()) return { ok: false, reason: 'ENDED' };
   if (!o.prepaid) return { ok: false, reason: 'ONLINE_ONLY' };
-  const d = couponDiscountPaise({ kind: c.kind, amountPaise: c.amount_paise, percentBps: c.percent_bps, maxDiscountPaise: c.max_discount_paise, minSubtotalPaise: c.min_subtotal_paise }, o.subtotalPaise);
-  if (!d.ok) return d.reason === 'BELOW_MINIMUM'
-    ? { ok: false, reason: 'BELOW_MINIMUM', details: { minimum_paise: c.min_subtotal_paise, shortfall_paise: d.shortfallPaise } }
-    : { ok: false, reason: 'NOTHING_TO_DISCOUNT' };
+  const rule = { kind: c.kind, amountPaise: c.amount_paise, percentBps: c.percent_bps, maxDiscountPaise: c.max_discount_paise, minSubtotalPaise: c.min_subtotal_paise };
+  const offerPaise = o.cart?.offerPaise ?? 0;
+  let d;
+  if (c.applies_to === 'DISHES') {
+    // BD-160 c: money off each plate of the chosen dishes (any portion when variant_id is null), after its cut
+    const dishes = (await sql<{ item: string; variant: string | null }>`
+      SELECT menu_item_id::text AS item, variant_id::text AS variant FROM coupon_dishes WHERE coupon_id = ${c.id}::uuid`.execute(x)).rows;
+    const lines = o.cart?.lines ?? [];
+    const plates = lines.flatMap((l, i) => dishes.some((k) => k.item === l.itemId && (k.variant === null || k.variant === l.variantId))
+      ? (o.cart?.cuts[i]?.plates ?? [{ unitPricePaise: l.unitPricePaise, qty: l.qty }]) : []);
+    d = dishCouponDiscountPaise(rule, { subtotalPaise: o.subtotalPaise, alreadyOffPaise: offerPaise, plates });
+  } else d = couponDiscountPaise(rule, o.subtotalPaise, offerPaise);
+  if (!d.ok) {
+    if (d.reason === 'BELOW_MINIMUM') return { ok: false, reason: 'BELOW_MINIMUM', details: { minimum_paise: c.min_subtotal_paise, shortfall_paise: d.shortfallPaise } };
+    return { ok: false, reason: d.reason };
+  }
   if (o.customerId === null) return { ok: false, reason: 'DETAILS_FIRST' };
   if (c.first_order_only) {
     const delivered = (await sql<{ n: number }>`SELECT delivered_orders_count AS n FROM customers WHERE id = ${o.customerId}::uuid`.execute(x)).rows[0]?.n ?? 0;

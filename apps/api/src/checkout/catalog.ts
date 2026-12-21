@@ -4,8 +4,8 @@
 import { sql, type DB, type Kysely } from '@bvr/db';
 import { POPULAR_DISHES_MAX, RadiusZoneGeojsonSchema, type CartLine, type MenuResponse, type OverrideMode, type StoreAvailabilityResponse } from '@bvr/contracts';
 import {
-  computeEta, computePricing, evaluateStoreAvailability, istClock,
-  type Availability, type DateOverride, type PricingResult, type Shift, type ShiftTimes, type StoreScheduleConfig,
+  computeEta, computePricing, dishOfferCuts, evaluateStoreAvailability, istClock, liveDishOffers, onlineCuts,
+  type Availability, type DateOverride, type PricingBreakdown, type PricingResult, type Shift, type ShiftTimes, type StoreScheduleConfig,
 } from '@bvr/fsm';
 
 type Exec = Kysely<DB>;
@@ -144,7 +144,8 @@ export async function activeKotCount(db: Exec): Promise<number> {
 /** PRD §3.1: a variant is orderable only if it, its item and its category are available and not archived. */
 const ORDERABLE = sql`c.is_available AND c.archived_at IS NULL AND i.is_available AND i.archived_at IS NULL AND v.is_available AND v.archived_at IS NULL`;
 
-export async function publicMenu(db: Exec): Promise<MenuResponse> {
+/** #2. nowMs (BD-160): a variant with a live dish price cut carries its online price and when the offer ends. */
+export async function publicMenu(db: Exec, nowMs: number = Date.now()): Promise<MenuResponse> {
   const rows = (await sql<{
     cat_id: string; cat_name: string; cat_name_te: string | null; item_id: string; name: string; name_te: string | null; description: string | null;
     description_te: string | null; diet_type: 'VEG' | 'NON_VEG' | 'EGG'; image_url: string | null; prep_time_min: number; packaging_fee_paise: number;
@@ -155,6 +156,7 @@ export async function publicMenu(db: Exec): Promise<MenuResponse> {
       FROM menu_item_variants v JOIN menu_items i ON i.id = v.menu_item_id JOIN menu_categories c ON c.id = i.category_id
      WHERE ${ORDERABLE}
      ORDER BY c.sort_order, c.name, c.id, i.sort_order, i.name, i.id, v.sort_order, v.price_paise, v.id`.execute(db)).rows;
+  const offers = await liveDishOffers(db, nowMs);
   const categories: MenuResponse['categories'] = [];
   for (const r of rows) {
     let c = categories[categories.length - 1];
@@ -166,7 +168,13 @@ export async function publicMenu(db: Exec): Promise<MenuResponse> {
         image_url: r.image_url, prep_time_min: r.prep_time_min, packaging_fee_paise: r.packaging_fee_paise, variants: [],
       });
     }
-    i.variants.push({ id: r.variant_id, label: r.label, label_te: r.label_te, price_paise: r.price_paise, is_default: r.is_default });
+    // BD-160 c: one plate's cut (the biggest offer that fits); "at most N plates" is a cart rule, not a menu one
+    const cut = offers.length === 0 ? null : dishOfferCuts([{ itemId: r.item_id, variantId: r.variant_id, unitPricePaise: r.price_paise, qty: 1 }], offers).lines[0]!;
+    const o = cut?.offerId ? offers.find((x) => x.id === cut.offerId) : undefined;
+    i.variants.push({
+      id: r.variant_id, label: r.label, label_te: r.label_te, price_paise: r.price_paise, is_default: r.is_default,
+      ...(o && cut ? { offer: { price_after_paise: r.price_paise - cut.cutPaise, ends_at: o.endsAt.toISOString() } } : {}),
+    });
   }
   const [zones, kots] = await Promise.all([activeZones(db), activeKotCount(db)]);
   const etaBase = computeEta({ prepTimesMin: [], activeKotCount: kots, zoneTravelMin: zones[0]?.est_delivery_min ?? null }).etaMin;
@@ -245,19 +253,33 @@ export const publicLine = (l: PricedLine): CartLine => ({
 });
 
 export type LinesPriced = Extract<PricingResult, { ok: true }> | (Extract<PricingResult, { ok: false }> & { details: Record<string, number> });
-/** discountPaise (BD-159): a coupon amount already checked by checkCoupon; the food minimum is judged before it. */
-export async function priceLines(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null, discountPaise = 0): Promise<LinesPriced> {
+/**
+ * discountPaise (BD-159): a coupon amount already checked by checkCoupon; offerDiscountPaise (BD-160): the dish cuts
+ * from onlineCuts. The food minimum is judged before both.
+ */
+export async function priceLines(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null, discountPaise = 0, offerDiscountPaise = 0): Promise<LinesPriced> {
   const [tax, d] = await Promise.all([taxConfig(db), pricingDefaults(db)]);
   const fees = zone ?? d.zone;
   const p = computePricing({
     lines: lines.map((l) => ({ unitPricePaise: l.unit_price_paise, qty: l.qty, packagingFeePaise: l.packaging_fee_paise })),
-    zone: fees, limits: d.limits, tax, discountPaise,
+    zone: fees, limits: d.limits, tax, discountPaise, offerDiscountPaise,
   });
   if (p.ok) return p;
   // The catalog sentences carry the day-0 amounts, so the amounts in force go along (API §3.1 details.shortfall_paise, BD-133).
   if (p.code === 'ORDER_VALUE_EXCEEDS_MAX') return { ...p, details: { maximum_paise: d.limits.maxOrderValuePaise } };
   const subtotal = lines.reduce((sum, l) => sum + l.unit_price_paise * l.qty, 0);
   return { ...p, details: { minimum_paise: fees.minOrderValuePaise, shortfall_paise: fees.minOrderValuePaise - subtotal } };
+}
+
+/**
+ * BD-160 g: the price when paying online with the dish offers live now, or undefined when no offer applies (the cash
+ * price is the only price). Shown before payment; SELECT_PREPAID works the cuts out again and freezes them.
+ */
+export async function onlinePricing(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null, nowMs: number): Promise<PricingBreakdown | undefined> {
+  const cuts = await onlineCuts(db, lines, nowMs);
+  if (cuts.totalPaise === 0) return undefined;
+  const p = await priceLines(db, lines, zone, 0, cuts.totalPaise);
+  return p.ok ? p.breakdown : undefined;
 }
 
 // ------------------------------------------------------------------------------------------------ zones

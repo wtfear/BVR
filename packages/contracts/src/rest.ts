@@ -172,6 +172,10 @@ export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
   { id: 'A-32', method: 'GET', path: '/api/admin/coupons', decision: 'BD-08.17', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
   { id: 'A-33', method: 'POST', path: '/api/admin/coupons', decision: 'BD-08.17', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
   { id: 'A-34', method: 'PATCH', path: '/api/admin/coupons/:id', decision: 'BD-08.17', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
+  // Dish price cuts (owner 2026-12-21, BD-160): the Admin list/create/change
+  { id: 'A-35', method: 'GET', path: '/api/admin/dish-offers', decision: 'BD-08.18', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-36', method: 'POST', path: '/api/admin/dish-offers', decision: 'BD-08.18', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
+  { id: 'A-37', method: 'PATCH', path: '/api/admin/dish-offers/:id', decision: 'BD-08.18', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

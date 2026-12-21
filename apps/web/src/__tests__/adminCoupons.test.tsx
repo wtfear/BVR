@@ -11,7 +11,7 @@ const NOW = Date.parse('2026-12-21T10:00:00+05:30');
 const SAVED: AdminCoupon = {
   id: '0190f5c0-0000-7000-8000-000000000001', code: 'FEAST100', kind: 'FLAT', amount_paise: 10000, percent_bps: null, max_discount_paise: null,
   min_subtotal_paise: 60000, starts_at: '2026-12-24T00:00:00.000Z', ends_at: '2026-12-26T00:00:00.000Z', total_limit: 200, per_phone_limit: 1,
-  first_order_only: false, enabled: true, used_count: 3, created_at: '2026-12-21T04:00:00.000Z',
+  first_order_only: false, enabled: true, used_count: 3, created_at: '2026-12-21T04:00:00.000Z', applies_to: 'ALL_FOOD', dishes: [],
 };
 const list = (coupons: AdminCoupon[]) => vi.spyOn(apiClient, 'get').mockResolvedValue({ coupons });
 const show = () => render(<I18nProvider><CouponDialog onClose={vi.fn()} now={() => NOW} /></I18nProvider>);
@@ -46,7 +46,7 @@ describe('Admin coupon codes (BD-159)', () => {
     expect(post.mock.calls[0]![0]).toBe('/admin/coupons');
     expect(post.mock.calls[0]![1]).toEqual({
       code: 'DIWALI10', kind: 'PERCENT', amount_paise: null, percent_bps: 1000, max_discount_paise: 15000, min_subtotal_paise: 50000,
-      starts_at: '2026-12-24T00:00:00+05:30', ends_at: '2026-12-26T00:00:00+05:30', total_limit: null, per_phone_limit: 1, first_order_only: false, enabled: true,
+      starts_at: '2026-12-24T00:00:00+05:30', ends_at: '2026-12-26T00:00:00+05:30', total_limit: null, per_phone_limit: 1, first_order_only: false, enabled: true, applies_to: 'ALL_FOOD', dishes: [],
     });
   });
 
@@ -105,7 +105,7 @@ describe('Admin coupon codes: the form in detail (BD-159, mutation pass)', () =>
     await vi.waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]![1]).toEqual({
       code: 'FEAST100', kind: 'FLAT', amount_paise: 10000, percent_bps: null, max_discount_paise: null, min_subtotal_paise: 0,
-      starts_at: '2026-12-22T00:00:00+05:30', ends_at: '2026-12-29T00:00:00+05:30', total_limit: null, per_phone_limit: 1, first_order_only: false, enabled: true,
+      starts_at: '2026-12-22T00:00:00+05:30', ends_at: '2026-12-29T00:00:00+05:30', total_limit: null, per_phone_limit: 1, first_order_only: false, enabled: true, applies_to: 'ALL_FOOD', dishes: [],
     });
     expect(post.mock.calls[0]![2]).toEqual({ staffAuth: true });
     expect(await screen.findByText('FEAST100')).toBeInTheDocument(); // back on the list with the saved code
@@ -213,6 +213,18 @@ describe('Admin coupon codes: the form in detail (BD-159, mutation pass)', () =>
     expect(patch.mock.calls[0]).toEqual([`/admin/coupons/${SAVED.id}`, { ...body, starts_at: '2026-12-24T05:30:00+05:30', ends_at: '2026-12-26T05:30:00+05:30' }, { staffAuth: true }]);
     expect(await screen.findByText(/4 of 200 used/)).toBeInTheDocument(); // the row is replaced, not added
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('BD-160: changing a chosen-dishes code keeps its dishes and its cap per order', async () => {
+    const DISH: AdminCoupon = { ...SAVED, applies_to: 'DISHES', max_discount_paise: 15000,
+      dishes: [{ menu_item_id: '0190f5c0-0000-7000-8000-0000000000a1', variant_id: null }, { menu_item_id: '0190f5c0-0000-7000-8000-0000000000a2', variant_id: '0190f5c0-0000-7000-8000-0000000000b2' }] };
+    list([DISH]);
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue(DISH);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change FEAST100' }));
+    save();
+    await vi.waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(patch.mock.calls[0]![1]).toMatchObject({ applies_to: 'DISHES', dishes: DISH.dishes, max_discount_paise: 15000 });
   });
 
   it('a % code opens with its percent and cap in rupees', async () => {

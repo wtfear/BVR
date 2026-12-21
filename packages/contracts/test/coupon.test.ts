@@ -53,7 +53,7 @@ describe('coupon codes (BD-159)', () => {
 
   it('COUPON_NOT_VALID is a 422 the customer can act on, and every reason has words', () => {
     expect(ERROR_CATALOG.COUPON_NOT_VALID).toMatchObject({ http: 422, retryable: false });
-    expect(COUPON_REFUSALS).toEqual(['NOT_FOUND', 'NOT_STARTED', 'ENDED', 'BELOW_MINIMUM', 'USED_UP', 'ALREADY_USED', 'FIRST_ORDER_ONLY', 'ONLINE_ONLY', 'NOTHING_TO_DISCOUNT', 'DETAILS_FIRST']);
+    expect(COUPON_REFUSALS).toEqual(['NOT_FOUND', 'NOT_STARTED', 'ENDED', 'BELOW_MINIMUM', 'USED_UP', 'ALREADY_USED', 'FIRST_ORDER_ONLY', 'ONLINE_ONLY', 'NOTHING_TO_DISCOUNT', 'DETAILS_FIRST', 'NOT_FOR_THESE_DISHES']);
   });
 
   it('an old breakdown without a discount still reads; a new one carries it', () => {

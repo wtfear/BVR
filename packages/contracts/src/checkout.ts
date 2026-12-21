@@ -18,6 +18,8 @@ export type StoreAvailabilityResponse = z.infer<typeof StoreAvailabilityResponse
 // ---- #2 (PRD §3.1: only rows available and not archived at all three levels; variants carry the price)
 export const MenuVariantSchema = z.strictObject({
   id: z.uuid(), label: z.string(), label_te: z.string().nullable(), price_paise: z.number().int().positive(), is_default: z.boolean(),
+  /** BD-160: a live dish price cut, paid online only: the plate price after it, and when the offer ends. */
+  offer: z.strictObject({ price_after_paise: z.number().int().positive(), ends_at: z.string() }).optional(),
 });
 export const MenuItemSchema = z.strictObject({
   id: z.uuid(), name: z.string(), name_te: z.string().nullable(), description: z.string().nullable(), description_te: z.string().nullable(),
@@ -71,6 +73,8 @@ export type CartLine = z.infer<typeof CartLineSchema>;
 export const CheckoutSummarySchema = z.strictObject({
   session_id: z.uuid(), status: z.string(), menu_version: z.number().int().positive(), lines: z.array(CartLineSchema),
   special_instructions: z.string().nullable(), zone_id: z.uuid().nullable(), pricing: PricingBreakdownSchema,
+  /** BD-160: the price when paying online, with the dish offers; absent when no offer applies. */
+  online_pricing: PricingBreakdownSchema.optional(),
   eta_min: z.number().int().positive(), eta_label: z.string(), expires_at: z.string(),
 });
 export type CheckoutSummary = z.infer<typeof CheckoutSummarySchema>;
@@ -105,7 +109,9 @@ export const DetailsBodySchema = z.strictObject({
   turnstile_token: z.string().min(1).max(2048).optional(),
 });
 export const DetailsResponseSchema = z.strictObject({
-  status: z.literal('PAYMENT_METHOD'), zone_id: z.uuid(), area_tag: z.string(), pricing: PricingBreakdownSchema, cod_unlocked_via_cookie: z.boolean(),
+  status: z.literal('PAYMENT_METHOD'), zone_id: z.uuid(), area_tag: z.string(), pricing: PricingBreakdownSchema,
+  online_pricing: PricingBreakdownSchema.optional(), // BD-160
+  cod_unlocked_via_cookie: z.boolean(),
 });
 export type DetailsResponse = z.infer<typeof DetailsResponseSchema>;
 export const SessionIdParamsSchema = z.strictObject({ sid: z.uuid() });

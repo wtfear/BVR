@@ -78,13 +78,18 @@ export type PublicStage = (typeof PUBLIC_STAGES)[number];
 /** BD-159: ₹ off or % off (coupons.kind, 0011). */
 export const COUPON_KINDS = ['FLAT', 'PERCENT'] as const;
 export type CouponKind = (typeof COUPON_KINDS)[number];
+/** BD-160: a code for all food, or only for chosen dishes (coupons.applies_to, 0012). */
+export const COUPON_SCOPES = ['ALL_FOOD', 'DISHES'] as const;
+export type CouponScope = (typeof COUPON_SCOPES)[number];
 
 export const DB_ENUM_COLUMNS = {
   'cash_handover_ledger.status': CASH_HANDOVER_STATUSES,
   'checkout_sessions.gst_mode': GST_MODES, // 0010, BD-140
   'checkout_sessions.status': CHECKOUT_SESSION_STATUSES,
+  'coupons.applies_to': COUPON_SCOPES, // 0012, BD-160
   'coupons.kind': COUPON_KINDS, // 0011, BD-159
   'cod_settlements.status': COD_SETTLEMENT_STATUSES,
+  'dish_offers.kind': COUPON_KINDS, // 0012, BD-160: same ₹ off / % off
   'delivery_assignments.status': ASSIGNMENT_STATUSES,
   'delivery_zones.zone_type': ZONE_TYPES,
   'device_api_tokens.printer_status': PRINTER_STATUSES,

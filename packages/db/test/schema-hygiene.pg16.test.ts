@@ -80,6 +80,7 @@ describe('performance safety', () => {
     'checkout_sessions.zone_id': 'a handful of zones, never deleted',
     'coupon_redemptions.customer_id': 'customers are anonymized, never deleted; uses are counted by (coupon_id, customer_id) (BD-159)',
     'coupons.created_by': 'staff audit column',
+    'dish_offers.created_by': 'staff audit column',
     'cod_settlements.payment_attempt_id': 'attempts never deleted; COD rows are found by order_id (PK)',
     'delivery_assignments.custody_confirmed_by': 'staff audit column',
     'delivery_zones.updated_by': 'staff audit column',

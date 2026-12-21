@@ -1019,3 +1019,19 @@ Local only (throwaway PG16, mock adapters). No printer, Counter PC, print agent 
 | S8 Rate | PASS | 12 A-31 guesses from one IP in a minute: 10 × 422, then 429 × 2. |
 | S7 Secrets | PASS | `gitleaks git --redact`: 237 commits, no leaks. |
 | S9 Supply chain | PASS | `pnpm audit --prod`: no known vulnerabilities. Go `govulncheck` runs in the Slice 3/4 gate (`agent:vuln`). |
+
+### 2026-12-21 — Dish offers phase 1 foundation: A-35..A-37, chosen-dishes codes, #7 cuts, migration 0012 (BD-08.18, BD-160) — branch `claude/project-onboarding-plan-09477b`
+
+Local only (dev PG16 on 5433, mock adapters). No printer, Counter PC, print agent or live server was contacted.
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 RBAC | PASS | A-35..A-37 are `ADMIN` in the manifest and registry: no cookie 401, a paired Counter terminal 403 `FORBIDDEN_ROLE` on each (`dish-offers.pg16` "RBAC"). |
+| S2 PII | PASS | #2 gains only `offer {price_after_paise, ends_at}` per plate; #5/#6 gain `online_pricing` (amounts only). Order lines gain `offer_id`/`offer_cut_paise` (no personal data). Admin logs carry staff id and offer id only. |
+| S3 CSRF | PASS | A-36/A-37 from another origin → `CSRF_ORIGIN_MISMATCH` before the body is read. |
+| S4 Inputs / SQL | PASS | Tagged `sql` templates only. 14 hostile A-36 bodies (1e308, negative, fractional, string amount, 95 %, 0 or 1.5 plates, SQL-like id, bad uuid, unknown kind, bad date, injected `created_by`, `__proto__`) and 4 hostile coupon `dishes` lists are 400, never 500; nothing is written. A dish, or a portion of another dish, that does not exist → 400 `UNKNOWN_DISH`. Non-uuid cart ids never reach a `::uuid` cast. DB CHECKs repeat the zod limits. |
+| Money tampering | PASS | The cut is never taken from the browser (#7 body is strict). SELECT_PREPAID works the cuts out again from the session cart and the live offers: a forged `offer_discount_paise` → `PRICE_OR_ZONE_CHANGED` `OFFER_CHANGED`, nothing frozen (`redteam.pg16`); negative/fractional → `VALIDATION_ERROR`; a cash price with a cut → `VALIDATION_ERROR`; #11 switch to cash with a frozen cut → `COUPON_NOT_VALID` `ONLINE_ONLY`. An offer switched off between price shown and Pay is charged at the live (higher) price, never the stale cut. |
+| Races | PASS | No use counter, so no lock (BD-160 h): two payers read the same live offers; the cut is frozen with the price in #7's transaction. |
+| S5–S10 | N/A | No new auth, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. Counter, print agent and slip formats untouched in this step. |
+
+Commands: `pnpm verify:fast` (119 files, 1636 tests pass); `BVR_PG_PORT=5433 pnpm test:pg16` (52 files, 840 pass, 3 skipped); `dish-offers.pg16` 10/10; `redteam.pg16` 59/59.

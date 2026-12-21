@@ -18,7 +18,7 @@ import { clientIp } from '../plugins/clientIp.js';
 import { commandPlain, type BridgeDeps } from '../bridge.js';
 import { ApiError } from '../plugins/errorHandler.js';
 import {
-  activeKotCount, activeZones, cartFees, checkZone, currentMenuVersion, lookupCart, priceLines, publicLine, storeNow, zoneById, zoneFees,
+  activeKotCount, activeZones, cartFees, checkZone, currentMenuVersion, lookupCart, onlinePricing, priceLines, publicLine, storeNow, zoneById, zoneFees,
   type PricedLine, type ZoneCheck, type ZoneRow,
 } from '../checkout/catalog.js';
 
@@ -120,8 +120,10 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     if (!look.ok && look.code === 'ITEM_OUT_OF_STOCK') throw new ApiError('ITEM_OUT_OF_STOCK', { details: { unavailable_variant_ids: look.unavailable } });
     if (!look.ok) throw new ApiError('VALIDATION_ERROR', { details: { reason: 'UNKNOWN_VARIANT' } });
     const zone = s.zone_id ? await zoneById(db, s.zone_id) : undefined;
-    const p = await priceLines(db, look.lines, zone ? zoneFees(zone) : cartFees(await activeZones(db)));
+    const fees = zone ? zoneFees(zone) : cartFees(await activeZones(db));
+    const p = await priceLines(db, look.lines, fees);
     if (!p.ok) throw new ApiError(p.code, { details: p.details });
+    const online = await onlinePricing(db, look.lines, fees, deps.now()); // BD-160 g
     const note = body.special_instructions === undefined ? undefined : sanitizeFreeText(body.special_instructions) || null;
     await walkBack(sid, s.status, 'MENU');
     const r = await step(sid, 'UPDATE_CART', { data: { cart: look.lines, menuVersion: mv, ...(note === undefined ? {} : { specialInstructions: note }) } });
@@ -129,7 +131,7 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     const eta = await etaFor(look.lines, zone);
     return {
       session_id: sid, status: r.status, menu_version: now.menu_version, lines: look.lines.map(publicLine), special_instructions: now.special_instructions,
-      zone_id: zone?.id ?? null, pricing: p.breakdown, eta_min: eta.etaMin, eta_label: eta.rangeLabel, expires_at: now.expires_at.toISOString(),
+      zone_id: zone?.id ?? null, pricing: p.breakdown, ...(online ? { online_pricing: online } : {}), eta_min: eta.etaMin, eta_label: eta.rangeLabel, expires_at: now.expires_at.toISOString(),
     };
   } });
 
@@ -159,10 +161,12 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
     const z = checkZone(zones, pin);
     const lines = storedLines(s);
     let pricing: DetailsResponse['pricing'] | null = null;
+    let online: DetailsResponse['online_pricing'];
     if (z.zone !== null) {
       const p = await priceLines(db, lines, zoneFees(z.zone));
       if (!p.ok) throw new ApiError(p.code, { details: p.details });
       pricing = p.breakdown;
+      online = await onlinePricing(db, lines, zoneFees(z.zone), deps.now()); // BD-160 g
     }
 
     // a session left between SUBMIT_DETAILS and the boundary check: finish it on the address it stored
@@ -197,6 +201,6 @@ export function registerCheckoutRoutes(routes: Registry, deps: { db: Kysely<DB>;
       SELECT true AS ok FROM customer_sessions s JOIN customers c ON c.id = s.customer_id
        WHERE s.token_hash = ${sha256(tok)} AND s.revoked_at IS NULL AND s.expires_at > now() AND s.phone_e164 = ${body.phone}
          AND c.delivered_orders_count >= 1 AND NOT c.is_blocked AND c.anonymized_at IS NULL`.execute(db)).rows.length > 0;
-    return { status: 'PAYMENT_METHOD', zone_id: z.zone.id, area_tag: clean.area_tag, pricing, cod_unlocked_via_cookie: unlocked };
+    return { status: 'PAYMENT_METHOD', zone_id: z.zone.id, area_tag: clean.area_tag, pricing, ...(online ? { online_pricing: online } : {}), cod_unlocked_via_cookie: unlocked };
   } });
 }

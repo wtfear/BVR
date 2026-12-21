@@ -36,6 +36,7 @@ import { registerAdminSettingsRoutes } from './routes/adminSettings.js';
 import { registerAdminReportRoutes } from './routes/adminReports.js';
 import { registerAdminCustomerRoutes } from './routes/adminCustomers.js';
 import { registerAdminCouponRoutes } from './routes/adminCoupons.js';
+import { registerAdminDishOfferRoutes } from './routes/adminDishOffers.js';
 import { LocalMedia } from './adapters/media.js';
 import { registerPrintAgentRoute } from './routes/printAgent.js';
 import { createPrintHub, MAX_FRAME_BYTES, type PrintHub, type PrintHubTimings } from './realtime/printWssHub.js';
@@ -232,6 +233,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerAdminReportRoutes(app.bvrRoutes, { db: deps.db, now: deps.now ?? Date.now, printHub, cacheKeys: () => cache.keys(), bossAttached: deps.jobs !== undefined });
     registerAdminCustomerRoutes(app.bvrRoutes, { db: deps.db, ports: app.commandDeps.ports });
     registerAdminCouponRoutes(app.bvrRoutes, { db: deps.db }); // BD-159
+    registerAdminDishOfferRoutes(app.bvrRoutes, { db: deps.db }); // BD-160
     registerPrintAgentRoute(app.bvrRoutes, printHub);
     registerStreamRoute(app.bvrRoutes, sseHub);
     registerWebhookRoutes(app.bvrRoutes, { db: deps.db, bridge: app.commandDeps, adapters: app.adapters, events: staffEvents, clientSecret: deps.config.CASHFREE_CLIENT_SECRET, closeFailedDoorstep: deps.config.CASHFREE_DOORSTEP_QR_MODE === 'hosted_url', now: deps.now ?? Date.now });

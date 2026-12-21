@@ -114,10 +114,10 @@ export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; ke
       created_at: Date; items: Array<Record<string, unknown>>; gst_mode: GstMode; subtotal_paise: number; packaging_fee_paise: number;
       delivery_fee_paise: number; taxable_value_paise: number; cgst_paise: number; sgst_paise: number; round_off_paise: number; total_paise: number;
       customer_name: string; address: Record<string, unknown>; legal: Record<string, unknown> | null; sac: string | null; utr: string | null;
-      discount_paise: number; coupon_code: string | null;
+      discount_paise: number; coupon_code: string | null; offer_discount_paise: number;
     }>`
       SELECT o.created_at, o.items_snapshot_json AS items, o.gst_mode, o.subtotal_paise, o.packaging_fee_paise, o.delivery_fee_paise,
-             o.taxable_value_paise, o.cgst_paise, o.sgst_paise, o.round_off_paise, o.total_paise, o.customer_name, o.discount_paise, o.coupon_code,
+             o.taxable_value_paise, o.cgst_paise, o.sgst_paise, o.round_off_paise, o.total_paise, o.customer_name, o.discount_paise, o.coupon_code, o.offer_discount_paise,
              o.delivery_address_json AS address,
              (SELECT value_json FROM store_settings WHERE key = 'merchant_legal') AS legal,
              (SELECT value_json->>'sac_code' FROM store_settings WHERE key = 'tax_config') AS sac,
@@ -138,6 +138,7 @@ export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; ke
         qty: num(l['qty']), unit_price_paise: num(l['unit_price_paise']), line_total_paise: num(l['line_total_paise']) })),
       subtotal_paise: r.subtotal_paise, packaging_fee_paise: r.packaging_fee_paise, delivery_fee_paise: r.delivery_fee_paise,
       ...(r.discount_paise > 0 ? { discount_paise: r.discount_paise, ...(r.coupon_code ? { coupon_code: r.coupon_code } : {}) } : {}), // BD-159
+      ...(r.offer_discount_paise > 0 ? { offer_discount_paise: r.offer_discount_paise } : {}), // BD-160 k
       taxable_value_paise: r.taxable_value_paise, cgst_paise: r.cgst_paise, sgst_paise: r.sgst_paise, round_off_paise: r.round_off_paise,
       total_paise: r.total_paise, gst_mode: r.gst_mode, payment_mode: o.payment_mode,
       ...(r.utr ? { utr: r.utr } : {}),

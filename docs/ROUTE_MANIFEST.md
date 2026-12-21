@@ -155,5 +155,8 @@ its DTO **before** any code; it is listed here only once defined.
 | A-32 | GET | `/api/admin/coupons` | ADMIN (60/m/user) | **DEFINED: BD-08.17** (BD-159) |
 | A-33 | POST | `/api/admin/coupons` | ADMIN (20/m/user) | **DEFINED: BD-08.17** (BD-159) |
 | A-34 | PATCH | `/api/admin/coupons/:id` | ADMIN (20/m/user; the code itself never changes) | **DEFINED: BD-08.17** (BD-159) |
+| A-35 | GET | `/api/admin/dish-offers` | ADMIN (60/m/user) | **DEFINED: BD-08.18** (BD-160) |
+| A-36 | POST | `/api/admin/dish-offers` | ADMIN (20/m/user) | **DEFINED: BD-08.18** (BD-160) |
+| A-37 | PATCH | `/api/admin/dish-offers/:id` | ADMIN (20/m/user; switched off, never deleted) | **DEFINED: BD-08.18** (BD-160) |
 
 Paths A-1…A-9 are **provisional names**. They become binding only when their BD-08.x entry is written.

@@ -9,4 +9,5 @@ export * from './slipViews.js';
 export * from './printQueue.js';
 export * from './shiftSettlement.js';
 export * from './coupons.js'; // BD-159
+export * from './dishOffers.js'; // BD-160
 export * from './riders.js';

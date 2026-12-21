@@ -10,7 +10,7 @@ export function registerStoreRoutes(routes: Registry, deps: { db: Kysely<DB>; no
 
   routes.register(1, { handler: async () => storeView(await storeNow(db, deps.now())) });
 
-  routes.register(2, { handler: async () => publicMenu(db) });
+  routes.register(2, { handler: async () => publicMenu(db, deps.now()) });
   // A-27 (BD-08.13): ids only, the page joins them with #2
   routes.register('A-27', { handler: async () => ({ item_ids: await popularItemIds(db) }) });
   // A-30 (BD-08.16, BD-158): the festival on show now, by the server clock. A damaged setting shows none.

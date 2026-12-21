@@ -51,6 +51,7 @@ export interface CheckoutSessions {
   gst_paise: Generated<number>;
   id: string;
   menu_version: number;
+  offer_discount_paise: Generated<number>;
   packaging_fee_paise: Generated<number>;
   round_off_paise: Generated<number>;
   special_instructions: string | null;
@@ -82,6 +83,13 @@ export interface CodVerificationOtps {
   phone_e164: string;
 }
 
+export interface CouponDishes {
+  coupon_id: string;
+  id: string;
+  menu_item_id: string;
+  variant_id: string | null;
+}
+
 export interface CouponRedemptions {
   checkout_session_id: string;
   coupon_id: string;
@@ -93,6 +101,7 @@ export interface CouponRedemptions {
 
 export interface Coupons {
   amount_paise: number | null;
+  applies_to: Generated<string>;
   code: string;
   created_at: Generated<Timestamp>;
   created_by: string | null;
@@ -191,6 +200,22 @@ export interface DeviceApiTokens {
   printer_status: string | null;
   printers_health_json: Generated<Json>;
   token_hash: string;
+}
+
+export interface DishOffers {
+  amount_paise: number | null;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  enabled: Generated<boolean>;
+  ends_at: Timestamp;
+  id: string;
+  kind: string;
+  max_plates: number | null;
+  menu_item_id: string;
+  percent_bps: number | null;
+  starts_at: Timestamp;
+  updated_at: Generated<Timestamp>;
+  variant_id: string | null;
 }
 
 export interface DisplayCodeSequences {
@@ -300,6 +325,7 @@ export interface Orders {
   kitchen_mode_snapshot: Generated<string>;
   kot_emergency_flagged: Generated<boolean>;
   kot_printed_at: Timestamp | null;
+  offer_discount_paise: Generated<number>;
   packaging_fee_paise: Generated<number>;
   payment_mode: string;
   rated_at: Timestamp | null;
@@ -502,6 +528,7 @@ export interface DB {
   checkout_sessions: CheckoutSessions;
   cod_settlements: CodSettlements;
   cod_verification_otps: CodVerificationOtps;
+  coupon_dishes: CouponDishes;
   coupon_redemptions: CouponRedemptions;
   coupons: Coupons;
   customer_sessions: CustomerSessions;
@@ -510,6 +537,7 @@ export interface DB {
   delivery_assignments: DeliveryAssignments;
   delivery_zones: DeliveryZones;
   device_api_tokens: DeviceApiTokens;
+  dish_offers: DishOffers;
   display_code_sequences: DisplayCodeSequences;
   idempotency_keys: IdempotencyKeys;
   menu_categories: MenuCategories;

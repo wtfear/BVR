@@ -11,7 +11,7 @@ import { inTx } from '../src/tx.js';
 import { createTestDb, adminQuery, type TestDb } from './support/pg16.js';
 
 let db: TestDb;
-const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings', '0006_bvr_integrity_hardening', '0007_bvr_fk_indexes_and_stats_checks', '0008_bvr_staff_auth_v2', '0009_bvr_assignment_started_at', '0010_bvr_checkout_gst_mode', '0011_bvr_coupons']; // gitleaks:allow (migration file names, not a key)
+const ALL_VERSIONS = ['0001_init_v2', '0002_stage4b_deltas', '0003_prd_deltas', '0004_dual_printer_kot_mode', '0005_bvr_import_keys_and_settings', '0006_bvr_integrity_hardening', '0007_bvr_fk_indexes_and_stats_checks', '0008_bvr_staff_auth_v2', '0009_bvr_assignment_started_at', '0010_bvr_checkout_gst_mode', '0011_bvr_coupons', '0012_bvr_dish_offers']; // gitleaks:allow (migration file names, not a key)
 beforeEach(async () => {
   db = await createTestDb();
 });
@@ -34,7 +34,7 @@ describe('migrate() on PG16', () => {
     const r = await migrate({ connectionString: db.url('app_migrator') });
     expect(r.applied).toEqual(ALL_VERSIONS);
     expect(await ledger()).toEqual(r.applied);
-    expect(await tableCount()).toBe(34); // 0008 adds staff_auth_challenges, staff_recovery_codes (BD-64); 0011 coupons, coupon_redemptions (BD-159)
+    expect(await tableCount()).toBe(36); // 0008 adds staff_auth_challenges, staff_recovery_codes (BD-64); 0011 coupons, coupon_redemptions (BD-159); 0012 dish_offers, coupon_dishes (BD-160)
     const own = await adminQuery<{ o: string }>(db, "SELECT DISTINCT tableowner AS o FROM pg_tables WHERE schemaname IN ('public','bvr_meta')");
     expect(own.rows.map((x) => x.o)).toEqual(['app_migrator']);
     // pg_dump as app_backup reads the ledger; the server (app_runtime) reads it at start-up to refuse a stale schema, but

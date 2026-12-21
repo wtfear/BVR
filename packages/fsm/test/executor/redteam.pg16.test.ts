@@ -272,7 +272,7 @@ describe('RT-G forged prices at SELECT_PREPAID (BD-159 f)', () => {
     const sid = await session(newPhone());
     const forged: [string, unknown][] = [
       ['no pricing', undefined],
-      ...(['subtotal_paise', 'packaging_fee_paise', 'delivery_fee_paise', 'taxable_value_paise', 'cgst_paise', 'sgst_paise', 'total_paise', 'discount_paise'] as const)
+      ...(['subtotal_paise', 'packaging_fee_paise', 'delivery_fee_paise', 'taxable_value_paise', 'cgst_paise', 'sgst_paise', 'total_paise', 'discount_paise', 'offer_discount_paise'] as const)
         .flatMap((k) => [[`${k} negative`, { ...PRICING, [k]: -1 }], [`${k} fractional`, { ...PRICING, [k]: 0.5 }]] as [string, unknown][]),
       ['round-off fractional', { ...PRICING, round_off_paise: 0.5 }],
       ['total zero', { ...PRICING, subtotal_paise: 1, taxable_value_paise: 0, cgst_paise: 0, sgst_paise: 0, total_paise: 0 }],
@@ -295,6 +295,16 @@ describe('RT-G forged prices at SELECT_PREPAID (BD-159 f)', () => {
     expect(await frozen(sid)).toMatchObject({ discount: 0, coupon: null });
     expect(await pay(sid, priced(10000), 'REDTEAM100')).toBe('ok');
     expect(await frozen(sid)).toMatchObject({ total: PRICING.total_paise - 10000, discount: 10000, coupon: expect.any(String) });
+  });
+
+  it('BD-160 g: a dish-offer cut the live offers do not give is PRICE_OR_ZONE_CHANGED (OFFER_CHANGED); nothing is frozen', async () => {
+    const sid = await session(newPhone());
+    const cut = { ...PRICING, offer_discount_paise: 5000, total_paise: PRICING.total_paise - 5000, taxable_value_paise: PRICING.taxable_value_paise - 5000 };
+    const e = await exec({ machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: OPEN, data: { pricing: cut } } as Command).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(GatewayError);
+    expect(e).toMatchObject({ code: 'PRICE_OR_ZONE_CHANGED', detail: 'OFFER_CHANGED' });
+    expect(await frozen(sid)).toMatchObject({ total: null, discount: 0 });
+    expect(await pay(sid, { ...PRICING, offer_discount_paise: 0 })).toBe('ok'); // no offer, no cut: the honest price
   });
 
   it('checkCoupon on its own: cash, no phone yet and an unknown code are refused by name; a live code with a phone is allowed', async () => {

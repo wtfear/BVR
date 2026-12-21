@@ -12,6 +12,8 @@ type Kind = AdminCoupon['kind'];
 interface Draft {
   id: string | null; code: string; kind: Kind; rupees: string; percent: string; cap: string; min: string; starts: string; ends: string;
   total: string; perPhone: string; firstOnly: boolean; enabled: boolean;
+  /** BD-160: kept as loaded until the form gets its dish picker (6b); a new code is for all food. */
+  scope: Pick<AdminCoupon, 'applies_to' | 'dishes'>;
 }
 type Body = Omit<AdminCoupon, 'id' | 'used_count' | 'created_at'>;
 
@@ -25,12 +27,12 @@ const KINDS = [['FLAT', '₹ off'], ['PERCENT', '% off']] as const;
 
 function fresh(now: number): Draft {
   const start = Date.parse(`${istLocal(now).slice(0, 10)}T00:00:00+05:30`) + DAY;
-  return { id: null, code: '', kind: 'FLAT', rupees: '', percent: '', cap: '', min: '0', starts: istLocal(start), ends: istLocal(start + 7 * DAY), total: '', perPhone: '1', firstOnly: false, enabled: true };
+  return { id: null, code: '', kind: 'FLAT', rupees: '', percent: '', cap: '', min: '0', starts: istLocal(start), ends: istLocal(start + 7 * DAY), total: '', perPhone: '1', firstOnly: false, enabled: true, scope: { applies_to: 'ALL_FOOD', dishes: [] } };
 }
 const toDraft = (c: AdminCoupon): Draft => ({
   id: c.id, code: c.code, kind: c.kind, rupees: c.amount_paise === null ? '' : String(c.amount_paise / 100), percent: c.percent_bps === null ? '' : String(c.percent_bps / 100),
   cap: c.max_discount_paise === null ? '' : String(c.max_discount_paise / 100), min: String(c.min_subtotal_paise / 100), starts: istLocal(Date.parse(c.starts_at)),
-  ends: istLocal(Date.parse(c.ends_at)), total: c.total_limit === null ? '' : String(c.total_limit), perPhone: String(c.per_phone_limit), firstOnly: c.first_order_only, enabled: c.enabled,
+  ends: istLocal(Date.parse(c.ends_at)), total: c.total_limit === null ? '' : String(c.total_limit), perPhone: String(c.per_phone_limit), firstOnly: c.first_order_only, enabled: c.enabled, scope: { applies_to: c.applies_to, dishes: c.dishes },
 });
 const toBody = (c: AdminCoupon): Body => {
   const { id: _id, used_count: _u, created_at: _c, ...b } = c;
@@ -55,9 +57,9 @@ function check(d: Draft): string | Body {
   if (d.total.trim() !== '' && !/^[1-9]\d{0,4}$/.test(d.total.trim())) return 'Uses in total must be a whole number, or empty for no limit.';
   if (!/^[1-9]\d?$/.test(d.perPhone.trim())) return 'Uses per phone must be 1 or more.';
   return {
-    code, kind: d.kind, amount_paise: d.kind === 'FLAT' ? amount! : null, percent_bps: percentBps, max_discount_paise: d.kind === 'PERCENT' ? cap ?? null : null,
+    code, kind: d.kind, amount_paise: d.kind === 'FLAT' ? amount! : null, percent_bps: percentBps, max_discount_paise: d.kind === 'PERCENT' || d.scope.applies_to === 'DISHES' ? cap ?? null : null,
     min_subtotal_paise: min ?? 0, starts_at: istIso(d.starts), ends_at: istIso(d.ends), total_limit: d.total.trim() === '' ? null : Number(d.total),
-    per_phone_limit: Number(d.perPhone), first_order_only: d.firstOnly, enabled: d.enabled,
+    per_phone_limit: Number(d.perPhone), first_order_only: d.firstOnly, enabled: d.enabled, ...d.scope,
   };
 }
 function saveError(err: unknown): string {
