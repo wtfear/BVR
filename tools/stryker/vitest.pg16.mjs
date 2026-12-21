@@ -8,7 +8,7 @@ export default defineConfig({
   resolve: { alias: workspaceSources },
   test: {
     // only the suites that drive the mutated files (all ~50 files time Stryker's first run out)
-    include: ['admin-menu', 'checkout', 'customer', 'delivery', 'print-wss', 'slips', 'staff-orders', 'coupons', 'payment', 'festival', 'admin-store'].map((n) => `apps/api/test/${n}.pg16.test.ts`)
+    include: ['admin-menu', 'checkout', 'customer', 'delivery', 'print-wss', 'slips', 'staff-orders', 'coupons', 'payment', 'festival', 'admin-store', 'dish-offers'].map((n) => `apps/api/test/${n}.pg16.test.ts`)
       .concat(['packages/fsm/test/**/flows.pg16.test.ts', 'packages/fsm/test/executor/redteam.pg16.test.ts']),
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 60_000,

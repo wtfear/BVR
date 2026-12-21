@@ -803,3 +803,48 @@ describe('dish offers in the cart', () => {
     expect(screen.queryByTestId('dish-offers')).toBeNull();
   });
 });
+
+// BD-160 (owner answers 1 and 5, 2026-12-21): on the payment step the cut shows as "Dish offers" and the online button
+// charges the online total; Cash on Delivery keeps the menu price. Without an offer the payment step has no such line.
+describe('dish offers on the payment step', () => {
+  afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); });
+  const zone = { id: ZONE_ID, name: 'Ramagiri', area_tag: 'Ramagiri', delivery_fee_paise: 0, min_order_value_paise: 14900, free_delivery_above_paise: 39900, est_delivery_min: 30, center_lat: 17.0575, center_lng: 79.2684, radius_m: 5000 };
+  const address = { id: 'a-1', label: 'Home', house_no: '1-2-3', colony_or_street: 'Ramagiri', landmark: 'Near Bus Stand', area_tag: 'Ramagiri', zone_id: ZONE_ID };
+  const toPayment = async (details: Record<string, unknown>) => {
+    window.history.replaceState({}, '', '/checkout');
+    seedCart(25000, 2);
+    writeStoredSessionId(SID_1);
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [zone] });
+      if (path === '/customer/me') return Promise.resolve({ customer_id: 'c-1', name: 'Ravi', phone_masked: '+91******1111', saved_addresses: [address], cod_eligible: true });
+      if (path === '/customer/addresses') return Promise.resolve({ addresses: [address] });
+      if (path === '/menu') return Promise.resolve(makeMenuResponse());
+      return Promise.reject(new Error(`Unexpected GET ${path}`));
+    });
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({ session_id: SID_1, status: 'CART', menu_version: 10, lines: [], special_instructions: null, zone_id: ZONE_ID, pricing: makePricing(50000), eta_min: 30, eta_label: '30 min', expires_at: '2026-12-12T23:59:00Z' });
+    vi.spyOn(apiClient, 'post').mockImplementation((path) => (String(path).endsWith('/details')
+      ? Promise.resolve({ status: 'PAYMENT_METHOD', zone_id: ZONE_ID, area_tag: 'Ramagiri', pricing: makePricing(50000), cod_unlocked_via_cookie: true, ...details })
+      : Promise.reject(new Error(`Unexpected POST ${path}`))));
+    const user = userEvent.setup();
+    render(<I18nProvider><CustomerCartProvider><CheckoutPage /></CustomerCartProvider></I18nProvider>);
+    await screen.findByText(/Signed in as Ravi/i);
+    await user.type(screen.getByPlaceholderText('98480 12345'), '9848012345');
+    await user.click(screen.getByRole('checkbox', { name: /I consent to Bangaru Vakili Family Restaurant/i }));
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    return screen.findByRole('button', { name: /Pay via UPI/i });
+  };
+
+  it('shows "Dish offers −₹100" and the online button charges ₹400; cash stays ₹500', async () => {
+    const pay = await toPayment({ online_pricing: { ...makePricing(40000, 50000), offer_discount_paise: 10000 } });
+    expect(screen.getByTestId('online-dish-offers')).toHaveTextContent('Dish offers−₹100');
+    expect(pay).toHaveTextContent('₹400');
+    expect(screen.getByRole('button', { name: /Place COD Order/i })).toBeInTheDocument();
+  });
+
+  it('no offer: no line, and the online button charges the cash total', async () => {
+    const pay = await toPayment({});
+    expect(screen.queryByTestId('online-dish-offers')).toBeNull();
+    expect(pay).toHaveTextContent('₹500');
+  });
+});

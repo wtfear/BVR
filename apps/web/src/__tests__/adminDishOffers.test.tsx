@@ -166,3 +166,123 @@ describe('Admin code for chosen dishes (BD-160)', () => {
     expect(post.mock.calls[0]![1]).toMatchObject({ applies_to: 'ALL_FOOD', dishes: [], max_discount_paise: null });
   });
 });
+
+describe('Admin dish price cuts: change, edges, refusals (BD-160)', () => {
+  const PCT: AdminDishOffer = { ...SAVED, id: '0190f5c0-0000-7000-8000-000000000002', variant_id: null, kind: 'PERCENT', amount_paise: null, percent_bps: 2000, max_plates: 1, used_count: 1 };
+
+  it('Change loads a % cut as typed, saves the change in place (one row, new text) and closes the form', async () => {
+    lists([PCT]);
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ ...PCT, percent_bps: 9000, max_plates: null });
+    show();
+    expect(await screen.findByText('20% off each · at most 1 plate per order')).toBeInTheDocument();
+    expect(screen.getByText(/used on 1 order$/)).toBeInTheDocument();
+    expect(screen.getByText('Chicken Dum Biryani')).toBeInTheDocument(); // all portions: no portion in the name
+    fireEvent.click(screen.getByRole('button', { name: 'Change price cut on Chicken Dum Biryani' }));
+    expect(screen.getByLabelText('Dish')).toHaveValue(ITEM);
+    expect(screen.getByLabelText('Portion')).toHaveValue('');
+    expect(screen.getByLabelText('Percent off each plate')).toHaveValue('20');
+    expect(screen.getByLabelText('At most plates per order (empty = every plate)')).toHaveValue('1');
+    expect(screen.getByLabelText('Starts (IST)')).toHaveValue('2026-12-22T00:00');
+    expect(screen.getByLabelText('Ends (IST)')).toHaveValue('2027-01-01T00:00');
+    fill('Percent off each plate', ' 90 ');
+    fill('At most plates per order (empty = every plate)', ' ');
+    saveCut();
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch.mock.calls[0]).toEqual([`/admin/dish-offers/${PCT.id}`, {
+      menu_item_id: ITEM, variant_id: null, kind: 'PERCENT', amount_paise: null, percent_bps: 9000, max_plates: null,
+      starts_at: '2026-12-22T00:00:00+05:30', ends_at: '2027-01-01T00:00:00+05:30', enabled: true,
+    }, { staffAuth: true }]);
+    expect(await screen.findByText('90% off each')).toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Add a price cut' })).toBeInTheDocument();
+  });
+
+  it('edge values: ₹99,999, 1 %, 90 %, 99 plates go through; ₹1,00,000, 0 %, 0 plates and a portion-less dish of an old menu do not', async () => {
+    lists([]);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue(SAVED);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a price cut' }));
+    fill('Dish', FRY);
+    fill('Rupees off each plate', '100000'); saveCut();
+    expect(await screen.findByText('Type the rupees off each plate in whole rupees.')).toBeInTheDocument();
+    fill('Rupees off each plate', ' 99999 ');
+    fill('At most plates per order (empty = every plate)', '0'); saveCut();
+    expect(await screen.findByText('At most plates must be 1 to 99, or empty for every plate.')).toBeInTheDocument();
+    fill('At most plates per order (empty = every plate)', 'x'); saveCut();
+    expect(await screen.findByText('At most plates must be 1 to 99, or empty for every plate.')).toBeInTheDocument();
+    fill('At most plates per order (empty = every plate)', ' 99 '); saveCut();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ kind: 'FLAT', amount_paise: 9999900, percent_bps: null, max_plates: 99, variant_id: null });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a price cut' }));
+    fill('Dish', FRY);
+    fireEvent.click(screen.getByRole('button', { name: '% off' }));
+    for (const bad of ['0', '91', '1.5', '100']) {
+      fill('Percent off each plate', bad); saveCut();
+      expect(await screen.findByText('Type a percent from 1 to 90.')).toBeInTheDocument();
+    }
+    for (const [ok, bps] of [['1', 100], ['90', 9000]] as const) {
+      fireEvent.click(screen.queryByRole('button', { name: 'Add a price cut' }) ?? document.body);
+      if (!screen.queryByLabelText('Percent off each plate')) { fill('Dish', FRY); fireEvent.click(screen.getByRole('button', { name: '% off' })); }
+      fill('Percent off each plate', ok); saveCut();
+      await vi.waitFor(() => expect(post.mock.calls.at(-1)![1]).toMatchObject({ percent_bps: bps, amount_paise: null }));
+    }
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it('a server refusal keeps the form open with plain words; the next save clears it', async () => {
+    lists([]);
+    const post = vi.spyOn(apiClient, 'post')
+      .mockRejectedValueOnce(new ApiClientError(400, 'VALIDATION_ERROR', 'no', { fields: ['ends_at'] }, false))
+      .mockRejectedValueOnce(new ApiClientError(503, 'SERVICE_UNAVAILABLE', 'down', undefined, true))
+      .mockResolvedValueOnce(SAVED);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a price cut' }));
+    fill('Dish', FRY);
+    fill('Rupees off each plate', '20');
+    saveCut();
+    expect(await screen.findByText('Could not save. Check the amount and the dates.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save price cut' })).toBeEnabled();
+    saveCut();
+    expect(await screen.findByText('The service is busy right now. Please try again in a minute.')).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Could not save. Check the amount and the dates.')).toBeNull();
+    saveCut();
+    expect(await screen.findByText('Chicken Dum Biryani (Full)')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the list cannot load: says so and still lets the Admin add one; Cancel sends nothing', async () => {
+    vi.spyOn(apiClient, 'get').mockRejectedValue(new ApiClientError(503, 'SERVICE_UNAVAILABLE', 'down', undefined, true));
+    const post = vi.spyOn(apiClient, 'post');
+    show();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('No dish price cuts yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a price cut' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Add a price cut' })).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('a cut on a dish or portion taken off the menu still lists, named as such', async () => {
+    lists([{ ...SAVED, menu_item_id: '0190f5c0-0000-7000-8000-0000000000ff' }, { ...SAVED, id: '0190f5c0-0000-7000-8000-000000000003', variant_id: '0190f5c0-0000-7000-8000-0000000000fe' }]);
+    show();
+    expect(await screen.findByText('A dish no longer on the menu')).toBeInTheDocument();
+    expect(screen.getByText('Chicken Dum Biryani (old portion)')).toBeInTheDocument();
+  });
+
+  it('dish picker: unticking a dish takes it off the code', async () => {
+    lists([]);
+    show();
+    fireEvent.click(screen.getByRole('tab', { name: 'Codes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen dishes' }));
+    fireEvent.click(screen.getByLabelText('Chicken Fry'));
+    fireEvent.click(screen.getByLabelText('Chicken Dum Biryani'));
+    expect(screen.getByText('Dishes (2 chosen)')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Chicken Fry'));
+    expect(screen.getByText('Dishes (1 chosen)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Chicken Fry')).not.toBeChecked();
+    expect(screen.queryByLabelText('Portion of Chicken Fry')).toBeNull();
+  });
+});
