@@ -38,6 +38,9 @@ export interface BillView {
   codPaid?: boolean;
   items: Array<SlipLine & { totalPaise: number }>;
   subtotalPaise: number;
+  /** BD-159: a coupon on the food; printed as its own minus line. Absent or 0 = no coupon. */
+  discountPaise?: number;
+  couponCode?: string | null;
   packagingFeePaise: number;
   deliveryFeePaise: number;
   taxableValuePaise: number;

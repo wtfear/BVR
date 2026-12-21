@@ -44,6 +44,9 @@ export const ReceiptSchema = z.strictObject({
   ordered_at: z.string(),
   items: z.array(ReceiptLineSchema),
   subtotal_paise: z.number().int().nonnegative(),
+  /** BD-159: present only when a coupon was used; the bill reads food - discount + fees = total. */
+  discount_paise: z.number().int().positive().optional(),
+  coupon_code: z.string().regex(/^[A-Z0-9]{4,16}$/).optional(),
   packaging_fee_paise: z.number().int().nonnegative(),
   delivery_fee_paise: z.number().int().nonnegative(),
   taxable_value_paise: z.number().int().nonnegative(),

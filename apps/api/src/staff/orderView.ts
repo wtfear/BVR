@@ -25,7 +25,7 @@ async function rows(db: Kysely<DB>, f: OrderFilter): Promise<Row[]> {
            o.failure_fault_class, o.refund_eligibility, o.customer_name, o.customer_phone_e164, o.delivery_address_json AS address,
            jsonb_build_object('subtotal_paise', o.subtotal_paise, 'packaging_fee_paise', o.packaging_fee_paise, 'delivery_fee_paise', o.delivery_fee_paise,
                               'taxable_value_paise', o.taxable_value_paise, 'cgst_paise', o.cgst_paise, 'sgst_paise', o.sgst_paise, 'round_off_paise', o.round_off_paise,
-                              'total_paise', o.total_paise, 'gst_mode', o.gst_mode) AS pricing,
+                              'total_paise', o.total_paise, 'gst_mode', o.gst_mode, 'discount_paise', o.discount_paise) AS pricing,
            (SELECT jsonb_build_object('id', a.id, 'status', a.status, 'version', a.version, 'rider_id', a.rider_id, 'rider_name', s.name, 'rider_phone_e164', s.phone_e164,
                                       'otp_attempts', a.otp_attempts, 'otp_resend_count', a.otp_resend_count, 'assigned_at', to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                                       'started_at', to_char(a.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))

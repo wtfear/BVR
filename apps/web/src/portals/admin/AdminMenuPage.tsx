@@ -13,6 +13,7 @@ import { EmptyState, ErrorBanner, SkeletonCard } from '../../components/ui/State
 import { imageSized } from '../customer/format';
 import { DishEditor, menuError } from './DishEditor';
 import { FestivalDialog } from './FestivalEditor';
+import { CouponDialog } from './CouponEditor';
 
 const live = <T extends { archived_at: string | null }>(list: T[]) => list.filter((x) => !x.archived_at);
 const soldOut = (c: AdminCategory, i: AdminItem) => !c.is_available || !i.is_available || live(i.variants).some((v) => !v.is_available);
@@ -215,7 +216,7 @@ export function AdminMenuPage() {
   const [group, setGroup] = useState('ALL');
   const [show, setShow] = useState<'all' | 'off' | 'nophoto'>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ kind: 'dish'; id: string | null } | { kind: 'groups' } | { kind: 'import' } | { kind: 'prices' } | { kind: 'festival' } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'dish'; id: string | null } | { kind: 'groups' } | { kind: 'import' } | { kind: 'prices' } | { kind: 'festival' } | { kind: 'coupons' } | null>(null);
 
   // SLICE_4_PLAN 4.10: only the newest request may write the menu (an older, slower reply is dropped).
   const loadSeqRef = useRef(0);
@@ -286,6 +287,7 @@ export function AdminMenuPage() {
           <button type="button" onClick={() => setDialog({ kind: 'import' })} className={btn.secondary}>Import menu file</button>
           <button type="button" disabled={groups.length === 0} onClick={() => setDialog({ kind: 'prices' })} className={btn.secondary}>Change prices</button>
           <button type="button" onClick={() => setDialog({ kind: 'festival' })} className={btn.secondary}>Festival look</button>
+          <button type="button" onClick={() => setDialog({ kind: 'coupons' })} className={btn.secondary}>Offers</button>
         </div>
       </div>
 
@@ -323,6 +325,7 @@ export function AdminMenuPage() {
       {dialog?.kind === 'import' ? <ImportDialog onClose={close} reload={load} /> : null}
       {dialog?.kind === 'prices' ? <PriceChangeDialog menu={menu} onClose={close} reload={load} /> : null}
       {dialog?.kind === 'festival' ? <FestivalDialog menu={menu} onClose={close} /> : null}
+      {dialog?.kind === 'coupons' ? <CouponDialog onClose={close} /> : null}
     </div>
   );
 }

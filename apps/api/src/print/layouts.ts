@@ -83,6 +83,7 @@ function bill(v: BillView, supportHost: string): string {
     for (const rest of name.slice(1)) p.line(`    ${rest}`, { bold: true, tall: true });
   }
   p.rule('-').line(amount('Item Subtotal', rupees(v.subtotalPaise)));
+  if ((v.discountPaise ?? 0) > 0) p.line(amount(v.couponCode ? `Coupon ${t(v.couponCode)}` : 'Discount', `-${rupees(v.discountPaise!)}`)); // BD-159
   if (v.packagingFeePaise > 0) p.line(amount('Packaging Fee', rupees(v.packagingFeePaise)));
   p.line(amount('Delivery Fee', rupees(v.deliveryFeePaise)));
   let total = 'GRAND TOTAL';

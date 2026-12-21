@@ -39,6 +39,7 @@ export const OrderDetailSchema = z.strictObject({
   pricing: z.strictObject({
     subtotal_paise: paise, packaging_fee_paise: paise, delivery_fee_paise: paise, taxable_value_paise: paise, cgst_paise: paise, sgst_paise: paise,
     round_off_paise: z.number().int(), total_paise: paise, gst_mode: z.string(),
+    discount_paise: paise.optional(), // BD-159: coupon on the food (0 when none)
   }),
   /** The newest assignment. `version` is the expected_version of rider events on #28. Never the PIN. */
   assignment: z.strictObject({

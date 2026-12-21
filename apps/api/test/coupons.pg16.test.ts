@@ -4,7 +4,8 @@
 // a Counter reject (full refund due) gives it back. Coupons are online only: #11 refuses a session priced with one.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { AdminCouponListSchema, AdminCouponSchema, CouponCheckResponseSchema } from '@bvr/contracts';
+import { AdminCouponListSchema, AdminCouponSchema, CouponCheckResponseSchema, ReceiptSchema } from '@bvr/contracts';
+import { issueStatusToken } from '@bvr/fsm';
 import { AuthHarness, COUNTER, type Res } from './support/authHarness.js';
 import { LUNCH, NEAR, custSess, newPhone, post, runCmd } from './support/checkoutFlow.js';
 import { jsonHeaders } from './support/app.js';
@@ -85,6 +86,13 @@ describe('coupon codes through checkout (BD-159)', () => {
       'SELECT discount_paise, coupon_code, subtotal_paise, total_paise, taxable_value_paise, cgst_paise, sgst_paise, round_off_paise FROM orders WHERE id = $1', [order])).rows[0]!;
     expect(o).toMatchObject({ discount_paise: 10000, coupon_code: 'FEAST100', subtotal_paise: fullPrice, total_paise: b.amount_paise });
     expect(o.taxable_value_paise + o.cgst_paise + o.sgst_paise + o.round_off_paise).toBe(o.total_paise);
+    // #16: the bill shows the discount and the code, so food - discount + fees = total (Counter bill and print, BD-159 j)
+    const t = issueStatusToken(h.t.app.commandDeps.exec.keys, order).token;
+    const rc = await h.t.app.inject({ method: 'GET', url: `/api/orders/${order}/receipt?t=${encodeURIComponent(t)}`, headers: { 'x-real-ip': h.ip() } });
+    expect(rc.statusCode, rc.body).toBe(200);
+    const bill = ReceiptSchema.parse(rc.json());
+    expect(bill).toMatchObject({ discount_paise: 10000, coupon_code: 'FEAST100' });
+    expect(bill.subtotal_paise - bill.discount_paise! + bill.packaging_fee_paise + bill.delivery_fee_paise).toBe(bill.total_paise - bill.round_off_paise);
     const list = AdminCouponListSchema.parse((await adminCall('GET', '/api/admin/coupons')).json());
     expect(list.coupons[0]).toMatchObject({ code: 'FEAST100', used_count: 1 });
   });

@@ -1,0 +1,166 @@
+// Admin → Menu → Offers (BD-159, owner 2026-12-21): coupon codes customers type at checkout when paying online.
+// ₹ off or % off (with a most-it-takes-off cap), on food only, from a minimum food amount, between IST dates, with
+// limits. A code is never deleted (old bills name it): switch it off. The server checks every rule again (A-33/A-34).
+import { useEffect, useState, type FormEvent } from 'react';
+import { ApiClientError, apiClient } from '../../api/client';
+import { friendlyError } from '../../api/friendlyError';
+import type { AdminCoupon, AdminCouponList } from '../../api/types';
+import { btn, Check, Choices, Field, inputClass, Modal } from '../../components/staff/ui';
+import { ErrorBanner } from '../../components/ui/StatePrimitives';
+
+type Kind = AdminCoupon['kind'];
+interface Draft {
+  id: string | null; code: string; kind: Kind; rupees: string; percent: string; cap: string; min: string; starts: string; ends: string;
+  total: string; perPhone: string; firstOnly: boolean; enabled: boolean;
+}
+type Body = Omit<AdminCoupon, 'id' | 'used_count' | 'created_at'>;
+
+const IST = 5.5 * 3_600_000;
+const DAY = 86_400_000;
+const istLocal = (ms: number) => new Date(ms + IST).toISOString().slice(0, 16);
+const istIso = (local: string) => `${local}:00+05:30`;
+const istText = (iso: string) => istLocal(Date.parse(iso)).replace('T', ' ');
+const rs = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
+const KINDS = [['FLAT', '₹ off'], ['PERCENT', '% off']] as const;
+
+function fresh(now: number): Draft {
+  const start = Date.parse(`${istLocal(now).slice(0, 10)}T00:00:00+05:30`) + DAY;
+  return { id: null, code: '', kind: 'FLAT', rupees: '', percent: '', cap: '', min: '0', starts: istLocal(start), ends: istLocal(start + 7 * DAY), total: '', perPhone: '1', firstOnly: false, enabled: true };
+}
+const toDraft = (c: AdminCoupon): Draft => ({
+  id: c.id, code: c.code, kind: c.kind, rupees: c.amount_paise === null ? '' : String(c.amount_paise / 100), percent: c.percent_bps === null ? '' : String(c.percent_bps / 100),
+  cap: c.max_discount_paise === null ? '' : String(c.max_discount_paise / 100), min: String(c.min_subtotal_paise / 100), starts: istLocal(Date.parse(c.starts_at)),
+  ends: istLocal(Date.parse(c.ends_at)), total: c.total_limit === null ? '' : String(c.total_limit), perPhone: String(c.per_phone_limit), firstOnly: c.first_order_only, enabled: c.enabled,
+});
+const toBody = (c: AdminCoupon): Body => {
+  const { id: _id, used_count: _u, created_at: _c, ...b } = c;
+  return b;
+};
+/** Whole rupees → paise; null when empty; undefined when not a whole number of rupees. */
+const paise = (s: string): number | null | undefined => (s.trim() === '' ? null : /^\d{1,5}$/.test(s.trim()) ? Number(s.trim()) * 100 : undefined);
+
+function check(d: Draft): string | Body {
+  const code = d.code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,16}$/.test(code)) return 'The code needs 4 to 16 letters or digits, no spaces.';
+  const amount = paise(d.rupees); const cap = paise(d.cap); const min = paise(d.min);
+  let percentBps: number | null = null;
+  if (d.kind === 'FLAT' && (amount === undefined || amount === null || amount === 0)) return 'Type the rupees off in whole rupees.';
+  if (d.kind === 'PERCENT') {
+    if (!/^\d{1,2}$/.test(d.percent.trim()) || Number(d.percent) < 1 || Number(d.percent) > 90) return 'Type a percent from 1 to 90.';
+    percentBps = Number(d.percent) * 100;
+    if (cap === undefined || cap === 0) return 'Type the most it can take off in whole rupees, or leave it empty.';
+  }
+  if (min === undefined) return 'Type the minimum food in whole rupees.';
+  if (!(Date.parse(istIso(d.ends)) > Date.parse(istIso(d.starts)))) return 'The end must be after the start.';
+  if (d.total.trim() !== '' && !/^[1-9]\d{0,4}$/.test(d.total.trim())) return 'Uses in total must be a whole number, or empty for no limit.';
+  if (!/^[1-9]\d?$/.test(d.perPhone.trim())) return 'Uses per phone must be 1 or more.';
+  return {
+    code, kind: d.kind, amount_paise: d.kind === 'FLAT' ? amount! : null, percent_bps: percentBps, max_discount_paise: d.kind === 'PERCENT' ? cap ?? null : null,
+    min_subtotal_paise: min ?? 0, starts_at: istIso(d.starts), ends_at: istIso(d.ends), total_limit: d.total.trim() === '' ? null : Number(d.total),
+    per_phone_limit: Number(d.perPhone), first_order_only: d.firstOnly, enabled: d.enabled,
+  };
+}
+function saveError(err: unknown): string {
+  if (err instanceof ApiClientError && err.code === 'VALIDATION_ERROR' && err.details?.reason === 'CODE_TAKEN') return 'That code already exists. Pick another one.';
+  if (err instanceof ApiClientError && err.code === 'VALIDATION_ERROR') return 'Could not save. Check the amounts and the dates.';
+  return friendlyError(err).message;
+}
+const gives = (c: AdminCoupon) => `${c.kind === 'FLAT' ? `${rs(c.amount_paise ?? 0)} off` : `${(c.percent_bps ?? 0) / 100}% off${c.max_discount_paise ? ` (up to ${rs(c.max_discount_paise)})` : ''}`} food${c.min_subtotal_paise > 0 ? ` from ${rs(c.min_subtotal_paise)}` : ''}`;
+
+export function CouponDialog({ onClose, now = Date.now }: { onClose: (said?: string) => void; now?: () => number }) {
+  const [list, setList] = useState<AdminCoupon[] | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    apiClient.get<AdminCouponList>('/admin/coupons', { staffAuth: true })
+      .then((r) => setList(r.coupons))
+      .catch((err: unknown) => { setList([]); setError(friendlyError(err).message); });
+  }, []);
+
+  const put = (saved: AdminCoupon) => setList((l) => (l === null ? [saved] : l.some((x) => x.id === saved.id) ? l.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...l]));
+  const save = async (body: Body, id: string | null): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      put(id === null
+        ? await apiClient.post<AdminCoupon>('/admin/coupons', body, { staffAuth: true })
+        : await apiClient.patch<AdminCoupon>(`/admin/coupons/${id}`, body, { staffAuth: true }));
+      return true;
+    } catch (err) {
+      setError(saveError(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!draft) return;
+    const b = check(draft);
+    if (typeof b === 'string') { setError(b); return; }
+    if (await save(b, draft.id)) setDraft(null);
+  };
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
+
+  return (
+    <Modal title="Offers: coupon codes" subtitle="Customers type a code at checkout when paying online. It takes money off the food only; delivery and packing stay." onClose={() => onClose()} maxWidthClass="max-w-2xl">
+      <div className="space-y-3">
+        {error ? <ErrorBanner message={error} /> : null}
+        {list === null ? <p className="text-sm text-muted-ink">Loading…</p> : draft ? (
+          <form onSubmit={(e) => void submit(e)} className="space-y-3">
+            <Field label="Code"><input value={draft.code} maxLength={16} disabled={draft.id !== null} onChange={(e) => set('code', e.target.value.toUpperCase())} className={`${inputClass} uppercase`} /></Field>
+            <Choices label="What it gives" options={KINDS} value={draft.kind} onChange={(v) => set('kind', v)} />
+            <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+              {draft.kind === 'FLAT'
+                ? <Field label="Rupees off"><input inputMode="numeric" value={draft.rupees} onChange={(e) => set('rupees', e.target.value)} className={inputClass} /></Field>
+                : <>
+                  <Field label="Percent off"><input inputMode="numeric" value={draft.percent} onChange={(e) => set('percent', e.target.value)} className={inputClass} /></Field>
+                  <Field label="Most it can take off (₹)"><input inputMode="numeric" value={draft.cap} onChange={(e) => set('cap', e.target.value)} className={inputClass} /></Field>
+                </>}
+              <Field label="Minimum food (₹)"><input inputMode="numeric" value={draft.min} onChange={(e) => set('min', e.target.value)} className={inputClass} /></Field>
+              <Field label="Starts (IST)"><input type="datetime-local" required value={draft.starts} onChange={(e) => set('starts', e.target.value)} className={inputClass} /></Field>
+              <Field label="Ends (IST)"><input type="datetime-local" required value={draft.ends} onChange={(e) => set('ends', e.target.value)} className={inputClass} /></Field>
+              <Field label="Uses in total (empty = no limit)"><input inputMode="numeric" value={draft.total} onChange={(e) => set('total', e.target.value)} className={inputClass} /></Field>
+              <Field label="Uses per phone"><input inputMode="numeric" value={draft.perPhone} onChange={(e) => set('perPhone', e.target.value)} className={inputClass} /></Field>
+            </div>
+            <Check label="First order only (phones with no delivered order)" checked={draft.firstOnly} onChange={(v) => set('firstOnly', v)} />
+            <div className="flex gap-2">
+              <button type="submit" disabled={busy} className={`${btn.primary} flex-1`}>{busy ? 'Please wait…' : 'Save code'}</button>
+              <button type="button" onClick={() => { setDraft(null); setError(null); }} className={btn.secondary}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            {list.length === 0 ? <p className="text-sm text-muted-ink">No codes yet.</p> : (
+              <ul className="m-0 list-none p-0">
+                {list.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-antique-gold/25 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 font-bold">{c.code}</p>
+                      <p className="m-0 text-[13px] text-muted-ink">{gives(c)}{c.first_order_only ? ' · first order only' : ''}</p>
+                      <p className="m-0 text-[13px] text-muted-ink tabular-nums">
+                        {istText(c.starts_at)} → {istText(c.ends_at)} IST · {c.used_count}{c.total_limit === null ? '' : ` of ${c.total_limit}`} used
+                      </p>
+                    </div>
+                    <button
+                      type="button" role="switch" aria-checked={c.enabled} aria-label={`Customers may use ${c.code}`} disabled={busy}
+                      onClick={() => void save({ ...toBody(c), enabled: !c.enabled }, c.id)}
+                      className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-1 disabled:opacity-60"
+                    >
+                      <span aria-hidden="true" className={`text-xs font-bold ${c.enabled ? 'text-prepaid-green' : 'text-muted-ink'}`}>{c.enabled ? 'On' : 'Off'}</span>
+                      <span aria-hidden="true" className={`flex h-7 w-12 items-center rounded-full p-0.5 ${c.enabled ? 'justify-end bg-veg-green' : 'justify-start bg-muted-ink'}`}><span className="h-6 w-6 rounded-full bg-crisp-white" /></span>
+                    </button>
+                    <button type="button" aria-label={`Change ${c.code}`} onClick={() => { setError(null); setDraft(toDraft(c)); }} className={btn.secondary}>Change</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" onClick={() => { setError(null); setDraft(fresh(now())); }} className={btn.secondary}>Add a code</button>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

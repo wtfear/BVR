@@ -7,6 +7,7 @@ import type {
   AddressesResponse,
   CheckoutSummary,
   CodInitResponse,
+  CouponCheckResponse,
   CreateSessionResponse,
   CustomerMeResponse,
   DetailsResponse,
@@ -53,6 +54,7 @@ import { channelJoined, whatsappChannelUrl, WhatsAppChannelPrompt } from './what
 
 const CHANNEL_URL = whatsappChannelUrl(); // BD-138 g: null until the owner sets the link
 import { DishPhoto } from './DishPhoto';
+import CouponBox, { couponRefusalText } from './CouponBox';
 import {
   DPDP_CONSENT_VERSION,
   extractIndian10Digits,
@@ -116,6 +118,7 @@ export function CheckoutPage() {
   });
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
   const [detailsResult, setDetailsResult] = useState<DetailsResponse | null>(null);
+  const [coupon, setCoupon] = useState<CouponCheckResponse | null>(null); // BD-159: online only, checked again by #7
   const [availability, setAvailability] = useState<StoreAvailabilityResponse | null>(null);
   const [zones, setZones] = useState<PublicZone[]>([]);
   const [customerMe, setCustomerMe] = useState<CustomerMeResponse | null>(null);
@@ -639,11 +642,11 @@ export function CheckoutPage() {
     submitLockRef.current = true;
     setErrorBox(null);
     setSubmitting(true);
-    const idempotencyKey = getOrCreateScopedKey(prepaidKeyRef, `${sid}:${menuVersion}`);
+    const idempotencyKey = getOrCreateScopedKey(prepaidKeyRef, `${sid}:${menuVersion}:${coupon?.code ?? ''}`);
     try {
       const res = await apiClient.post<PrepaidResponse>(
         `/checkout/sessions/${encodeURIComponent(sid)}/prepaid`,
-        { menu_version: menuVersion },
+        { menu_version: menuVersion, ...(coupon ? { coupon_code: coupon.code } : {}) },
         { idempotent: true, idempotencyKey, staffAuth: false },
       );
       prepaidKeyRef.current = null;
@@ -679,6 +682,10 @@ export function CheckoutPage() {
           setStep('details');
           setDetailsResult(null);
           void ensureSessionAndSyncCart(null, true, true);
+        } else if (err.code === 'COUPON_NOT_VALID') {
+          setCoupon(null); // e.g. the last use went to someone else a moment ago: pay without it or try another code
+          setErrorBox({ ...formatApiError(err, locale), message: couponRefusalText(err, locale) });
+          return;
         }
       }
       setErrorBox(formatApiError(err, locale));
@@ -690,6 +697,8 @@ export function CheckoutPage() {
 
   const codUnlockedViaCookie = detailsResult?.cod_unlocked_via_cookie ?? false;
   const grandTotalPaise = activePricing?.total_paise ?? subtotalPaise;
+  const onlineTotalPaise = coupon?.pricing.total_paise ?? grandTotalPaise;
+  useEffect(() => { if (step !== 'payment') setCoupon(null); }, [step]); // a coupon price belongs to this cart and these details
 
   const handlePlaceCod = async () => {
     if (!sid || !isValidUuid(sid) || codRefusal !== null || codFirstOrderBlocked || submitLockRef.current) {
@@ -764,6 +773,10 @@ export function CheckoutPage() {
           setStep('details');
           setDetailsResult(null);
           void ensureSessionAndSyncCart(null, true, true);
+        } else if (err.code === 'COUPON_NOT_VALID') {
+          setCoupon(null); // e.g. the last use went to someone else a moment ago: pay without it or try another code
+          setErrorBox({ ...formatApiError(err, locale), message: couponRefusalText(err, locale) });
+          return;
         }
       }
       setErrorBox(formatApiError(err, locale));
@@ -1486,6 +1499,8 @@ export function CheckoutPage() {
                 <ShieldCheckIcon size={20} className="shrink-0 text-veg-green" />
               </div>
 
+              {sid ? <CouponBox sid={sid} applied={coupon} onApplied={setCoupon} /> : null}
+
               <p className="m-0 border-t border-antique-gold/30 pt-2.5 text-xs font-medium text-muted-ink">
                 {copy.poweredByCashfree}
               </p>
@@ -1496,7 +1511,7 @@ export function CheckoutPage() {
                 onClick={() => void handlePayViaUpi()}
                 className="min-h-12 w-full rounded-lg bg-burnt-brown px-4 py-3 text-sm font-bold text-royal-ivory tabular-nums hover:bg-burnt-brown-hover disabled:opacity-50"
               >
-                {submitting ? 'Connecting Cashfree…' : `${copy.payOnlineBtn} · ${formatInr(grandTotalPaise)}`}
+                {submitting ? 'Connecting Cashfree…' : `${copy.payOnlineBtn} · ${formatInr(onlineTotalPaise)}`}
               </button>
             </section>
 

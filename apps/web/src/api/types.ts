@@ -276,6 +276,9 @@ export interface PaginatedResponse<T> {
 // ============================================================================
 
 export type PricingBreakdown = Infer<typeof C.PricingBreakdownSchema>;
+export type CouponCheckResponse = Infer<typeof C.CouponCheckResponseSchema>; // BD-159
+export type AdminCoupon = Infer<typeof C.AdminCouponSchema>;
+export type AdminCouponList = Infer<typeof C.AdminCouponListSchema>;
 
 export type AddressLabel = 'Home' | 'Work' | 'Other';
 

@@ -63,6 +63,13 @@ describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
     expect(t).toContain('GRAND TOTAL (Incl. 5% GST)            RS. 433.00');
   });
 
+  it('BD-159: a coupon prints as its own minus line under the food, so the printed lines still add up; none when no coupon', () => {
+    const t = text(slips.bill(bill({ discountPaise: 10000, couponCode: 'FEAST100', totalPaise: 32300, taxableValuePaise: 30762, cgstPaise: 769, sgstPaise: 769 })));
+    const sub = t.findIndex((l) => l.startsWith('Item Subtotal'));
+    expect(t[sub + 1]).toBe(`Coupon FEAST100${' '.repeat(48 - 15 - 7)}-100.00`);
+    expect(t).toContain('GRAND TOTAL (Incl. 5% GST)            RS. 323.00');
+    expect(text(slips.bill(bill())).some((l) => l.startsWith('Coupon'))).toBe(false);
+  });
   it('a negative round-off keeps its sign (EXCLUSIVE rounding)', () => {
     expect(text(slips.bill(bill({ gstMode: 'EXCLUSIVE', roundOffPaise: -15 })))).toContain('Round Off                                  -0.15');
   });
