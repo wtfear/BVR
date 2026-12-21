@@ -74,6 +74,30 @@ per-phone limit, first order only, cash refused. Races: 20 checkouts for the las
 crash between payment and order creation does not take a use; cancel and full refund give it back; a partial refund
 does not. Screens: Telugu and English, refusal reasons, screen-reader labels.
 
+## Dish offers: the customer adds a dish to get the offer (owner asked 21 Dec 2026)
+Food apps and restaurant ordering systems (Toast, DoorDash, Uber Eats, Tillster) commonly run these alongside money-off codes:
+
+| Offer | Example | How it works here |
+|---|---|---|
+| **Free dish above ₹X** | "Free Gulab Jamun on food above ₹500" | Admin picks one dish + portion. When the food reaches ₹X the checkout says "Add Gulab Jamun, it is free"; the customer adds it with one tap (it is not added silently). The bill shows the dish at its price and a Discount line of the same amount. |
+| **Buy 2, get 1 free** | "Buy 2 Chicken Biryani, the 3rd free" | Applies to one dish (any portion, or one portion chosen by the Admin). The cheapest qualifying unit is the free one. |
+| **Combo price** | "Biryani + Kebab + drink for ₹399" | The customer picks one dish from each group (their own choice of portion), the combo is priced as a whole, the bill shows each dish and the saving. |
+
+Guides from those vendors advise putting free-dish and buy-one-get-one offers on low food-cost dishes (desserts, drinks, starters), because the free unit is a real cost, and watching the margin on combos. They also advise unique or limited codes so offers are not shared too widely.
+
+**Rules the same as coupons:** food only, one offer per order (the bigger saving wins), online payment only, limits and per-phone use as for codes. **Kitchen:** the KOT lists the free dish like any other (the kitchen must cook it), no price on the KOT as today. **GST:** CBIC Circular 92/11/2019-GST treats buy-one-get-one as two items sold for one price, not a free gift; showing both dishes with the discount on the bill keeps the taxable value right under s.15(3)(a), which needs the discount recorded on the invoice. A CA should confirm this with the GST-after-discount question.
+
+**Suggested order:** money-off codes first (4b/4c). Then "free dish above ₹X" (small step on the same foundation). Buy-2-get-1 and combos last (more checkout screens).
+
+## Recommended answers (research 21 Dec 2026)
+1. **Minimum checked before the discount: yes.** Food apps state the minimum on the food bill without taxes and delivery (Zomato offer terms: minimum order "exclusive of taxes and delivery charges"), and customers read "₹100 off above ₹600" as "put ₹600 of food in the cart". The shop minimum and the zone free-delivery threshold also stay on the food before the discount.
+2. **Coupon gives free delivery: no, keep it separate.** Free delivery already exists per zone (free above ₹X) and is planned as the automatic festival offer ("first 100 orders"). Keeping coupons money-off or free-dish only keeps the one-offer rule simple.
+3. **One use per verified phone: yes, by default.** First-order-only codes: **yes, as an option**, useful for new customers from the WhatsApp channel; "first order" = no delivered order on that verified phone.
+4. **Database change and lock rank: recommended yes.** Without a locked counter, two customers could both take the last use of a limited code. The change is additive (migration 0011), old orders read discount 0.
+5. **"Discount" line on the Counter bill: recommended yes.** GST law lowers the taxable value only when the discount is on the invoice (s.15(3)(a)), and the bill total must match what the customer paid. It goes live together with coupons, and the owner is asked before that deploy (Counter hands-off rule).
+
+Sources: [Zomato offer terms (Amex)](https://www.americanexpress.com/en-in/business/savings-pass/dining/pan-india.zomato.html), [Swiggy campaign T&Cs](https://blog.swiggy.com/?p=8147), [ICICI Swiggy offer](https://www.icicibank.com/offers/paylater-swiggy-offer.page), [Toast: restaurant discounts](https://pos.toasttab.com/blog/on-the-line/restaurant-discounts), [Toast: supported online discounts](https://support.toasttab.com/en/article/Supported-Discounts-for-Online-Ordering), [Tillster: digital promotions](https://www.tillster.com/blog/digital-promotions-coupons-promo-codes-for-restaurants), [CBIC Circular 92/11/2019-GST](https://gstcouncil.gov.in/sites/default/files/2024-06/circular-cgst-92.pdf), [Petpooja: pre-supply discount](https://blog.petpooja.com/glossary/pre-supply-discount/), [ClearTax: discounts under GST](https://cleartax.in/s/valuation-supply-gst-discount).
+
 ## Questions for the owner before building
 1. Minimum order and free delivery checked **before** the discount? (Suggested: yes.)
 2. Should a coupon be able to give **free delivery** instead of money off, or keep that for the automatic festival

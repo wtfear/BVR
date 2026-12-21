@@ -112,6 +112,8 @@ export const SessionIdParamsSchema = z.strictObject({ sid: z.uuid() });
 
 // ---- #7–#12 (API:L141–L146; BD-68)
 export const MenuVersionBodySchema = z.strictObject({ menu_version: z.number().int().positive() });
+/** #7 (BD-159): online payment may carry one coupon code; checked and its use reserved when the price is frozen. */
+export const PrepaidBodySchema = z.strictObject({ menu_version: z.number().int().positive(), coupon_code: z.string().max(40).optional() });
 /** Cloudflare caps a Turnstile response token at 2048 characters. */
 export const CodBodySchema = z.strictObject({ menu_version: z.number().int().positive(), turnstile_token: z.string().min(1).max(2048).optional() });
 export const CodOtpBodySchema = z.strictObject({ otp: z.string().regex(/^\d{6}$/) });

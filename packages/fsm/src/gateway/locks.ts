@@ -10,6 +10,7 @@ export const LOCK_RANK = {
   cod_verification_otps: 1.5, // 1b: the session's newest COD OTP, locked right after its session (BD-49(m)(1), owner 2026-12-11)
   orders: 2,
   print_jobs: 2.5, // 2b: UPDATE with the parent order already held
+  coupons: 2.7, // 2c (BD-159, owner 2026-12-21): the coupon row, locked under its checkout session when a use is reserved
   payment_attempts: 3,
   delivery_assignments: 4,
   cod_settlements: 5,

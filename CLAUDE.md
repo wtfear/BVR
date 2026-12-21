@@ -55,7 +55,7 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 - No PG17/18 features (no native `uuidv7()`, `JSON_TABLE`, `MERGE … RETURNING`). UUIDv7 is generated in the app; UUIDv5 for seeds.
 - Migrations 0001–0004 are FROZEN, extracted verbatim and checksum-locked: never edit. 0005+ are additive and hand-reviewed (BD-06).
 - Every state change goes through `fsm` `runTransition` (version CAS + `order_state_events` append). No raw status UPDATEs.
-- Lock order (BD-07b, ascending only, ascending PK within a rank): 0 `idempotency_keys` · 1 `checkout_sessions` · 1b `cod_verification_otps` (BD-49(m)(1)) · 2 `orders` · 2b `print_jobs` · 3 `payment_attempts` · 4 `delivery_assignments` · 5 `cod_settlements` · 5b `cash_handover_ledger` · 6 `refund_ledger` · 7 `customers`/`display_code_sequences`/`store_*`/`staff_users` · 8 `notification_outbox` · 9 advisory `bvr:event_seq` → event insert (always last, BD-07a).
+- Lock order (BD-07b, ascending only, ascending PK within a rank): 0 `idempotency_keys` · 1 `checkout_sessions` · 1b `cod_verification_otps` (BD-49(m)(1)) · 2 `orders` · 2b `print_jobs` · 2c `coupons` (BD-159) · 3 `payment_attempts` · 4 `delivery_assignments` · 5 `cod_settlements` · 5b `cash_handover_ledger` · 6 `refund_ledger` · 7 `customers`/`display_code_sequences`/`store_*`/`staff_users` · 8 `notification_outbox` · 9 advisory `bvr:event_seq` → event insert (always last, BD-07a).
 - Webhooks: unlocked pre-lookup first. Sweeps: `FOR UPDATE SKIP LOCKED LIMIT 25`, one txn per row.
 - No PII in `order_state_events.metadata_json`. `app_runtime` has no UPDATE/DELETE on `order_state_events`.
 
@@ -69,7 +69,7 @@ Read this file, then `docs/SESSION_STATE.md`, then ONLY the files the router (§
 - G2: `?t=` receipt/status = zero PII, zero PIN. Full PII only via `ngr_order_sess` / `ngr_cust_sess` / COUNTER|ADMIN JWT. KOT gets zero PII everywhere (BD-R22/R23).
 - G4: `ADMIN_DISCRETIONARY_REFUND` is ADMIN-only on `/api/orders/:id/transition`. INSTANT refunds are ADMIN-only (body-level check, BD-R24).
 - PRINTER_KOT cancel requires `verbal_kitchen_stop_confirmed === true` (else `422 VERBAL_KITCHEN_STOP_REQUIRED`), then E25 per BD-07c.
-- Error catalog = 44 + `INVALID_STATE_TRANSITION` (BD-07d) + `INTERNAL_ERROR` 500, `UNSUPPORTED_CONTENT_TYPE` 415 (BD-60). Routes = 86 + approved BD-08 addendum; `/api/dev/*` only when `NODE_ENV !== 'production'`.
+- Error catalog = 44 + `INVALID_STATE_TRANSITION` (BD-07d) + `INTERNAL_ERROR` 500, `UNSUPPORTED_CONTENT_TYPE` 415 (BD-60), `COUPON_NOT_VALID` 422 (BD-159). Routes = 86 + approved BD-08 addendum; `/api/dev/*` only when `NODE_ENV !== 'production'`.
 - Never commit or paste secrets. Dev uses `CASHFREE_ADAPTER=mock`, `WA_ADAPTER=mock` and Turnstile test keys.
 
 ## 8. Frontend

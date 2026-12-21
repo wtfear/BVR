@@ -67,6 +67,8 @@ export interface CommandData {
   /** UPDATE_CART: the cart note (null clears it). Sanitized and length-checked by the api (PRD §3.5). */
   specialInstructions?: string | null;
   pricing?: PricingBreakdown;
+  /** SELECT_PREPAID (BD-159): the coupon code priced into `pricing.discount_paise`; re-checked and reserved under lock. */
+  coupon?: { code: string };
   customerName?: string;
   phone?: string;
   address?: Record<string, unknown>;

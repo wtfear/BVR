@@ -245,12 +245,13 @@ export const publicLine = (l: PricedLine): CartLine => ({
 });
 
 export type LinesPriced = Extract<PricingResult, { ok: true }> | (Extract<PricingResult, { ok: false }> & { details: Record<string, number> });
-export async function priceLines(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null): Promise<LinesPriced> {
+/** discountPaise (BD-159): a coupon amount already checked by checkCoupon; the food minimum is judged before it. */
+export async function priceLines(db: Exec, lines: readonly PricedLine[], zone: ZoneFees | null, discountPaise = 0): Promise<LinesPriced> {
   const [tax, d] = await Promise.all([taxConfig(db), pricingDefaults(db)]);
   const fees = zone ?? d.zone;
   const p = computePricing({
     lines: lines.map((l) => ({ unitPricePaise: l.unit_price_paise, qty: l.qty, packagingFeePaise: l.packaging_fee_paise })),
-    zone: fees, limits: d.limits, tax,
+    zone: fees, limits: d.limits, tax, discountPaise,
   });
   if (p.ok) return p;
   // The catalog sentences carry the day-0 amounts, so the amounts in force go along (API §3.1 details.shortfall_paise, BD-133).

@@ -23,13 +23,13 @@ describe('error catalog (API §3.1, BD-07d)', () => {
       expect(ERROR_CATALOG[e.code as keyof typeof ERROR_CATALOG], e.code).toEqual({ http: e.http, retryable: e.retryable, message: e.message });
     }
   });
-  it('adds exactly three codes: INVALID_STATE_TRANSITION (BD-07d), INTERNAL_ERROR and UNSUPPORTED_CONTENT_TYPE (BD-60): 47 in total', () => {
+  it('adds exactly four codes: INVALID_STATE_TRANSITION (BD-07d), INTERNAL_ERROR and UNSUPPORTED_CONTENT_TYPE (BD-60), COUPON_NOT_VALID (BD-159): 48 in total', () => {
     const extra = ERROR_CODES.filter((c) => !apiErrors().some((e) => e.code === c));
-    expect(extra).toEqual(['INVALID_STATE_TRANSITION', 'INTERNAL_ERROR', 'UNSUPPORTED_CONTENT_TYPE']);
+    expect(extra).toEqual(['INVALID_STATE_TRANSITION', 'INTERNAL_ERROR', 'UNSUPPORTED_CONTENT_TYPE', 'COUPON_NOT_VALID']);
     expect(ERROR_CATALOG.INVALID_STATE_TRANSITION).toMatchObject({ http: 409, retryable: false });
     expect(ERROR_CATALOG.INTERNAL_ERROR).toMatchObject({ http: 500, retryable: false });
     expect(ERROR_CATALOG.UNSUPPORTED_CONTENT_TYPE).toMatchObject({ http: 415, retryable: false });
-    expect(ERROR_CODES).toHaveLength(47);
+    expect(ERROR_CODES).toHaveLength(48);
   });
   it('builds the canonical envelope and rejects unknown codes or extra keys', () => {
     const env = errorEnvelope('ITEM_OUT_OF_STOCK', '019b0000-0000-7000-8000-000000000001', { unavailable_variant_ids: ['x'] });

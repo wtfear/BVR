@@ -992,3 +992,14 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | S5 Abuse / rate | PASS | Registry tier `120/m/IP`, the same as #2 and A-27; one primary-key read. |
 | XSS | PASS | Admin text is rendered by React as text (no `dangerouslySetInnerHTML`); colours come from a fixed list, never from the Admin. |
 | S1, S4, S6–S10 | N/A | No new auth, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. Counter, print agent and slips untouched. |
+
+### 2026-12-21 — Coupon codes: A-31 check, A-32..A-34 Admin, #7 `coupon_code`, migration 0011 (BD-08.17, BD-159) — branch `claude/project-onboarding-plan-09477b`
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 RBAC | PASS | A-32..A-34 are `ADMIN` in the manifest and registry; no cookie is 401 (`coupons.pg16` "Admin only"). A-31 is public by session id, like #5–#7, and answers only that session's price. |
+| S2 PII / G2 | PASS | A-31 returns the code, the discount and the price breakdown: no name, phone or address. `coupon_redemptions` stores `customer_id`, not the phone. Admin logs carry staff id, coupon id and code only. |
+| S3 SQL / inputs | PASS | Every query is a tagged `sql` template (bound values). Codes are trimmed, upper-cased and must be 4–16 letters or digits, in zod and in a DB CHECK; amounts are whole rupees with caps; % off is 1–90 %; windows need a zone and end after start; DB CHECKs repeat the FLAT/PERCENT shape. A malformed code is 400 naming the field. |
+| Money / races | PASS | The discount is recomputed on the server; #7 checks again inside the transaction with the coupon row locked (rank 2c, after the session, before the attempt) and the use reserved in the same transaction as the frozen price. 6 concurrent payers for the last use: exactly 1 succeeds, 5 get `USED_UP` with no attempt (`coupons.pg16` race). MOV and free delivery are judged before the discount; the discount never brings food below ₹1 (fsm `coupon.test`, property test). Cash switch (#11) of a coupon price is refused. |
+| S5 Abuse / rate | PASS | A-31 `10/m/IP` (guessing codes is slow); A-32 60/m, A-33/A-34 20/m per user. A switched-off code answers like an unknown one. |
+| S4, S6–S10 | N/A | No new auth, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. Counter, print agent and slips untouched in this step. |

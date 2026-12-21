@@ -11,3 +11,4 @@ export type { RouteDef, AddendumRouteDef, HttpMethod, Idempotency, RouteGuard } 
 export type { SseEventType, SseChannel, SsePayload } from './sse.js';
 export type { WssFrameType, AgentToServerFrame, ServerToAgentFrame } from './wss.js';
 export type { ErrorEnvelope, AddressRecord, CustomerMeResponse, CustomerOrdersResponse } from './dto.js';
+export type { CouponRefusal, AdminCoupon, AdminCouponBody, CouponCheckResponse } from './coupon.js'; // BD-159

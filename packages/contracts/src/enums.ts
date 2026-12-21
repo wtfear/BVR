@@ -75,10 +75,15 @@ export const PUBLIC_STAGES = ['ORDER_RECEIVED', 'PREPARING', 'PACKED', 'OUT_FOR_
 export type PublicStage = (typeof PUBLIC_STAGES)[number];
 
 /** table.column → allowed values, exactly as the enum-style CHECKs in migrations 0001-0008. */
+/** BD-159: ₹ off or % off (coupons.kind, 0011). */
+export const COUPON_KINDS = ['FLAT', 'PERCENT'] as const;
+export type CouponKind = (typeof COUPON_KINDS)[number];
+
 export const DB_ENUM_COLUMNS = {
   'cash_handover_ledger.status': CASH_HANDOVER_STATUSES,
   'checkout_sessions.gst_mode': GST_MODES, // 0010, BD-140
   'checkout_sessions.status': CHECKOUT_SESSION_STATUSES,
+  'coupons.kind': COUPON_KINDS, // 0011, BD-159
   'cod_settlements.status': COD_SETTLEMENT_STATUSES,
   'delivery_assignments.status': ASSIGNMENT_STATUSES,
   'delivery_zones.zone_type': ZONE_TYPES,

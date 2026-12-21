@@ -167,6 +167,11 @@ export const ADDENDUM_ROUTES: readonly AddendumRouteDef[] = [
   { id: 'A-29', method: 'POST', path: '/api/admin/menu/reprice', decision: 'BD-08.15', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'CLASS_A', rateLimit: '10/m/user' },
   // The festival on show now on the customer menu (owner 2026-12-19/21, BD-158): look only, no money
   { id: 'A-30', method: 'GET', path: '/api/menu/festival', decision: 'BD-08.16', auth: 'Public', roles: [], idempotency: 'NONE', rateLimit: '120/m/IP' },
+  // Coupon codes (owner 2026-12-21, BD-159): check a code on a checkout, and the Admin list/create/change
+  { id: 'A-31', method: 'POST', path: '/api/checkout/sessions/:sid/coupon', decision: 'BD-08.17', auth: 'Public (session id)', roles: [], idempotency: 'NONE', rateLimit: '10/m/IP' },
+  { id: 'A-32', method: 'GET', path: '/api/admin/coupons', decision: 'BD-08.17', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '60/m/user' },
+  { id: 'A-33', method: 'POST', path: '/api/admin/coupons', decision: 'BD-08.17', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
+  { id: 'A-34', method: 'PATCH', path: '/api/admin/coupons/:id', decision: 'BD-08.17', auth: 'ADMIN', roles: ['ADMIN'], idempotency: 'NONE', rateLimit: '20/m/user' },
 ];
 
 /** G4: events on #28 /transition that require ADMIN regardless of the route's role list. */

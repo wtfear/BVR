@@ -54,6 +54,8 @@ export const ERROR_CATALOG = {
   INTERNAL_ERROR: { http: 500, retryable: false, message: "Something went wrong on our side. Please try again." },
   // BD-60: a JSON route called with another Content-Type (UNSUPPORTED_MEDIA_TYPE keeps its WebP copy for #63).
   UNSUPPORTED_CONTENT_TYPE: { http: 415, retryable: false, message: "Requests must be sent as JSON." },
+  // BD-159 (owner 2026-12-21): a coupon code that cannot be used on this order; details.reason says why.
+  COUPON_NOT_VALID: { http: 422, retryable: false, message: "This coupon can't be used on this order." },
 } as const satisfies Record<string, { http: number; retryable: boolean; message: string }>;
 
 export type ErrorCode = keyof typeof ERROR_CATALOG;

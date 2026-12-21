@@ -40,10 +40,12 @@ export interface CashHandoverLedger {
 
 export interface CheckoutSessions {
   cart_snapshot_json: Generated<Json>;
+  coupon_id: string | null;
   created_at: Generated<Timestamp>;
   customer_phone_e164: string | null;
   delivery_addr_json: Json | null;
   delivery_fee_paise: Generated<number>;
+  discount_paise: Generated<number>;
   expires_at: Timestamp;
   gst_mode: string | null;
   gst_paise: Generated<number>;
@@ -78,6 +80,34 @@ export interface CodVerificationOtps {
   otp_hash: string;
   otp_salt: string;
   phone_e164: string;
+}
+
+export interface CouponRedemptions {
+  checkout_session_id: string;
+  coupon_id: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  discount_paise: number;
+  id: string;
+}
+
+export interface Coupons {
+  amount_paise: number | null;
+  code: string;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  enabled: Generated<boolean>;
+  ends_at: Timestamp;
+  first_order_only: Generated<boolean>;
+  id: string;
+  kind: string;
+  max_discount_paise: number | null;
+  min_subtotal_paise: Generated<number>;
+  per_phone_limit: Generated<number>;
+  percent_bps: number | null;
+  starts_at: Timestamp;
+  total_limit: number | null;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Customers {
@@ -250,6 +280,7 @@ export interface Orders {
   cancel_verbal_confirmed_at: Timestamp | null;
   cgst_paise: Generated<number>;
   checkout_session_id: string;
+  coupon_code: string | null;
   created_at: Generated<Timestamp>;
   customer_id: string;
   customer_name: string;
@@ -257,6 +288,7 @@ export interface Orders {
   delivered_at: Timestamp | null;
   delivery_address_json: Json;
   delivery_fee_paise: Generated<number>;
+  discount_paise: Generated<number>;
   display_code: string;
   estimated_delivery_min: number | null;
   exception_reasons: Generated<string[]>;
@@ -470,6 +502,8 @@ export interface DB {
   checkout_sessions: CheckoutSessions;
   cod_settlements: CodSettlements;
   cod_verification_otps: CodVerificationOtps;
+  coupon_redemptions: CouponRedemptions;
+  coupons: Coupons;
   customer_sessions: CustomerSessions;
   customers: Customers;
   daily_order_stats: DailyOrderStats;

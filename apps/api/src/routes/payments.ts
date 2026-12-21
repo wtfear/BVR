@@ -7,11 +7,11 @@
 // again for a replay). Caller facts are computed from rows; the executor re-checks everything under lock.
 import { sql, type DB, type Kysely } from '@bvr/db';
 import {
-  AttemptIdParamsSchema, CodBodySchema, CodOtpBodySchema, EmptyBodySchema, MenuVersionBodySchema, SessionIdParamsSchema,
+  AttemptIdParamsSchema, CodBodySchema, CodOtpBodySchema, EmptyBodySchema, MenuVersionBodySchema, CouponCheckBodySchema, normalizeCouponCode, PrepaidBodySchema, SessionIdParamsSchema,
   type CodInitResponse, type DoorstepCheckout, type ErrorCode,
 } from '@bvr/contracts';
 import {
-  executeCommandInTx, extendCheckoutForClassB, GatewayError, regenerateStatusToken, runClassB, STORE_OPEN_FOR_CHECKOUT,
+  checkCoupon, executeCommandInTx, extendCheckoutForClassB, GatewayError, regenerateStatusToken, runClassB, STORE_OPEN_FOR_CHECKOUT,
   type Command, type ExecResult, type Facts, type PricingBreakdown, type TxCtx,
 } from '@bvr/fsm';
 import type { Registry } from '../registry.js';
@@ -26,7 +26,7 @@ import { custSessPhone, mintOrderSess, orderSessCheckout, orderSessMinter } from
 type Exec = Kysely<DB>;
 interface Sess {
   status: string; expired: boolean; zone_id: string | null; menu_version: number; cart_snapshot_json: unknown;
-  customer_phone_e164: string | null; total_paise: number | null;
+  customer_phone_e164: string | null; total_paise: number | null; discount_paise: number;
 }
 /** What a Class B answer stores: the HTTP answer and the ngr_order_sess row ref for a replay's fresh cookie. */
 interface Stored { a: HttpAnswer; ref?: string }
@@ -40,7 +40,7 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
 
   async function load(x: Exec, sid: string): Promise<Sess | undefined> {
     return (await sql<Sess>`
-      SELECT status, expires_at <= now() AS expired, zone_id::text AS zone_id, menu_version, cart_snapshot_json, customer_phone_e164, total_paise
+      SELECT status, expires_at <= now() AS expired, zone_id::text AS zone_id, menu_version, cart_snapshot_json, customer_phone_e164, total_paise, discount_paise
         FROM checkout_sessions WHERE id = ${sid}::uuid`.execute(x)).rows[0];
   }
   async function live(x: Exec, sid: string): Promise<Sess> {
@@ -62,17 +62,43 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
    * the body's version is the session's, the session's is the live one, and the session zone is still active and
    * was not edited after the boundary check passed (delivery_zones.updated_at vs the PAYMENT_METHOD event).
    */
-  async function selection(x: Exec, sid: string, s: Sess, bodyMv: number): Promise<{ facts: Facts; pricing: PricingBreakdown }> {
+  async function selection(x: Exec, sid: string, s: Sess, bodyMv: number, couponCode?: string): Promise<{ facts: Facts; pricing: PricingBreakdown }> {
     await stock(x, s);
     const zone = s.zone_id ? await zoneById(x, s.zone_id) : undefined;
     if (!zone) throw new ApiError('PRICE_OR_ZONE_CHANGED', { details: { reason: 'ZONE_INACTIVE' } });
-    const p = await priceLines(x, lines(s), zoneFees(zone));
+    const discount = couponCode === undefined ? 0 : (await couponFor(x, sid, s, couponCode, true)).discountPaise;
+    const p = await priceLines(x, lines(s), zoneFees(zone), discount);
     if (!p.ok) throw new ApiError(p.code, { details: p.details });
     const checked = (await sql<{ zone_ok: boolean }>`
       SELECT (SELECT updated_at FROM delivery_zones WHERE id = ${zone.id}::uuid) <= max(created_at) AS zone_ok
         FROM order_state_events WHERE aggregate = 'checkout' AND aggregate_id = ${sid}::uuid AND from_status = 'ADDRESS_CHECK' AND to_status = 'PAYMENT_METHOD'`.execute(x)).rows[0];
     const fresh = bodyMv === s.menu_version && s.menu_version === (await currentMenuVersion(x)) && checked?.zone_ok === true;
     return { facts: { ...(await baseFacts(x, p.breakdown.total_paise)), menuAndZoneCurrent: fresh }, pricing: p.breakdown };
+  }
+  /**
+   * BD-159: the coupon for this session, or COUPON_NOT_VALID with the reason (and the shortfall for BELOW_MINIMUM).
+   * Read without a lock: the SELECT_PREPAID effect checks again with the coupon row locked and reserves the use.
+   */
+  async function couponFor(x: Exec, sid: string, s: Sess, raw: string, prepaid: boolean): Promise<{ code: string; discountPaise: number }> {
+    const code = normalizeCouponCode(raw);
+    if (code === null) throw new ApiError('COUPON_NOT_VALID', { details: { reason: 'NOT_FOUND' } });
+    const customerId = s.customer_phone_e164 === null ? null
+      : (await sql<{ id: string }>`SELECT id::text AS id FROM customers WHERE phone_e164 = ${s.customer_phone_e164}`.execute(x)).rows[0]?.id ?? null;
+    const subtotal = lines(s).reduce((sum, l) => sum + l.unit_price_paise * l.qty, 0);
+    const v = await checkCoupon(x, { code, sessionId: sid, customerId, subtotalPaise: subtotal, nowMs: deps.now(), prepaid });
+    if (!v.ok) throw new ApiError('COUPON_NOT_VALID', { details: { reason: v.reason, ...(v.details ?? {}) } });
+    return { code: v.code, discountPaise: v.discountPaise };
+  }
+  /** A-31 (BD-08.17): the price this session would pay online with the code; nothing is held. */
+  async function couponPreview(sid: string, raw: string): Promise<{ code: string; discount_paise: number; pricing: PricingBreakdown }> {
+    const s = await live(db, sid);
+    if (s.status !== 'PAYMENT_METHOD' && s.status !== 'COD_OTP_PENDING') throw new ApiError('COUPON_NOT_VALID', { details: { reason: 'DETAILS_FIRST' } });
+    const c = await couponFor(db, sid, s, raw, true);
+    const zone = s.zone_id ? await zoneById(db, s.zone_id) : undefined;
+    if (!zone) throw new ApiError('PRICE_OR_ZONE_CHANGED', { details: { reason: 'ZONE_INACTIVE' } });
+    const p = await priceLines(db, lines(s), zoneFees(zone), c.discountPaise);
+    if (!p.ok) throw new ApiError(p.code, { details: p.details });
+    return { code: c.code, discount_paise: c.discountPaise, pricing: p.breakdown };
   }
   async function baseFacts(x: Exec, totalPaise: number): Promise<Facts> {
     const lim = await codLimits(x);
@@ -161,7 +187,8 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
   function prepaidHandler(retry: boolean) {
     return async (req: Parameters<typeof claimFor>[0], reply: Parameters<typeof sendOut>[0]) => {
       const { sid } = SessionIdParamsSchema.parse(req.params);
-      const body = MenuVersionBodySchema.parse(req.body);
+      const body = retry ? { ...MenuVersionBodySchema.parse(req.body), coupon_code: undefined } : PrepaidBodySchema.parse(req.body);
+      const couponCode: string | undefined = body.coupon_code;
       const claim = claimFor(req);
       await live(db, sid);
       let fresh: { value: string } | null = null;
@@ -186,8 +213,9 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
             }
             cmd = { machine: 'checkout', id: sid, event: 'RETRY_PREPAID', actor: 'CUSTOMER', facts };
           } else {
-            const sel = await selection(tx.trx, sid, s, body.menu_version);
-            cmd = { machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: sel.facts, data: { pricing: sel.pricing } };
+            const sel = await selection(tx.trx, sid, s, body.menu_version, couponCode);
+            const coupon = couponCode === undefined ? {} : { coupon: { code: normalizeCouponCode(couponCode)! } };
+            cmd = { machine: 'checkout', id: sid, event: 'SELECT_PREPAID', actor: 'CUSTOMER', facts: sel.facts, data: { pricing: sel.pricing, ...coupon } };
           }
           const r = await execInTx(db, tx, bridge.exec, cmd);
           if (r.refused || r.respond) return { kind: 'answer', answer: resultToHttp(r, { status: 0, body: null }) };
@@ -240,6 +268,10 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
       return sendOut(reply, fromAnswer(st.a, res.replayed, cookies));
     };
   }
+  routes.register('A-31', { handler: async (req) => {
+    const { sid } = SessionIdParamsSchema.parse(req.params);
+    return couponPreview(sid, CouponCheckBodySchema.parse(req.body).code);
+  } });
   routes.register(7, { handler: prepaidHandler(false) });
   routes.register(8, { handler: prepaidHandler(true) });
 
@@ -315,6 +347,8 @@ export function registerPaymentRoutes(routes: Registry, deps: { db: Kysely<DB>; 
           return { answer: ERR('VERSION_CONFLICT', cur.status), terminate: [] };
         }
         await stock(tx.trx, cur);
+        // BD-159 c: the frozen price holds a coupon, and coupons are for online payment only
+        if (cur.discount_paise > 0) throw new ApiError('COUPON_NOT_VALID', { details: { reason: 'ONLINE_ONLY' } });
         const facts: Facts = { ...(await baseFacts(tx.trx, await frozenTotal(cur))), custSessionBound: bound };
         const r = await execInTx(db, tx, bridge.exec, { machine: 'checkout', id: sid, event: bound ? 'SWITCH_TO_COD_VERIFIED' : 'SWITCH_TO_COD_UNVERIFIED', actor: 'CUSTOMER', facts });
         const ids = r.externals.filter((e) => e.call === 'CF_TERMINATE').map((e) => e.id);

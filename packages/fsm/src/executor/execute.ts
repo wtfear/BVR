@@ -16,6 +16,7 @@ import { InvariantViolation, E164_IN, UUID_RE } from '../effects/common.js';
 import { allocateDisplayCode, assertAssignableRider, createCodSettlement, createRefundDue, recordCashPendingHandover, setCashLedgerStatus } from '../effects/ledgers.js';
 import { enqueueWa, type Wa2Reason, type WaInput } from '../effects/outbox.js';
 import { customerOf, queueSlip } from '../effects/print.js';
+import { checkCoupon, setRedemption } from '../effects/coupons.js';
 import { noteHoldsCustomerData } from '../pure/kotPrivacy.js';
 import { sanitizeFreeText } from '../pure/sanitize.js';
 import { attemptExpiryMin, reconStepsMin } from '../pure/paymentTimers.js';
@@ -236,8 +237,9 @@ async function finishCreate(run: Run, m: ExecMachine, id: string, to: string, ac
 }
 
 async function insertOrder(run: Run, sessionId: string, mode: PaymentMode, status: string): Promise<string> {
-  const s = (await sql<{ customer_phone_e164: string | null; delivery_addr_json: Record<string, unknown> | null; cart_snapshot_json: unknown; subtotal_paise: number | null; packaging_fee_paise: number | null; delivery_fee_paise: number | null; gst_paise: number | null; round_off_paise: number | null; total_paise: number | null; special_instructions: string | null; gst_mode: GstMode | null }>`
-    SELECT customer_phone_e164, delivery_addr_json, cart_snapshot_json, subtotal_paise, packaging_fee_paise, delivery_fee_paise, gst_paise, round_off_paise, total_paise, special_instructions, gst_mode
+  const s = (await sql<{ customer_phone_e164: string | null; delivery_addr_json: Record<string, unknown> | null; cart_snapshot_json: unknown; subtotal_paise: number | null; packaging_fee_paise: number | null; delivery_fee_paise: number | null; gst_paise: number | null; round_off_paise: number | null; total_paise: number | null; special_instructions: string | null; gst_mode: GstMode | null; discount_paise: number; coupon_code: string | null }>`
+    SELECT customer_phone_e164, delivery_addr_json, cart_snapshot_json, subtotal_paise, packaging_fee_paise, delivery_fee_paise, gst_paise, round_off_paise, total_paise, special_instructions, gst_mode,
+           discount_paise, (SELECT code FROM coupons WHERE id = checkout_sessions.coupon_id) AS coupon_code
       FROM checkout_sessions WHERE id = ${sessionId}::uuid`.execute(run.tx.trx)).rows[0];
   if (!s || s.customer_phone_e164 === null || s.delivery_addr_json === null) throw new InvariantViolation('ORDER_FROM_INCOMPLETE_SESSION', 'details not submitted');
   if (s.total_paise === null || s.subtotal_paise === null || s.gst_paise === null || s.round_off_paise === null) throw new InvariantViolation('ORDER_FROM_INCOMPLETE_SESSION', 'pricing not frozen');
@@ -259,11 +261,11 @@ async function insertOrder(run: Run, sessionId: string, mode: PaymentMode, statu
   await sql`
     INSERT INTO orders (id, display_code, area_tag, checkout_session_id, status_token, customer_id, customer_name, customer_phone_e164, delivery_address_json,
                         items_snapshot_json, total_paise, payment_mode, status, exception_reasons, subtotal_paise, packaging_fee_paise, delivery_fee_paise,
-                        taxable_value_paise, cgst_paise, sgst_paise, round_off_paise, gst_mode, special_instructions)
+                        taxable_value_paise, cgst_paise, sgst_paise, round_off_paise, gst_mode, special_instructions, discount_paise, coupon_code)
     VALUES (${id}::uuid, ${displayCode}, ${areaTag}, ${sessionId}::uuid, ${hash}, ${c.id}::uuid, ${c.name}, ${s.customer_phone_e164}, ${JSON.stringify(s.delivery_addr_json)}::jsonb,
             ${JSON.stringify(s.cart_snapshot_json ?? [])}::jsonb, ${s.total_paise}, ${mode}, ${status},
             ${status === 'EXCEPTION_REVIEW' ? exceptionList(run) : []}::text[], ${s.subtotal_paise}, ${s.packaging_fee_paise ?? 0}, ${s.delivery_fee_paise ?? 0},
-            ${taxable}, ${cgst}, ${sgst}, ${s.round_off_paise}, ${gstMode}, ${s.special_instructions})`.execute(run.tx.trx);
+            ${taxable}, ${cgst}, ${sgst}, ${s.round_off_paise}, ${gstMode}, ${s.special_instructions}, ${s.discount_paise}, ${s.coupon_code})`.execute(run.tx.trx);
   run.tx.locks.adopt('orders', [id]);
   return id;
 }
@@ -562,15 +564,31 @@ async function setField(run: Run, m: ExecMachine, id: string, field: string, val
                   WHERE id = ${id}::uuid`.execute(t);
       } else {
         const p = d.pricing;
-        const ints = p && [p.subtotal_paise, p.packaging_fee_paise, p.delivery_fee_paise, p.taxable_value_paise, p.cgst_paise, p.sgst_paise, p.total_paise].every((n) => Number.isSafeInteger(n) && n >= 0);
+        const ints = p && [p.subtotal_paise, p.discount_paise ?? 0, p.packaging_fee_paise, p.delivery_fee_paise, p.taxable_value_paise, p.cgst_paise, p.sgst_paise, p.total_paise].every((n) => Number.isSafeInteger(n) && n >= 0);
         if (!p || !ints || !Number.isSafeInteger(p.round_off_paise) || p.total_paise <= 0 || p.subtotal_paise <= 0
           || p.taxable_value_paise + p.cgst_paise + p.sgst_paise + p.round_off_paise !== p.total_paise) {
           throw new GatewayError('VALIDATION_ERROR', { detail: 'PRICING' });
         }
         if (!GST_MODES.includes(p.gst_mode)) throw new GatewayError('VALIDATION_ERROR', { detail: 'PRICING' });
+        // BD-159 f: the coupon is checked again with its row locked (rank 2c) and the use reserved with the price
+        const discount = p.discount_paise ?? 0;
+        let couponId: string | null = null;
+        if (d.coupon !== undefined) {
+          const cust = (await sql<{ id: string }>`SELECT c.id::text AS id FROM checkout_sessions s JOIN customers c ON c.phone_e164 = s.customer_phone_e164
+                                                  WHERE s.id = ${id}::uuid`.execute(t)).rows[0]?.id ?? null;
+          const v = await checkCoupon(t, { code: d.coupon.code, sessionId: id, customerId: cust, subtotalPaise: p.subtotal_paise, nowMs: run.env.nowMs, prepaid: run.env.event === 'SELECT_PREPAID', lock: run.tx });
+          if (!v.ok) throw new GatewayError('COUPON_NOT_VALID', { detail: v.reason });
+          if (v.discountPaise !== discount || cust === null) throw new GatewayError('PRICE_OR_ZONE_CHANGED', { detail: 'COUPON_CHANGED' });
+          await setRedemption(run.tx, id, { couponId: v.couponId, customerId: cust, discountPaise: v.discountPaise });
+          couponId = v.couponId;
+        } else {
+          if (discount !== 0) throw new GatewayError('VALIDATION_ERROR', { detail: 'PRICING' });
+          await setRedemption(run.tx, id, null);
+        }
         // BD-140: the GST mode is frozen with the amounts, so the order keeps the mode it was priced with
         await sql`UPDATE checkout_sessions SET subtotal_paise = ${p.subtotal_paise}, packaging_fee_paise = ${p.packaging_fee_paise}, delivery_fee_paise = ${p.delivery_fee_paise},
-                    gst_paise = ${p.cgst_paise + p.sgst_paise}, round_off_paise = ${p.round_off_paise}, total_paise = ${p.total_paise}, gst_mode = ${p.gst_mode} WHERE id = ${id}::uuid`.execute(t);
+                    gst_paise = ${p.cgst_paise + p.sgst_paise}, round_off_paise = ${p.round_off_paise}, total_paise = ${p.total_paise}, gst_mode = ${p.gst_mode},
+                    discount_paise = ${discount}, coupon_id = ${couponId}::uuid WHERE id = ${id}::uuid`.execute(t);
       }
       return;
     case 'checkout.customers.dpdp_consent_at': {

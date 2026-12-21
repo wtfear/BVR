@@ -142,6 +142,7 @@ const TE_ERROR_COPY: Record<Exclude<ErrorCode, StaffOnlyErrorCode>, string> = {
   SERVICE_UNAVAILABLE: 'సేవ తాత్కాలికంగా అందుబాటులో లేదు. కొద్దిసేపటి తర్వాత ప్రయత్నించండి.',
   INVALID_STATE_TRANSITION: 'ఆర్డర్ ప్రస్తుత స్థితిలో ఈ చర్య చేయలేరు.',
   INTERNAL_ERROR: 'మా వైపు ఏదో లోపం జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి.',
+  COUPON_NOT_VALID: 'ఈ కూపన్ ఈ ఆర్డర్‌కు వర్తించదు.', // BD-159
 };
 
 /** The API's English for this code is written for the rider; a customer types their own WhatsApp code (BD-132). */

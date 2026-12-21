@@ -8,6 +8,7 @@ import { PAYMENT_MODES, PUBLIC_STAGES } from './enums.js';
 // ---- API §5, verbatim (z.string().uuid()/datetime() kept as written; zod 4 still supports them).
 export const PricingBreakdownSchema = z.object({
   subtotal_paise: z.number().int().nonnegative(),
+  discount_paise: z.number().int().nonnegative().optional(), // BD-159: coupon on the food; absent on rows priced before 0011
   packaging_fee_paise: z.number().int().nonnegative(),
   delivery_fee_paise: z.number().int().nonnegative(),
   taxable_value_paise: z.number().int().nonnegative(),
