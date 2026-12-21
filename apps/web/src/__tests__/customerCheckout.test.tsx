@@ -770,3 +770,36 @@ describe('a note for one dish', () => {
     expect(await screen.findByLabelText('Note for Chicken Dum Biryani')).toHaveValue('no onion');
   });
 });
+
+// BD-160 (owner 2026-12-21): a dish price cut is for online payment only. The cart shows one "Dish offers (pay
+// online)" line and the online total beside the cash Grand Total; without an offer neither line appears.
+describe('dish offers in the cart', () => {
+  afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); });
+  const showCart = (summary: Record<string, unknown>) => {
+    window.history.replaceState({}, '', '/checkout');
+    seedCart(25000, 2);
+    writeStoredSessionId(SID_1);
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') return Promise.resolve({ zones: [] });
+      return Promise.reject(new ApiClientError(401, 'UNAUTHORIZED', 'no session'));
+    });
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({ session_id: SID_1, menu_version: 9, lines: [], ...summary });
+    render(<I18nProvider><CustomerCartProvider><CheckoutPage /></CustomerCartProvider></I18nProvider>);
+    return screen.findByRole('region', { name: 'Pricing breakdown' });
+  };
+
+  it('shows the cut and the online total next to the cash total', async () => {
+    const bill = await showCart({ pricing: makePricing(50000), online_pricing: { ...makePricing(40000, 50000), offer_discount_paise: 10000 } });
+    await waitFor(() => expect(bill).toHaveTextContent('Grand Total₹500'));
+    const offers = screen.getByTestId('dish-offers');
+    expect(offers).toHaveTextContent('Dish offers (pay online)−₹100');
+    expect(offers).toHaveTextContent('Pay online₹400');
+  });
+
+  it('no offer, no line', async () => {
+    const bill = await showCart({ pricing: makePricing(50000) });
+    await waitFor(() => expect(bill).toHaveTextContent('Grand Total₹500'));
+    expect(screen.queryByTestId('dish-offers')).toBeNull();
+  });
+});

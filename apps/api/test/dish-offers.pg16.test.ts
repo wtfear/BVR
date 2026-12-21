@@ -179,7 +179,8 @@ describe('dish price cuts through checkout (BD-160)', () => {
     expect(AdminCouponSchema.parse(made.json())).toMatchObject({ applies_to: 'DISHES', dishes: [{ menu_item_id: biryani, variant_id: full }] });
 
     const none = await toPayment([{ variant_id: other, qty: Math.ceil(20000 / otherPrice) }]);
-    expect(err(await post(h, 'POST', `/api/checkout/sessions/${none.sid}/coupon`, { code: 'DISH30' }))).toMatchObject({ code: 'COUPON_NOT_VALID', details: { reason: 'NOT_FOR_THESE_DISHES' } });
+    expect(err(await post(h, 'POST', `/api/checkout/sessions/${none.sid}/coupon`, { code: 'DISH30' }))).toMatchObject({ code: 'COUPON_NOT_VALID',
+      details: { reason: 'NOT_FOR_THESE_DISHES', dishes: [{ name: 'Chicken Dum Biryani', portion: 'Full' }] } });
     expect(err(await prepaid(none, 'DISH30')).details?.reason).toBe('NOT_FOR_THESE_DISHES');
 
     const s = await toPayment([{ variant_id: full, qty: 3 }, { variant_id: other, qty: 1 }]); // ₹30 × 3 plates = ₹90, capped at ₹50

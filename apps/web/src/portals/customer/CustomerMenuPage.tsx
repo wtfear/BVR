@@ -25,6 +25,7 @@ import { choice, ctl, QtyStepper, TAP } from './controls';
 import { CUSTOMER_COPY } from './copy';
 import { toCartEntry, useCustomerCart } from './CustomerCartContext';
 import { DishPhoto } from './DishPhoto';
+import { OfferNote, PlatePrice } from './dishOffer';
 import {
   formatApiError,
   formatInr,
@@ -533,6 +534,7 @@ export function CustomerMenuPage() {
                             <p className="m-0 pt-0.5 text-sm font-bold text-dark-espresso tabular-nums">
                               {getItemPriceDisplay(item)}
                             </p>
+                            <OfferNote item={item} locale={locale} />
                           </div>
 
                           {/* 88x88px photo; a one-portion dish has its order button below it */}
@@ -576,7 +578,7 @@ export function CustomerMenuPage() {
                                     >
                                       <span>{pickText(variant.label, variant.label_te)}</span>{' '}
                                       <span>
-                                        {formatInr(variant.price_paise)}
+                                        <PlatePrice variant={variant} />
                                         {vQty > 0 ? ` (${vQty})` : ''}
                                       </span>
                                     </button>
@@ -596,7 +598,7 @@ export function CustomerMenuPage() {
                                 {activeVariant ? (
                                   <span className="text-rust-brown">
                                     {pickText(activeVariant.label, activeVariant.label_te)}{' '}
-                                    {formatInr(activeVariant.price_paise)}
+                                    <PlatePrice variant={activeVariant} />
                                     {totalItemQty > 0 ? ` (${totalItemQty})` : ''}
                                   </span>
                                 ) : null}

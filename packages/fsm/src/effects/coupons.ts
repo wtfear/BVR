@@ -16,7 +16,9 @@ interface CouponRow {
 }
 export type CouponVerdict =
   | { ok: true; couponId: string; code: string; discountPaise: number }
-  | { ok: false; reason: CouponRefusal; details?: Record<string, number> };
+  | { ok: false; reason: CouponRefusal; details?: Record<string, number | CouponDishName[]> };
+/** BD-160: a chosen dish named for the refusal (portion null = any portion). */
+export interface CouponDishName { name: string; name_te: string | null; portion: string | null; portion_te: string | null }
 
 /** BD-159 f: a redemption row r (joined to its session s and order o) that still counts as a use. */
 const COUNTS = sql`CASE WHEN o.id IS NULL THEN s.status <> 'ABANDONED' AND s.expires_at > now()
@@ -70,12 +72,18 @@ export async function checkCoupon(x: Kysely<DB>, o: { code: string; sessionId: s
   let d;
   if (c.applies_to === 'DISHES') {
     // BD-160 c: money off each plate of the chosen dishes (any portion when variant_id is null), after its cut
-    const dishes = (await sql<{ item: string; variant: string | null }>`
-      SELECT menu_item_id::text AS item, variant_id::text AS variant FROM coupon_dishes WHERE coupon_id = ${c.id}::uuid`.execute(x)).rows;
+    const dishes = (await sql<{ item: string; variant: string | null } & CouponDishName>`
+      SELECT d.menu_item_id::text AS item, d.variant_id::text AS variant, i.name, i.name_te, v.label AS portion, v.label_te AS portion_te
+        FROM coupon_dishes d JOIN menu_items i ON i.id = d.menu_item_id LEFT JOIN menu_item_variants v ON v.id = d.variant_id
+       WHERE d.coupon_id = ${c.id}::uuid ORDER BY i.name, v.label NULLS FIRST`.execute(x)).rows;
     const lines = o.cart?.lines ?? [];
     const plates = lines.flatMap((l, i) => dishes.some((k) => k.item === l.itemId && (k.variant === null || k.variant === l.variantId))
       ? (o.cart?.cuts[i]?.plates ?? [{ unitPricePaise: l.unitPricePaise, qty: l.qty }]) : []);
     d = dishCouponDiscountPaise(rule, { subtotalPaise: o.subtotalPaise, alreadyOffPaise: offerPaise, plates });
+    if (!d.ok && d.reason === 'NOT_FOR_THESE_DISHES') {
+      // the checkout names the dishes to add ("This code is for Chicken Biryani")
+      return { ok: false, reason: d.reason, details: { dishes: dishes.slice(0, 10).map(({ name, name_te, portion, portion_te }) => ({ name, name_te, portion, portion_te })) } };
+    }
   } else d = couponDiscountPaise(rule, o.subtotalPaise, offerPaise);
   if (!d.ok) {
     if (d.reason === 'BELOW_MINIMUM') return { ok: false, reason: 'BELOW_MINIMUM', details: { minimum_paise: c.min_subtotal_paise, shortfall_paise: d.shortfallPaise } };

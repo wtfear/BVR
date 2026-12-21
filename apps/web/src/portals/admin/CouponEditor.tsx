@@ -1,32 +1,29 @@
 // Admin → Menu → Offers (BD-159, owner 2026-12-21): coupon codes customers type at checkout when paying online.
 // ₹ off or % off (with a most-it-takes-off cap), on food only, from a minimum food amount, between IST dates, with
 // limits. A code is never deleted (old bills name it): switch it off. The server checks every rule again (A-33/A-34).
-import { useEffect, useState, type FormEvent } from 'react';
+// BD-160: the window has two tabs, Dish price cuts (DishOfferEditor) and Codes; a code may be for chosen dishes only.
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ApiClientError, apiClient } from '../../api/client';
 import { friendlyError } from '../../api/friendlyError';
-import type { AdminCoupon, AdminCouponList } from '../../api/types';
+import type { AdminCoupon, AdminCouponList, AdminMenuResponse } from '../../api/types';
 import { btn, Check, Choices, Field, inputClass, Modal } from '../../components/staff/ui';
 import { ErrorBanner } from '../../components/ui/StatePrimitives';
+import { DishOfferPanel } from './DishOfferEditor';
+import { DAY, DishPicker, dishesOf, dishName, istIso, istLocal, istText, KINDS, rs, tomorrowIst } from './offerShared';
 
 type Kind = AdminCoupon['kind'];
 interface Draft {
   id: string | null; code: string; kind: Kind; rupees: string; percent: string; cap: string; min: string; starts: string; ends: string;
   total: string; perPhone: string; firstOnly: boolean; enabled: boolean;
-  /** BD-160: kept as loaded until the form gets its dish picker (6b); a new code is for all food. */
+  /** BD-160: all food, or the chosen dishes (money off each of their plates). */
   scope: Pick<AdminCoupon, 'applies_to' | 'dishes'>;
 }
 type Body = Omit<AdminCoupon, 'id' | 'used_count' | 'created_at'>;
 
-const IST = 5.5 * 3_600_000;
-const DAY = 86_400_000;
-const istLocal = (ms: number) => new Date(ms + IST).toISOString().slice(0, 16);
-const istIso = (local: string) => `${local}:00+05:30`;
-const istText = (iso: string) => istLocal(Date.parse(iso)).replace('T', ' ');
-const rs = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
-const KINDS = [['FLAT', '₹ off'], ['PERCENT', '% off']] as const;
+const SCOPES = [['ALL_FOOD', 'All food'], ['DISHES', 'Chosen dishes']] as const;
 
 function fresh(now: number): Draft {
-  const start = Date.parse(`${istLocal(now).slice(0, 10)}T00:00:00+05:30`) + DAY;
+  const start = tomorrowIst(now);
   return { id: null, code: '', kind: 'FLAT', rupees: '', percent: '', cap: '', min: '0', starts: istLocal(start), ends: istLocal(start + 7 * DAY), total: '', perPhone: '1', firstOnly: false, enabled: true, scope: { applies_to: 'ALL_FOOD', dishes: [] } };
 }
 const toDraft = (c: AdminCoupon): Draft => ({
@@ -50,8 +47,9 @@ function check(d: Draft): string | Body {
   if (d.kind === 'PERCENT') {
     if (!/^\d{1,2}$/.test(d.percent.trim()) || Number(d.percent) < 1 || Number(d.percent) > 90) return 'Type a percent from 1 to 90.';
     percentBps = Number(d.percent) * 100;
-    if (cap === undefined || cap === 0) return 'Type the most it can take off in whole rupees, or leave it empty.';
   }
+  if ((d.kind === 'PERCENT' || d.scope.applies_to === 'DISHES') && (cap === undefined || cap === 0)) return 'Type the most it can take off in whole rupees, or leave it empty.';
+  if (d.scope.applies_to === 'DISHES' && d.scope.dishes.length === 0) return 'Pick at least one dish, or choose All food.';
   if (min === undefined) return 'Type the minimum food in whole rupees.';
   if (!(Date.parse(istIso(d.ends)) > Date.parse(istIso(d.starts)))) return 'The end must be after the start.';
   if (d.total.trim() !== '' && !/^[1-9]\d{0,4}$/.test(d.total.trim())) return 'Uses in total must be a whole number, or empty for no limit.';
@@ -59,17 +57,34 @@ function check(d: Draft): string | Body {
   return {
     code, kind: d.kind, amount_paise: d.kind === 'FLAT' ? amount! : null, percent_bps: percentBps, max_discount_paise: d.kind === 'PERCENT' || d.scope.applies_to === 'DISHES' ? cap ?? null : null,
     min_subtotal_paise: min ?? 0, starts_at: istIso(d.starts), ends_at: istIso(d.ends), total_limit: d.total.trim() === '' ? null : Number(d.total),
-    per_phone_limit: Number(d.perPhone), first_order_only: d.firstOnly, enabled: d.enabled, ...d.scope,
+    per_phone_limit: Number(d.perPhone), first_order_only: d.firstOnly, enabled: d.enabled,
+    applies_to: d.scope.applies_to, dishes: d.scope.applies_to === 'DISHES' ? d.scope.dishes : [],
   };
 }
 function saveError(err: unknown): string {
   if (err instanceof ApiClientError && err.code === 'VALIDATION_ERROR' && err.details?.reason === 'CODE_TAKEN') return 'That code already exists. Pick another one.';
+  if (err instanceof ApiClientError && err.code === 'VALIDATION_ERROR' && err.details?.reason === 'UNKNOWN_DISH') return 'A chosen dish is no longer on the menu. Pick again.';
   if (err instanceof ApiClientError && err.code === 'VALIDATION_ERROR') return 'Could not save. Check the amounts and the dates.';
   return friendlyError(err).message;
 }
 const gives = (c: AdminCoupon) => `${c.kind === 'FLAT' ? `${rs(c.amount_paise ?? 0)} off` : `${(c.percent_bps ?? 0) / 100}% off${c.max_discount_paise ? ` (up to ${rs(c.max_discount_paise)})` : ''}`} food${c.min_subtotal_paise > 0 ? ` from ${rs(c.min_subtotal_paise)}` : ''}`;
 
-export function CouponDialog({ onClose, now = Date.now }: { onClose: (said?: string) => void; now?: () => number }) {
+export function CouponDialog({ onClose, now = Date.now, menu }: { onClose: (said?: string) => void; now?: () => number; menu?: AdminMenuResponse | null }) {
+  const [tab, setTab] = useState<'cuts' | 'codes'>('cuts');
+  return (
+    <Modal title="Offers" subtitle="Online payment only. Offers take money off the food; delivery and packing stay." onClose={() => onClose()} maxWidthClass="max-w-2xl">
+      <div role="tablist" aria-label="Kind of offer" className="mb-3 flex gap-2">
+        {([['cuts', 'Dish price cuts'], ['codes', 'Codes']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={tab === k ? btn.primary : btn.secondary}>{label}</button>
+        ))}
+      </div>
+      {tab === 'cuts' ? <DishOfferPanel menu={menu} now={now} /> : <CouponPanel now={now} menu={menu} />}
+    </Modal>
+  );
+}
+
+function CouponPanel({ now, menu }: { now: () => number; menu: AdminMenuResponse | null | undefined }) {
+  const dishes = useMemo(() => dishesOf(menu), [menu]);
   const [list, setList] = useState<AdminCoupon[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,8 +122,8 @@ export function CouponDialog({ onClose, now = Date.now }: { onClose: (said?: str
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
 
   return (
-    <Modal title="Offers: coupon codes" subtitle="Customers type a code at checkout when paying online. It takes money off the food only; delivery and packing stay." onClose={() => onClose()} maxWidthClass="max-w-2xl">
       <div className="space-y-3">
+        <p className="m-0 text-[13px] text-muted-ink">Customers type a code at checkout when paying online.</p>
         {error ? <ErrorBanner message={error} /> : null}
         {list === null ? <p className="text-sm text-muted-ink">Loading…</p> : draft ? (
           <form onSubmit={(e) => void submit(e)} className="space-y-3">
@@ -128,6 +143,14 @@ export function CouponDialog({ onClose, now = Date.now }: { onClose: (said?: str
               <Field label="Uses per phone"><input inputMode="numeric" value={draft.perPhone} onChange={(e) => set('perPhone', e.target.value)} className={inputClass} /></Field>
             </div>
             <Check label="First order only (phones with no delivered order)" checked={draft.firstOnly} onChange={(v) => set('firstOnly', v)} />
+            <Choices label="Applies to" options={SCOPES} value={draft.scope.applies_to} onChange={(v) => set('scope', { ...draft.scope, applies_to: v })} />
+            {draft.scope.applies_to === 'DISHES' ? (
+              <>
+                <p className="m-0 text-[13px] text-muted-ink">Takes the money off each plate of these dishes (after any dish price cut).</p>
+                {draft.kind === 'FLAT' ? <Field label="Most it can take off per order (₹, empty = no limit)"><input inputMode="numeric" value={draft.cap} onChange={(e) => set('cap', e.target.value)} className={inputClass} /></Field> : null}
+                <DishPicker dishes={dishes} value={draft.scope.dishes} onChange={(v) => set('scope', { ...draft.scope, dishes: v })} />
+              </>
+            ) : null}
             <div className="flex gap-2">
               <button type="submit" disabled={busy} className={`${btn.primary} flex-1`}>{busy ? 'Please wait…' : 'Save code'}</button>
               <button type="button" onClick={() => { setDraft(null); setError(null); }} className={btn.secondary}>Cancel</button>
@@ -142,6 +165,7 @@ export function CouponDialog({ onClose, now = Date.now }: { onClose: (said?: str
                     <div className="min-w-0 flex-1">
                       <p className="m-0 font-bold">{c.code}</p>
                       <p className="m-0 text-[13px] text-muted-ink">{gives(c)}{c.first_order_only ? ' · first order only' : ''}</p>
+                      {c.applies_to === 'DISHES' ? <p className="m-0 text-[13px] text-muted-ink">For {c.dishes.map((x) => dishName(dishes, x.menu_item_id, x.variant_id)).join(', ')}</p> : null}
                       <p className="m-0 text-[13px] text-muted-ink tabular-nums">
                         {istText(c.starts_at)} → {istText(c.ends_at)} IST · {c.used_count}{c.total_limit === null ? '' : ` of ${c.total_limit}`} used
                       </p>
@@ -163,6 +187,5 @@ export function CouponDialog({ onClose, now = Date.now }: { onClose: (said?: str
           </>
         )}
       </div>
-    </Modal>
   );
 }

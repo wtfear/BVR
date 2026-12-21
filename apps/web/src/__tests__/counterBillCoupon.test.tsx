@@ -39,3 +39,17 @@ describe('Counter bill view coupon line (BD-159)', () => {
     expect(within(d).queryByText(/Coupon/)).toBeNull();
   });
 });
+
+// BD-160 k: dish offers show as their own minus line above the coupon, as on the printed bill.
+describe('Counter bill view dish offers line (BD-160)', () => {
+  it('shows "Dish offers −₹51.00" above the coupon line', async () => {
+    const d = await open(receipt({ offer_discount_paise: 5100, total_paise: 44900 }));
+    const offers = within(d).getByText('Dish offers');
+    expect(within(d).getByText('−₹51.00')).toBeInTheDocument();
+    expect(offers.compareDocumentPosition(within(d).getByText('Coupon FEAST100')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it('no line without dish offers', async () => {
+    const d = await open(receipt());
+    expect(within(d).queryByText('Dish offers')).toBeNull();
+  });
+});

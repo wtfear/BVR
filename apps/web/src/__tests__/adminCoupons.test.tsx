@@ -14,7 +14,11 @@ const SAVED: AdminCoupon = {
   first_order_only: false, enabled: true, used_count: 3, created_at: '2026-12-21T04:00:00.000Z', applies_to: 'ALL_FOOD', dishes: [],
 };
 const list = (coupons: AdminCoupon[]) => vi.spyOn(apiClient, 'get').mockResolvedValue({ coupons });
-const show = () => render(<I18nProvider><CouponDialog onClose={vi.fn()} now={() => NOW} /></I18nProvider>);
+const show = () => {
+  const r = render(<I18nProvider><CouponDialog onClose={vi.fn()} now={() => NOW} /></I18nProvider>);
+  fireEvent.click(screen.getByRole('tab', { name: 'Codes' })); // BD-160: the window opens on Dish price cuts
+  return r;
+};
 
 afterEach(() => vi.restoreAllMocks());
 

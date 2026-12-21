@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { CUSTOMER_COPY } from './copy';
 import { toCartEntry, useCustomerCart } from './CustomerCartContext';
 import { formatInr } from './format';
+import { PlatePrice } from './dishOffer';
 
 export interface PortionSheetProps {
   item: MenuItem | null;
@@ -162,7 +163,7 @@ export function PortionSheet({ item, initialVariantId, onClose }: PortionSheetPr
                     </div>
                   </div>
                   <span className="shrink-0 text-sm font-bold text-dark-espresso tabular-nums">
-                    {formatInr(variant.price_paise)}
+                    <PlatePrice variant={variant} />
                   </span>
                 </button>
               );

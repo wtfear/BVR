@@ -399,6 +399,8 @@ export function CheckoutPage() {
 
   const activePricing: PricingBreakdown | null =
     detailsResult?.pricing ?? summary?.pricing ?? null;
+  // BD-160: the price when paying online with the dish offers live now (absent: no offer applies)
+  const offerPricing: PricingBreakdown | null = detailsResult ? detailsResult.online_pricing ?? null : summary?.online_pricing ?? null;
   const primaryZone = zones[0] ?? null;
   const movPaise = smallestOrderPaise(zones);
   const freeThresholdPaise =
@@ -697,7 +699,8 @@ export function CheckoutPage() {
 
   const codUnlockedViaCookie = detailsResult?.cod_unlocked_via_cookie ?? false;
   const grandTotalPaise = activePricing?.total_paise ?? subtotalPaise;
-  const onlineTotalPaise = coupon?.pricing.total_paise ?? grandTotalPaise;
+  const onlineTotalPaise = coupon?.pricing.total_paise ?? offerPricing?.total_paise ?? grandTotalPaise;
+  const onlineOfferPaise = (coupon?.pricing ?? offerPricing)?.offer_discount_paise ?? 0;
   useEffect(() => { if (step !== 'payment') setCoupon(null); }, [step]); // a coupon price belongs to this cart and these details
 
   const handlePlaceCod = async () => {
@@ -1154,6 +1157,19 @@ export function CheckoutPage() {
                 </span>
               </div>
 
+              {offerPricing && (offerPricing.offer_discount_paise ?? 0) > 0 && !syncingCart ? (
+                <div data-testid="dish-offers" className="rounded bg-soft-cream px-2.5 py-1.5 text-sm">
+                  <div className="flex items-center justify-between font-bold text-veg-green">
+                    <span>{say('Dish offers (pay online)', 'వంటక ఆఫర్లు (ఆన్‌లైన్ చెల్లింపు)')}</span>
+                    <span className="tabular-nums">−{formatInr(offerPricing.offer_discount_paise ?? 0)}</span>
+                  </div>
+                  <div className="flex items-center justify-between font-extrabold text-dark-espresso">
+                    <span>{say('Pay online', 'ఆన్‌లైన్‌లో చెల్లిస్తే')}</span>
+                    <span className="tabular-nums">{formatInr(offerPricing.total_paise)}</span>
+                  </div>
+                </div>
+              ) : null}
+
               {belowMin ? (
                 <p className="m-0 rounded bg-danger-soft px-2.5 py-1.5 text-xs font-bold text-non-veg-red tabular-nums">
                   {say(
@@ -1499,6 +1515,12 @@ export function CheckoutPage() {
                 <ShieldCheckIcon size={20} className="shrink-0 text-veg-green" />
               </div>
 
+              {onlineOfferPaise > 0 ? (
+                <p data-testid="online-dish-offers" className="m-0 flex items-center justify-between text-sm font-bold text-veg-green">
+                  <span>{say('Dish offers', 'వంటక ఆఫర్లు')}</span>
+                  <span className="tabular-nums">−{formatInr(onlineOfferPaise)}</span>
+                </p>
+              ) : null}
               {sid ? <CouponBox sid={sid} applied={coupon} onApplied={setCoupon} /> : null}
 
               <p className="m-0 border-t border-antique-gold/30 pt-2.5 text-xs font-medium text-muted-ink">

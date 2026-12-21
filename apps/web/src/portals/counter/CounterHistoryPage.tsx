@@ -156,6 +156,12 @@ export function CounterHistoryPage() {
                 <span>Food</span>
                 <span>{formatInr(bill.subtotal_paise, true)}</span>
               </div>
+              {bill.offer_discount_paise ? ( // BD-160 k: as on the printed bill
+                <div className="flex justify-between">
+                  <span>Dish offers</span>
+                  <span>−{formatInr(bill.offer_discount_paise, true)}</span>
+                </div>
+              ) : null}
               {bill.discount_paise ? ( // BD-159: as on the printed bill
                 <div className="flex justify-between">
                   <span>{bill.coupon_code ? `Coupon ${bill.coupon_code}` : 'Discount'}</span>

@@ -325,7 +325,7 @@ export function AdminMenuPage() {
       {dialog?.kind === 'import' ? <ImportDialog onClose={close} reload={load} /> : null}
       {dialog?.kind === 'prices' ? <PriceChangeDialog menu={menu} onClose={close} reload={load} /> : null}
       {dialog?.kind === 'festival' ? <FestivalDialog menu={menu} onClose={close} /> : null}
-      {dialog?.kind === 'coupons' ? <CouponDialog onClose={close} /> : null}
+      {dialog?.kind === 'coupons' ? <CouponDialog onClose={close} menu={menu} /> : null}
     </div>
   );
 }
