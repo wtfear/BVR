@@ -409,7 +409,7 @@ describe('end to end with tools/mock-printer: which printer gets what (BD-75)', 
         await printedJob(p1.order, 'ORDER_BILL');
         const [k1, b1] = await slips(2);
         expect(k1!.text).toContain('DIRECT DELIVERY KOT');
-        expect(b1!.text).toContain('FSSAI Lic: NOT SET');
+        expect(b1!.text).not.toContain('FSSAI'); // BD-157: the bill carries no FSSAI number
 
         await setting('merchant_legal', { ...before, fssai_number: '13624012000123', gstin: '36ABCDE1234F1Z5', address_line: 'Clock Tower\u001B@, Nalgonda' });
         await setting('print_slip_config', { bill: { header_name: 'Bangaru Vakili', footer_lines: ['Come again soon'] }, kot: { title: 'BANGARU KITCHEN', footer_line: 'CHECK SPICE LEVEL', buzzer: { beeps: 4, length: 2 } } });
@@ -424,8 +424,9 @@ describe('end to end with tools/mock-printer: which printer gets what (BD-75)', 
         for (const s of ['BANGARU KITCHEN', 'CHECK SPICE LEVEL', 'NOTE WITHHELD - ASK COUNTER']) expect(k2!.text).toContain(s);
         expect(k2!.text).not.toMatch(/Lakshmi|\d\.\d\d/i);
         expect(k2!.text).not.toContain(p2.phone.slice(3));
-        for (const s of ['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower@, Nalgonda', 'FSSAI Lic: 13624012000123', 'GSTIN: 36ABCDE1234F1Z5', 'Come again soon', 'DIRECT DELIVERY - TAX INVOICE']) expect(b2!.text).toContain(s);
+        for (const s of ['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower@, Nalgonda', 'GSTIN: 36ABCDE1234F1Z5', 'Come again soon', 'DIRECT DELIVERY - TAX INVOICE']) expect(b2!.text).toContain(s);
         expect(b2!.text).not.toContain('Thank you for ordering direct!');
+        expect(b2!.text).not.toMatch(/FSSAI|13624012000123/); // BD-157: even once saved, not on the bill
         // the web receipt reads the same live setting
         const r = (await h.t.app.inject({ method: 'GET', url: `/api/orders/${p2.order}/receipt?t=${p2.token}`, headers: { 'x-real-ip': h.ip() } })).json() as { merchant: unknown };
         expect(r.merchant).toMatchObject({ fssai_number: '13624012000123', gstin: '36ABCDE1234F1Z5', legal_name: 'Nagaraju Restaurant', trade_name: 'Nagaraju Restaurant', support_phone_e164: '+919000000000' });

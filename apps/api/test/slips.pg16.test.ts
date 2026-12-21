@@ -121,7 +121,7 @@ describe('ORDER_BILL', () => {
     const raw = await slip(p.order, 'ORDER_BILL');
     const o = (await h.q<{ total_paise: number; cgst_paise: number }>('SELECT total_paise, cgst_paise FROM orders WHERE id = $1', [p.order])).rows[0]!;
     const rs = (n: number) => `${Math.trunc(n / 100)}.${String(n % 100).padStart(2, '0')}`;
-    for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'GSTIN: 36ABCDE1234F1Z5', 'FSSAI Lic: 13624000000000', 'SAC : 996331', 'PREPAID UPI - DO NOT COLLECT',
+    for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'GSTIN: 36ABCDE1234F1Z5', 'SAC : 996331', 'PREPAID UPI - DO NOT COLLECT',
       'Customer : Lakshmi Devi (+91 ', 'XXXXX)', `RS. ${rs(o.total_paise)}`, rs(o.cgst_paise), 'CGST @ 2.5%', 'Support: localhost:5173']) expect(raw).toContain(s);
     const rider = (await h.q<{ name: string }>('SELECT name FROM staff_users WHERE phone_e164 = $1', [RIDER])).rows[0]!.name;
     expect(raw).not.toContain(rider.split(' ')[0]!);

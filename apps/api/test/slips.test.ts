@@ -27,16 +27,16 @@ const bill = (o: Partial<BillView> = {}): BillView => ({ // the NFR sample
 // BD-144 (owner 2026-12-19, amends NFR §6.1): GSTIN and FSSAI side by side; the customer and the masked phone on the
 // line under DIRECT DELIVERY; no address, landmark, note or rider (the rider app has them). Every other frozen line is
 // printed word for word.
-const sideBySide = (g: string, f: string) => [`${g}  ${f}`, `${g} ${f}`].find((x) => x.length <= 48)!;
 function billLayout(sample: string[]): string[] {
   const a = sample.filter((l) => !l.startsWith('(For Prepaid') && !l.startsWith('Rider :'));
   const customer = a.find((l) => l.startsWith('Customer :'))!;
   const from = a.indexOf(customer);
   const to = a.findIndex((l) => l.startsWith('QTY ITEM')) - 1; // the rule above QTY ITEM closed the customer block
   const out = [...a.slice(0, from), ...a.slice(to + 1)];
+  // BD-157 (owner 2026-12-20, against NFR §5.3/§6.1 and the FSSAI bill rule, told of the risk): no FSSAI line; GSTIN alone
   const g = out.findIndex((l) => l.trim().startsWith('GSTIN:'));
-  const both = sideBySide(out[g]!.trim(), out[g + 1]!.trim());
-  out.splice(g, 2, ' '.repeat(Math.floor((48 - both.length) / 2)) + both);
+  const gst = out[g]!.trim();
+  out.splice(g, 2, ' '.repeat(Math.floor((48 - gst.length) / 2)) + gst);
   out.splice(out.findIndex((l) => l.includes('DIRECT DELIVERY - TAX INVOICE')) + 1, 0, customer);
   return out;
 }
@@ -74,9 +74,8 @@ describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
     expect(t).toMatch(/^GRAND TOTAL \(Incl\. GST\) +RS\. 423\.00$/m);
   });
 
-  it('missing licence or GSTIN settings are printed as NOT SET, never as a blank or an exception (FSSAI line is mandatory)', () => {
+  it('a missing GSTIN setting is printed as NOT SET, never as a blank or an exception', () => {
     const t = text(slips.bill(bill({ merchant: { ...bill().merchant, fssai: '', gstin: '' } }))).join('\n');
-    expect(t).toContain('FSSAI Lic: NOT SET');
     expect(t).toContain('GSTIN: NOT SET');
   });
 
@@ -85,12 +84,9 @@ describe('Layout A — TAX INVOICE (NFR §6.1)', () => {
     expect(t[t.findIndex((l) => l.includes('DIRECT DELIVERY - TAX INVOICE')) + 1]).toBe('Customer : Ramesh Kumar (+91 98480 XXXXX)');
     expect(t.join('\n')).not.toMatch(/Address {2}:|Landmark :|Note {5}:|Rider :|12345/);
   });
-  it('GSTIN and FSSAI share one line; a value too long for that goes on two lines (BD-144)', () => {
-    expect(text(slips.bill(bill()))[4]).toBe('GSTIN: 36XXXXX0000X1Z5 FSSAI Lic: 13624000000000');
-    const t = text(slips.bill(bill({ merchant: { ...bill().merchant, gstin: '', fssai: '' } })));
-    expect(t[4]!.trim()).toBe('GSTIN: NOT SET  FSSAI Lic: NOT SET');
-    const long = text(slips.bill(bill({ merchant: { ...bill().merchant, fssai: '1362400000000099999' } })));
-    expect(long.slice(4, 6).map((l) => l.trim())).toEqual(['GSTIN: 36XXXXX0000X1Z5', 'FSSAI Lic: 1362400000000099999']);
+  it('the bill carries no FSSAI number, set or not; the GSTIN prints alone (BD-157)', () => {
+    expect(text(slips.bill(bill()))[4]!.trim()).toBe('GSTIN: 36XXXXX0000X1Z5');
+    for (const fssai of ['13624000000000', '', '1362400000000099999']) expect(slips.bill(bill({ merchant: { ...bill().merchant, fssai } }))).not.toMatch(/FSSAI|13624000/);
   });
 });
 
@@ -101,14 +97,13 @@ describe('Layout B — BILL OF SUPPLY (NFR §6.2)', () => {
     expect(t.map((l) => l.trim()).join(' ')).toContain('DIRECT DELIVERY - BILL OF SUPPLY');
     expect(t.map((l) => l.trim()).join(' ')).toContain('Composition Taxable Person - Not Eligible to Collect Tax on Supplies');
     expect(t.join('\n')).toContain('GSTIN: 36XXXXX0000X1Z5');
-    expect(t.join('\n')).toContain('FSSAI Lic: 13624000000000');
+    expect(t.join('\n')).not.toContain('FSSAI');
     expect(t.join('\n')).not.toMatch(/Taxable Value|CGST|SGST|Round Off|Incl\.|TAX INVOICE/);
     expect(t).toContain('GRAND TOTAL                           RS. 423.00');
   });
-  it('UNREGISTERED: no GSTIN and no composition line; FSSAI stays', () => {
+  it('UNREGISTERED: no GSTIN, no composition line and no FSSAI line (BD-157)', () => {
     const t = b('UNREGISTERED').join('\n');
-    expect(t).not.toMatch(/GSTIN|Composition/);
-    expect(t).toContain('FSSAI Lic: 13624000000000');
+    expect(t).not.toMatch(/GSTIN|Composition|FSSAI/);
   });
   it('COMPOSITION without a GSTIN omits the line', () => {
     expect(b('COMPOSITION', { merchant: { ...bill().merchant, gstin: '' } }).join('\n')).not.toContain('GSTIN');
@@ -169,6 +164,13 @@ describe('bill style, copies and channel QR (BD-142)', () => {
     expect(raw).toContain(BIG(A.find((l) => l.includes('NAGARAJU RESTAURANT'))!));
     expect(raw).toContain(BIG(A.find((l) => l.includes('Chicken Dum Biryani'))!));
     expect(raw).toContain(BIG(A.find((l) => l.includes('Butter Naan'))!));
+    expect(text(raw)).toEqual(billLayout(A));
+  });
+  // BD-157 (owner 2026-12-20: "increase bold and size to grand total in bill counter"): the total the customer pays
+  // stands out in big bold letters, like the dishes; the words and columns stay the frozen layout.
+  it('prints GRAND TOTAL in big bold letters', () => {
+    const raw = slips.bill(bill());
+    expect(raw).toContain(BIG(A.find((l) => l.startsWith('GRAND TOTAL'))!));
     expect(text(raw)).toEqual(billLayout(A));
   });
   it('prints as many copies as set, each cut; a reprint is always one', () => {
@@ -232,7 +234,7 @@ describe('print_slip_config (BD-75)', () => {
 
   it('the bill takes its header, address, phone, footer and support line from it; the legal name and the statutory lines stay', () => {
     const t = text(slips.bill(bill({ template: tpl })));
-    expect(t.slice(1, 6).map((l) => l.trim())).toEqual(['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower, Nalgonda', 'Call 90000 00000', 'GSTIN: 36XXXXX0000X1Z5 FSSAI Lic: 13624000000000']);
+    expect(t.slice(1, 6).map((l) => l.trim())).toEqual(['BANGARU VAKILI', 'Nagaraju Restaurant', 'Clock Tower, Nalgonda', 'Call 90000 00000', 'GSTIN: 36XXXXX0000X1Z5']);
     expect(t.slice(-3).map((l) => l.trim())).toEqual(['Come again', 'Parcels till 11 PM', 'Support: help.example.in']);
     for (const s of ['DIRECT DELIVERY - TAX INVOICE', 'COD - COLLECT RS. 423.00', 'CGST @ 2.5%', 'SGST @ 2.5%', 'Taxable Value', 'SAC : 996331']) expect(t.join('\n')).toContain(s);
   });

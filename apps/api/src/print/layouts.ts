@@ -54,14 +54,9 @@ function bill(v: BillView, supportHost: string): string {
   if (t(m.legalName) !== '' && t(m.legalName).toLowerCase() !== header.toLowerCase()) p.lines(centred(m.legalName));
   p.lines(centred(c.address_line ?? m.addressLine)).lines(centred(c.phone_line ?? `Phone: ${phoneText(m.phone)}`));
   // Layout A always carries the GSTIN; Layout B only COMPOSITION, and only when set (NFR:L188)
+  // BD-157 (owner 2026-12-20, told it is against the FSSAI bill rule, NFR §5.3): no FSSAI number on the bill
   const gstin = t(m.gstin);
-  const fssai = `FSSAI Lic: ${t(m.fssai) || 'NOT SET'}`;
-  if (taxInvoice || (v.gstMode === 'COMPOSITION' && gstin !== '')) {
-    // BD-144 (owner): GSTIN and FSSAI side by side; two lines only when they cannot fit in 48 columns
-    const g = `GSTIN: ${gstin || 'NOT SET'}`;
-    const both = [`${g}  ${fssai}`, `${g} ${fssai}`].find((x) => x.length <= COLUMNS);
-    p.lines(both === undefined ? [...at(10, g), ...at(9, fssai)] : [centre(both)]);
-  } else p.lines(at(9, fssai));
+  if (taxInvoice || (v.gstMode === 'COMPOSITION' && gstin !== '')) p.lines(centred(`GSTIN: ${gstin || 'NOT SET'}`));
   p.rule('-');
   p.line(' '.repeat(10) + (taxInvoice ? 'DIRECT DELIVERY - TAX INVOICE' : 'DIRECT DELIVERY - BILL OF SUPPLY'), { bold: true });
   // BD-144 (owner): the customer and the masked phone under DIRECT DELIVERY; no address, note or rider on paper
@@ -98,7 +93,7 @@ function bill(v: BillView, supportHost: string): string {
       .line(amount(`SGST${half}`, rupees(v.sgstPaise))).line(amount('Round Off', rupees(v.roundOffPaise)));
     total += rate === null ? ' (Incl. GST)' : ` (Incl. ${percent(rate)}% GST)`;
   }
-  p.rule('=').line(amount(total, `RS. ${rupees(v.totalPaise)}`), { bold: true }).rule('=');
+  p.rule('=').line(amount(total, `RS. ${rupees(v.totalPaise)}`), { bold: true, tall: true }).rule('='); // BD-157: big, like the dishes
 
   if (c.footer_lines) for (const l of c.footer_lines) p.lines(centred(l));
   else p.lines(at(7, 'Thank you for ordering direct!'));
