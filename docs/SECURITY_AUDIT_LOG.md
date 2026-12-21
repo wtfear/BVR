@@ -1003,3 +1003,19 @@ Read-only audit over `packages/{contracts,db,fsm}` and `apps/api` before Slice 3
 | Money / races | PASS | The discount is recomputed on the server; #7 checks again inside the transaction with the coupon row locked (rank 2c, after the session, before the attempt) and the use reserved in the same transaction as the frozen price. 6 concurrent payers for the last use: exactly 1 succeeds, 5 get `USED_UP` with no attempt (`coupons.pg16` race). MOV and free delivery are judged before the discount; the discount never brings food below ₹1 (fsm `coupon.test`, property test). Cash switch (#11) of a coupon price is refused. |
 | S5 Abuse / rate | PASS | A-31 `10/m/IP` (guessing codes is slow); A-32 60/m, A-33/A-34 20/m per user. A switched-off code answers like an unknown one. |
 | S4, S6–S10 | N/A | No new auth, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. Counter, print agent and slips untouched in this step. |
+
+### 2026-12-21 — Red-team pass: coupon routes + supply chain (BD-159) — branch `claude/project-onboarding-plan-09477b`
+
+Local only (throwaway PG16, mock adapters). No printer, Counter PC, print agent or live server was contacted (owner: "do not distrub the counter pc set up and printer connection").
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 RBAC | PASS | A-32/A-33/A-34: no cookie, a garbage token and an `alg:none` "ADMIN" token are all 401; a paired Counter terminal is 403 `FORBIDDEN_ROLE` (`coupons-security.pg16` S1). |
+| S2 PII | PASS | The A-31 answer holds no name, phone or address (body scanned for `+91`, the customer's name/street, `phone`, `address`, `customer`). |
+| S3 CSRF | PASS | A-31, A-33, A-34 from another origin → 403 `CSRF_ORIGIN_MISMATCH`. |
+| S4 Inputs / SQL | PASS | 11 hostile A-31 bodies (SQL-like, NUL, ESC, 5,000 chars, number, array, extra key, empty, `__proto__`, `[]`, `null`) and 12 hostile A-33 bodies (1e308, negative, fractional, string amount, bad date, unknown kind, injected `created_by`…) are all 4xx, never 500; the coupon table is unchanged after. Non-UUID session 400, unknown session 404. |
+| Money tampering | PASS | #7 with a browser-sent `discount_paise`, `total_paise` or `pricing` → 400 (strict body); no payment attempt is created. The discount is always recomputed on the server. |
+| S5 ESC/POS | PASS | The printed coupon code is limited to `[A-Z0-9]{4,16}` by zod and a DB CHECK, and passes the slip text filter. |
+| S8 Rate | PASS | 12 A-31 guesses from one IP in a minute: 10 × 422, then 429 × 2. |
+| S7 Secrets | PASS | `gitleaks git --redact`: 237 commits, no leaks. |
+| S9 Supply chain | PASS | `pnpm audit --prod`: no known vulnerabilities. Go `govulncheck` runs in the Slice 3/4 gate (`agent:vuln`). |
