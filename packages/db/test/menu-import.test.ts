@@ -47,7 +47,7 @@ describe('Slice 2 handoff (BD-51, audit P1-1)', () => {
   it('@bvr/db exports the menu import for route #64 and never the dev seed', async () => {
     const db: Record<string, unknown> = await import('../src/index.js');
     for (const k of ['importMenu', 'importMenuTx', 'parseMenuTemplate', 'readMenuTemplate', 'MenuImportError']) expect(typeof db[k], k).toBe('function');
-  });
+  }, 30_000); // the first import transforms the whole package from source: over 5 s while 120 other files load
   it('readMenuTemplate reads only the path it is given and refuses a bad file with MenuImportError', async () => {
     const { readMenuTemplate, MenuImportError } = await import('../src/index.js');
     expect(readMenuTemplate(new URL('../seed/menu_import_template.json', import.meta.url)).categories[0]?.slug).toBe('biryanis');
