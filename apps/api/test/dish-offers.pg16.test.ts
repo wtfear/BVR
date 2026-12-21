@@ -189,6 +189,31 @@ describe('dish price cuts through checkout (BD-160)', () => {
     expect(r.pricing.subtotal_paise).toBe(3 * fullPrice + otherPrice);
   });
 
+  it('a failed payment retried (#8) is charged the same price with the cut, even if the offer ended meanwhile', async () => {
+    const id = await makeOffer();
+    const s = await toPayment();
+    const first = (await prepaid(s)).json() as { attempt_id: string; amount_paise: number };
+    expect(first.amount_paise).toBe(s.details.online_pricing!.total_paise);
+    await runCmd(h, { machine: 'payment', id: first.attempt_id, event: 'PAYMENT_FAILED_WEBHOOK', actor: 'CASHFREE', data: { webhook: { amountPaise: first.amount_paise, failureReason: 'UPI timeout' } } });
+    await call('PATCH', `/api/admin/dish-offers/${id}`, offer({ enabled: false })); // BD-160 g: the frozen price wins
+    const r = await post(h, 'POST', `/api/checkout/sessions/${s.sid}/prepaid/retry`, { menu_version: s.mv }, { key: true });
+    expect(r.statusCode, r.body).toBe(201);
+    const a = await h.q<{ amount_paise: number }>('SELECT amount_paise FROM payment_attempts WHERE checkout_session_id = $1 ORDER BY created_at', [s.sid]);
+    expect(a.rows).toEqual([{ amount_paise: first.amount_paise }, { amount_paise: first.amount_paise }]);
+  });
+
+  it('race: five phones pay at once for the last use of a chosen-dishes code: one gets it, the rest are told USED_UP and charged nothing', async () => {
+    expect((await call('POST', '/api/admin/coupons', coupon({ applies_to: 'DISHES', dishes: [{ menu_item_id: biryani, variant_id: null }], total_limit: 1 }))).statusCode).toBe(201);
+    await makeOffer();
+    const sessions = await Promise.all(Array.from({ length: 5 }, () => toPayment()));
+    const res = await Promise.all(sessions.map((x) => prepaid(x, 'DISH30')));
+    const won = res.filter((r) => r.statusCode === 201);
+    expect(won).toHaveLength(1);
+    for (const r of res.filter((x) => x.statusCode !== 201)) expect(err(r)).toMatchObject({ code: 'COUPON_NOT_VALID', details: { reason: 'USED_UP' } });
+    expect((won[0]!.json() as { amount_paise: number }).amount_paise).toBe(sessions[0]!.details.online_pricing!.total_paise - 3000); // cut, then ₹30 off the one plate
+    expect((await h.q('SELECT 1 FROM payment_attempts WHERE checkout_session_id = ANY($1::uuid[])', [sessions.map((x) => x.sid)])).rowCount).toBe(1);
+  });
+
   it('Admin: a dish or portion that does not exist, or a portion of another dish, is refused by name; never deleted, switched off', async () => {
     for (const bad of [{ menu_item_id: randomUUID() }, { variant_id: randomUUID() }, { variant_id: other }]) {
       const r = await call('POST', '/api/admin/dish-offers', offer(bad));

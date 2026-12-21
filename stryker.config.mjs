@@ -1,4 +1,4 @@
-// Mutation testing of the 19-21 Dec 2026 change list (festival BD-158 and coupons BD-159 added 2026-12-21) (owner 2026-12-20, dev tool only: never in CI or the images).
+// Mutation testing of the 19-21 Dec 2026 change list (festival BD-158, coupons BD-159 and dish offers BD-160 added 2026-12-21; for BD-160 alone run with MUTATE_BASE=d72b0ad) (owner 2026-12-20, dev tool only: never in CI or the images).
 //   STRYKER_GROUP=node|web|pg16 npx stryker run        (pg16 needs pnpm db:up and BVR_PG_PORT)
 // Only the lines added since MUTATE_BASE are mutated (default 76261ef, the last deployed commit), plus whole money files.
 import { changedRanges } from './tools/stryker/changed-lines.mjs';
@@ -18,18 +18,19 @@ const GROUPS = {
   web: {
     whole: ['apps/web/src/portals/customer/mapLink.ts', 'apps/web/src/portals/customer/whatsappChannel.tsx', 'apps/web/src/api/menuReprice.ts',
       'apps/web/src/portals/customer/CouponBox.tsx', 'apps/web/src/portals/admin/CouponEditor.tsx', 'apps/web/src/portals/customer/FestivalCard.tsx',
-      'apps/web/src/portals/admin/FestivalEditor.tsx'],
+      'apps/web/src/portals/admin/FestivalEditor.tsx', 'apps/web/src/portals/customer/dishOffer.tsx', 'apps/web/src/portals/admin/DishOfferEditor.tsx',
+      'apps/web/src/portals/admin/offerShared.tsx'],
     changed: ['apps/web/src/portals/counter/CounterBoardPage.tsx', 'apps/web/src/portals/counter/CounterContext.tsx',
       'apps/web/src/portals/counter/CounterModals.tsx', 'apps/web/src/portals/counter/CounterShell.tsx',
       'apps/web/src/portals/delivery/DeliveryBagCard.tsx', 'apps/web/src/portals/delivery/index.tsx',
       'apps/web/src/portals/customer/CustomerCartContext.tsx', 'apps/web/src/portals/customer/CheckoutPage.tsx',
       'apps/web/src/portals/admin/AdminMenuPage.tsx', 'apps/web/src/portals/admin/adminUtils.ts',
       'apps/web/src/portals/admin/DishEditor.tsx', 'apps/web/src/portals/admin/ShopDetails.tsx', 'apps/web/src/portals/kds/KdsTicketCard.tsx',
-      'apps/web/src/portals/counter/CounterHistoryPage.tsx'],
+      'apps/web/src/portals/counter/CounterHistoryPage.tsx', 'apps/web/src/portals/customer/CustomerMenuPage.tsx', 'apps/web/src/portals/customer/PortionSheet.tsx'],
     vitest: { configFile: 'tools/stryker/vitest.web.mjs' },
   },
   pg16: {
-    whole: ['packages/fsm/src/effects/coupons.ts', 'apps/api/src/routes/adminCoupons.ts'],
+    whole: ['packages/fsm/src/effects/coupons.ts', 'apps/api/src/routes/adminCoupons.ts', 'packages/fsm/src/effects/dishOffers.ts', 'apps/api/src/routes/adminDishOffers.ts'],
     changed: ['apps/api/src/routes/payments.ts', 'apps/api/src/routes/orders.ts', 'apps/api/src/routes/store.ts', 'packages/fsm/src/effects/print.ts', 'packages/fsm/src/executor/execute.ts', 'apps/api/src/staff/orderView.ts',
       'apps/api/src/staff/riderView.ts', 'apps/api/src/routes/adminMenu.ts', 'apps/api/src/routes/checkout.ts',
       'apps/api/src/routes/customer.ts', 'apps/api/src/routes/assignments.ts', 'apps/api/src/checkout/catalog.ts'],

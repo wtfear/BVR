@@ -1035,3 +1035,18 @@ Local only (dev PG16 on 5433, mock adapters). No printer, Counter PC, print agen
 | S5–S10 | N/A | No new auth, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. Counter, print agent and slip formats untouched in this step. |
 
 Commands: `pnpm verify:fast` (119 files, 1636 tests pass); `BVR_PG_PORT=5433 pnpm test:pg16` (52 files, 840 pass, 3 skipped); `dish-offers.pg16` 10/10; `redteam.pg16` 59/59.
+
+### 2026-12-21 — Dish offers phase 1 screens and bill line (BD-160 j, k) — branch `claude/project-onboarding-plan-09477b`
+
+Local only (dev PG16 on 5433, mock adapters, jsdom). No printer, Counter PC, print agent or live server was contacted. The printed bill gains one line ("Dish offers -51.00" above the coupon); the owner is asked before the deploy that brings it to the Counter.
+
+| Check | Result | Evidence |
+|---|---|---|
+| S1 RBAC | PASS | The Admin "Dish price cuts" tab calls only A-35..A-37 with the staff token; the server checks ADMIN on each (`dish-offers.pg16` "RBAC"). |
+| S2 PII | PASS | The menu note, cart line and bill line show amounts and dish names only. NOT_FOR_THESE_DISHES details carry at most 10 dish/portion names (menu data, no personal data). |
+| S4 Inputs | PASS | The Admin form checks rupees, percent (1–90), plates (1–99) and dates before sending (`adminDishOffers.test` "says what is wrong"); the server checks again (14 hostile bodies, S4 above). Dishes come only from the live Admin menu; archived dishes are not offered. React escapes every name. |
+| Money tampering | PASS | The browser only shows `online_pricing`; Pay online sends no amount. A failed payment retried (#8) is charged the frozen amount even after the offer is switched off (`dish-offers.pg16` "retried"). |
+| Races | PASS | Five sessions racing for the last use of a chosen-dishes code: one attempt, the rest USED_UP (`dish-offers.pg16` "race"). |
+| S3, S5–S10 | N/A | No new route, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. |
+
+Commands: `pnpm verify:fast` (121 files, 1656 pass); `BVR_PG_PORT=5433 pnpm test:pg16` (52 files, 843 pass, 3 skipped); `pnpm build:web` + `check:bundle-budget` PASS (gzip 102.64/105, br 88.54/90 KiB).
