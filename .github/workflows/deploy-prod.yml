@@ -110,6 +110,7 @@ jobs:
           VITE_SUPPORT_EMAIL: ${{ vars.VITE_SUPPORT_EMAIL }}
           VITE_GRIEVANCE_OFFICER_NAME: ${{ vars.VITE_GRIEVANCE_OFFICER_NAME }}
           VITE_WHATSAPP_CHANNEL_URL: ${{ vars.VITE_WHATSAPP_CHANNEL_URL }} # BD-138 g: empty = the invite is hidden
+          VITE_GOOGLE_REVIEW_URL: ${{ vars.VITE_GOOGLE_REVIEW_URL }} # BD-162: empty = no Review us on Google button
         run: |
           # The site treats any other value as sandbox (sdk.ts), so a missing or mistyped one would take test payments.
           case "$VITE_CASHFREE_MODE" in

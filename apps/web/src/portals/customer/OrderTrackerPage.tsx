@@ -32,6 +32,7 @@ import {
 } from './format';
 import { rememberDeviceOrder } from './deviceOrders';
 import { merchantSupportPhone } from './merchantEnv';
+import { googleReviewUrl, GoogleReviewButton } from './googleReview';
 import { whatsappChannelUrl, WhatsAppChannelButton } from './whatsappChannel';
 import { PopularDishes } from './PopularDishes';
 import { STAGE_WORDS } from './stageWords';
@@ -841,6 +842,8 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
             ) : null}
 
             {/* 5. Popular dishes (owner 2026-12-15, BD-08.13): replaces the on-screen GST invoice; the printed bill is the invoice */}
+            {/* BD-162: every delivered order, whatever its rating here (Google allows no review gating) */}
+            {publicStatus.public_stage === 'DELIVERED' ? <GoogleReviewButton url={googleReviewUrl()} /> : null}
             <WhatsAppChannelButton url={whatsappChannelUrl()} />
             <PopularDishes />
 
