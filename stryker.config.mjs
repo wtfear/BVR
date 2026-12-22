@@ -19,7 +19,7 @@ const GROUPS = {
     whole: ['apps/web/src/portals/customer/mapLink.ts', 'apps/web/src/portals/customer/whatsappChannel.tsx', 'apps/web/src/api/menuReprice.ts',
       'apps/web/src/portals/customer/CouponBox.tsx', 'apps/web/src/portals/admin/CouponEditor.tsx', 'apps/web/src/portals/customer/FestivalCard.tsx',
       'apps/web/src/portals/admin/FestivalEditor.tsx', 'apps/web/src/portals/customer/dishOffer.tsx', 'apps/web/src/portals/admin/DishOfferEditor.tsx',
-      'apps/web/src/portals/admin/offerShared.tsx'],
+      'apps/web/src/portals/admin/offerShared.tsx', 'apps/web/src/portals/admin/AdminOffersPage.tsx'],
     changed: ['apps/web/src/portals/counter/CounterBoardPage.tsx', 'apps/web/src/portals/counter/CounterContext.tsx',
       'apps/web/src/portals/counter/CounterModals.tsx', 'apps/web/src/portals/counter/CounterShell.tsx',
       'apps/web/src/portals/delivery/DeliveryBagCard.tsx', 'apps/web/src/portals/delivery/index.tsx',

@@ -1,7 +1,7 @@
 // Admin frame: menu, shop status, bell (owner's wording, BD-132).
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
-import { ChartIcon, DishIcon, ExitIcon, MenuIcon, OrdersIcon, PeopleIcon, PersonIcon, PinIcon, PulseIcon, RefundIcon, StarIcon, StoreIcon } from '../../components/staff/icons';
+import { ChartIcon, DishIcon, ExitIcon, MenuIcon, OrdersIcon, PeopleIcon, PersonIcon, PinIcon, PulseIcon, RefundIcon, StarIcon, StoreIcon, TagIcon } from '../../components/staff/icons';
 import { NotificationBell } from '../../components/staff/NotificationBell';
 import { plain, shopStateWords } from '../../components/staff/words';
 import { AlertTriangleIcon, CloseIcon } from '../../components/ui/Icons';
@@ -13,6 +13,7 @@ import type { AdminRouteView } from './adminUtils';
 const PAGES: ReadonlyArray<{ view: AdminRouteView; href: string; label: string; Icon: typeof StoreIcon }> = [
   { view: 'dashboard', href: '/admin', label: 'Shop & hours', Icon: StoreIcon },
   { view: 'menu', href: '/admin/menu', label: 'Menu', Icon: DishIcon },
+  { view: 'offers', href: '/admin/offers', label: 'Offers', Icon: TagIcon }, // BD-161: dish price cuts, codes, festival look
   { view: 'zones', href: '/admin/zones', label: 'Delivery area', Icon: PinIcon },
   { view: 'staff', href: '/admin/staff', label: 'Staff & devices', Icon: PeopleIcon },
   { view: 'refunds', href: '/admin/refunds', label: 'Refunds', Icon: RefundIcon },

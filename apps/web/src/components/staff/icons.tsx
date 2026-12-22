@@ -3,6 +3,7 @@ import { line } from '../ui/Icons';
 
 export const StoreIcon = /*#__PURE__*/ line(['M4 9.5 5.5 4h13L20 9.5', 'M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0', 'M5.5 12v8h13v-8', 'M10 20v-5h4v5']);
 export const DishIcon = /*#__PURE__*/ line(['M3 17h18', 'M5 17a7 7 0 0 1 14 0', 'M12 10V7.5', 'M5 20h14']);
+export const TagIcon = /*#__PURE__*/ line(['M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z', 'M8 8.5h.01']);
 export const PinIcon = /*#__PURE__*/ line(['M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z', 'M12 12.2a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z']);
 export const PeopleIcon = /*#__PURE__*/ line(['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M2.5 20a6.5 6.5 0 0 1 13 0', 'M16 4.4a3.5 3.5 0 0 1 0 6.4', 'M18 14a6.5 6.5 0 0 1 3.5 6']);
 export const RefundIcon = /*#__PURE__*/ line(['M4 9h11a5 5 0 0 1 0 10H8', 'M8 5 4 9l4 4']);

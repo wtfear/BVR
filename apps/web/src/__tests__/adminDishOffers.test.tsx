@@ -1,11 +1,11 @@
-// BD-160 (owner 2026-12-21): Admin → Menu → Offers opens on "Dish price cuts": money off each plate of one dish
+// BD-160 (owner 2026-12-21): Admin → Offers (own page since BD-161) opens on "Dish price cuts": money off each plate of one dish
 // (all portions or one), ₹ or %, IST dates, at most N plates. The Codes tab can make a code for chosen dishes only.
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
 import type { AdminDishOffer, AdminMenuResponse } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { CouponDialog } from '../portals/admin/CouponEditor';
+import { OffersTabs } from '../portals/admin/CouponEditor';
 
 const NOW = Date.parse('2026-12-21T10:00:00+05:30');
 const ITEM = '0190f5c0-0000-7000-8000-0000000000a1';
@@ -28,7 +28,7 @@ const SAVED: AdminDishOffer = {
 };
 const lists = (offers: AdminDishOffer[]) => vi.spyOn(apiClient, 'get').mockImplementation((path) =>
   Promise.resolve(path === '/admin/dish-offers' ? { offers } : { coupons: [] }));
-const show = () => render(<I18nProvider><CouponDialog onClose={vi.fn()} now={() => NOW} menu={MENU} /></I18nProvider>);
+const show = () => render(<I18nProvider><OffersTabs now={() => NOW} menu={MENU} /></I18nProvider>);
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const saveCut = () => fireEvent.click(screen.getByRole('button', { name: 'Save price cut' }));
 

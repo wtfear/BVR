@@ -5,6 +5,7 @@ import type { PrintSlipConfig } from '../../api/types';
 export type AdminRouteView =
   | 'dashboard'
   | 'menu'
+  | 'offers'
   | 'zones'
   | 'staff'
   | 'refunds'

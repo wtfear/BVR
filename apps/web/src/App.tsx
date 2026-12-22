@@ -102,6 +102,7 @@ function AppRoutes() {
         {/* Admin Console */}
         <Route path="/admin">{() => <AdminPortal view="dashboard" />}</Route>
         <Route path="/admin/menu">{() => <AdminPortal view="menu" />}</Route>
+        <Route path="/admin/offers">{() => <AdminPortal view="offers" />}</Route>
         <Route path="/admin/zones">{() => <AdminPortal view="zones" />}</Route>
         <Route path="/admin/staff">{() => <AdminPortal view="staff" />}</Route>
         <Route path="/admin/refunds">{() => <AdminPortal view="refunds" />}</Route>

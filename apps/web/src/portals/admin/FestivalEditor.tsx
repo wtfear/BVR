@@ -6,7 +6,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ApiClientError, apiClient } from '../../api/client';
 import { friendlyError } from '../../api/friendlyError';
 import type { AdminMenuResponse, Festival, FestivalsSetting } from '../../api/types';
-import { btn, Check, Choices, Field, inputClass, Modal } from '../../components/staff/ui';
+import { btn, Check, Choices, Field, inputClass } from '../../components/staff/ui';
 import { ErrorBanner } from '../../components/ui/StatePrimitives';
 
 type Preset = Festival['preset'];
@@ -53,7 +53,8 @@ function saveError(err: unknown): string {
   return friendlyError(err).message;
 }
 
-export function FestivalDialog({ menu, onClose, now = Date.now }: { menu: AdminMenuResponse; onClose: (said?: string) => void; now?: () => number }) {
+/** Admin → Offers → Festival look (BD-158; its own tab since BD-161). */
+export function FestivalPanel({ menu, now = Date.now }: { menu: AdminMenuResponse; now?: () => number }) {
   const [list, setList] = useState<Festival[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,7 +103,8 @@ export function FestivalDialog({ menu, onClose, now = Date.now }: { menu: AdminM
   const toggleDish = (id: string, on: boolean) => setDraft((d) => (d ? { ...d, item_ids: on ? [...d.item_ids, id].slice(0, 12) : d.item_ids.filter((x) => x !== id) } : d));
 
   return (
-    <Modal title="Festival look" subtitle="A coloured card at the top of the customer menu, with the dishes you pick. Look only: prices do not change." onClose={() => onClose()} maxWidthClass="max-w-2xl">
+    <div className="space-y-3">
+      <p className="m-0 text-sm text-muted-ink">A coloured card at the top of the customer menu, with the dishes you pick. Look only: prices do not change.</p>
       <div className="space-y-3">
         {error ? <ErrorBanner message={error} /> : null}
         {list === null ? <p className="text-sm text-muted-ink">Loading…</p> : draft ? (
@@ -162,6 +164,6 @@ export function FestivalDialog({ menu, onClose, now = Date.now }: { menu: AdminM
           </>
         )}
       </div>
-    </Modal>
+    </div>
   );
 }

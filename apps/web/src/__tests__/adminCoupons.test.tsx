@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
 import type { AdminCoupon } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { CouponDialog } from '../portals/admin/CouponEditor';
+import { OffersTabs } from '../portals/admin/CouponEditor';
 
 const NOW = Date.parse('2026-12-21T10:00:00+05:30');
 const SAVED: AdminCoupon = {
@@ -15,8 +15,8 @@ const SAVED: AdminCoupon = {
 };
 const list = (coupons: AdminCoupon[]) => vi.spyOn(apiClient, 'get').mockResolvedValue({ coupons });
 const show = () => {
-  const r = render(<I18nProvider><CouponDialog onClose={vi.fn()} now={() => NOW} /></I18nProvider>);
-  fireEvent.click(screen.getByRole('tab', { name: 'Codes' })); // BD-160: the window opens on Dish price cuts
+  const r = render(<I18nProvider><OffersTabs menu={{ menu_version: 1, categories: [] }} now={() => NOW} /></I18nProvider>);
+  fireEvent.click(screen.getByRole('tab', { name: 'Codes' })); // BD-160/161: the Offers page opens on Dish price cuts
   return r;
 };
 

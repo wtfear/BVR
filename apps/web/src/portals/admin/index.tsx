@@ -6,6 +6,7 @@ import { AdminCustomersPage } from './AdminCustomersPage';
 import { AdminDashboardPage } from './AdminDashboardPage';
 import { AdminHealthSecurityPage } from './AdminHealthSecurityPage';
 import { AdminMenuPage } from './AdminMenuPage';
+import { AdminOffersPage } from './AdminOffersPage';
 import { AdminRatingsPage } from './AdminRatingsPage';
 import { AdminRefundsPage } from './AdminRefundsPage';
 import { AdminReportsPage } from './AdminReportsPage';
@@ -79,6 +80,7 @@ export default function AdminPortal({ view }: AdminPortalProps) {
       <AdminShell activeView={view}>
         {view === 'dashboard' ? <AdminDashboardPage /> : null}
         {view === 'menu' ? <AdminMenuPage /> : null}
+        {view === 'offers' ? <AdminOffersPage /> : null}
         {view === 'zones' ? <AdminZonesPage /> : null}
         {view === 'staff' ? <AdminStaffDevicesPage /> : null}
         {view === 'refunds' ? <AdminRefundsPage /> : null}

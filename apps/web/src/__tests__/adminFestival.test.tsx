@@ -1,11 +1,11 @@
-// Admin → Menu → Festival look (BD-158; owner 2026-12-19: Christmas, New Year, Sankranti + any other festival, each
+// Admin → Offers → Festival look (BD-158, own tab since BD-161; owner 2026-12-19: Christmas, New Year, Sankranti + any other festival, each
 // with an on/off switch and dates). Saved as store_settings['festivals'] through #72; times are typed in IST.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
 import type { AdminMenuResponse, Festival } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { FestivalDialog } from '../portals/admin/FestivalEditor';
+import { FestivalPanel } from '../portals/admin/FestivalEditor';
 
 const ID = (n: number) => `0190f5c0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const item = (n: number, name: string, archived = false) => ({
@@ -38,10 +38,10 @@ const sent = (spy: ReturnType<typeof serve>, call = 0) => (spy.mock.calls[call]!
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe('FestivalDialog (BD-158)', () => {
+describe('FestivalPanel (BD-158)', () => {
   it('adds Christmas from the ready-made list: names, colours and the next 24–26 Dec filled in, dishes ticked, saved in IST', async () => {
     const put = serve(null);
-    render(<I18nProvider><FestivalDialog menu={MENU} onClose={() => {}} now={() => NOW} /></I18nProvider>);
+    render(<I18nProvider><FestivalPanel menu={MENU} now={() => NOW} /></I18nProvider>);
     expect(await screen.findByText(/No festival yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add Christmas' }));
     expect(screen.getByLabelText('Title (English)')).toHaveValue('Christmas Special');
@@ -64,7 +64,7 @@ describe('FestivalDialog (BD-158)', () => {
 
   it('after 26 Dec, Christmas and Sankranti fill in next year’s dates', async () => {
     serve(null);
-    render(<I18nProvider><FestivalDialog menu={MENU} onClose={() => {}} now={() => Date.parse('2026-12-27T09:00:00+05:30')} /></I18nProvider>);
+    render(<I18nProvider><FestivalPanel menu={MENU} now={() => Date.parse('2026-12-27T09:00:00+05:30')} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: 'Add Christmas' }));
     expect(screen.getByLabelText('Starts (IST)')).toHaveValue('2027-12-24T00:00');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -74,7 +74,7 @@ describe('FestivalDialog (BD-158)', () => {
 
   it('the switch turns a festival off and on, saving the whole list each time', async () => {
     const put = serve([XMAS]);
-    render(<I18nProvider><FestivalDialog menu={MENU} onClose={() => {}} now={() => NOW} /></I18nProvider>);
+    render(<I18nProvider><FestivalPanel menu={MENU} now={() => NOW} /></I18nProvider>);
     const row = (await screen.findByText('Christmas Special')).closest('li')!;
     fireEvent.click(within(row).getByRole('switch', { name: /Christmas Special/ }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
@@ -83,7 +83,7 @@ describe('FestivalDialog (BD-158)', () => {
 
   it('shows the server’s refusal (two festivals on at once) and keeps the list as it was', async () => {
     const put = serve([XMAS], async () => { throw new ApiClientError(400, 'VALIDATION_ERROR', 'invalid', { fields: ['festivals'] }); });
-    render(<I18nProvider><FestivalDialog menu={MENU} onClose={() => {}} now={() => NOW} /></I18nProvider>);
+    render(<I18nProvider><FestivalPanel menu={MENU} now={() => NOW} /></I18nProvider>);
     await screen.findByText('Christmas Special');
     fireEvent.click(screen.getByRole('button', { name: 'Add New Year' }));
     fireEvent.change(screen.getByLabelText('Starts (IST)'), { target: { value: '2026-12-25T00:00' } });
@@ -97,7 +97,7 @@ describe('FestivalDialog (BD-158)', () => {
 
   it('refuses an end before the start before asking the server', async () => {
     const put = serve(null);
-    render(<I18nProvider><FestivalDialog menu={MENU} onClose={() => {}} now={() => NOW} /></I18nProvider>);
+    render(<I18nProvider><FestivalPanel menu={MENU} now={() => NOW} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: 'Add another festival' }));
     fireEvent.change(screen.getByLabelText('Title (English)'), { target: { value: 'Ugadi Special' } });
     fireEvent.change(screen.getByLabelText('Ends (IST)'), { target: { value: '2026-12-20T00:00' } });

@@ -4,7 +4,7 @@
 import { STAFF_APPS, manifestHref, type StaffApp } from './staffApps';
 
 const PAGES: Record<StaffApp['key'], string[]> = {
-  admin: ['login', 'change-pin', 'menu', 'zones', 'staff', 'refunds', 'customers', 'reports', 'ratings', 'health'],
+  admin: ['login', 'change-pin', 'menu', 'offers', 'zones', 'staff', 'refunds', 'customers', 'reports', 'ratings', 'health'],
   delivery: ['login', 'change-pin', 'history'],
   counter: ['pair', 'settlements', 'menu', 'refunds', 'history'], // refunds: an old bookmark, sent to the board (BD-138 b)
   kot: ['pair'],

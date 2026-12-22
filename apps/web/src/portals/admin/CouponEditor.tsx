@@ -1,14 +1,15 @@
-// Admin → Menu → Offers (BD-159, owner 2026-12-21): coupon codes customers type at checkout when paying online.
+// Admin → Offers (BD-159, owner 2026-12-21): coupon codes customers type at checkout when paying online.
 // ₹ off or % off (with a most-it-takes-off cap), on food only, from a minimum food amount, between IST dates, with
 // limits. A code is never deleted (old bills name it): switch it off. The server checks every rule again (A-33/A-34).
-// BD-160: the window has two tabs, Dish price cuts (DishOfferEditor) and Codes; a code may be for chosen dishes only.
+// BD-160/161: the Offers page has three tabs, Dish price cuts (DishOfferEditor), Codes and Festival look (FestivalEditor); a code may be for chosen dishes only.
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ApiClientError, apiClient } from '../../api/client';
 import { friendlyError } from '../../api/friendlyError';
 import type { AdminCoupon, AdminCouponList, AdminMenuResponse } from '../../api/types';
-import { btn, Check, Choices, Field, inputClass, Modal } from '../../components/staff/ui';
+import { btn, Check, Choices, Field, inputClass } from '../../components/staff/ui';
 import { ErrorBanner } from '../../components/ui/StatePrimitives';
 import { DishOfferPanel } from './DishOfferEditor';
+import { FestivalPanel } from './FestivalEditor';
 import { DAY, DishPicker, dishesOf, dishName, istIso, istLocal, istText, KINDS, rs, tomorrowIst } from './offerShared';
 
 type Kind = AdminCoupon['kind'];
@@ -69,17 +70,25 @@ function saveError(err: unknown): string {
 }
 const gives = (c: AdminCoupon) => `${c.kind === 'FLAT' ? `${rs(c.amount_paise ?? 0)} off` : `${(c.percent_bps ?? 0) / 100}% off${c.max_discount_paise ? ` (up to ${rs(c.max_discount_paise)})` : ''}`} food${c.min_subtotal_paise > 0 ? ` from ${rs(c.min_subtotal_paise)}` : ''}`;
 
-export function CouponDialog({ onClose, now = Date.now, menu }: { onClose: (said?: string) => void; now?: () => number; menu?: AdminMenuResponse | null }) {
-  const [tab, setTab] = useState<'cuts' | 'codes'>('cuts');
+const TABS = [['cuts', 'Dish price cuts'], ['codes', 'Codes'], ['festival', 'Festival look']] as const;
+
+/** Admin → Offers (BD-161: its own page in the left bar): dish price cuts, codes and the festival look, one tab each. */
+export function OffersTabs({ menu, now = Date.now }: { menu: AdminMenuResponse; now?: () => number }) {
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('cuts');
   return (
-    <Modal title="Offers" subtitle="Online payment only. Offers take money off the food; delivery and packing stay." onClose={() => onClose()} maxWidthClass="max-w-2xl">
-      <div role="tablist" aria-label="Kind of offer" className="mb-3 flex gap-2">
-        {([['cuts', 'Dish price cuts'], ['codes', 'Codes']] as const).map(([k, label]) => (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="Kind of offer" className="flex flex-wrap gap-2">
+        {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={tab === k ? btn.primary : btn.secondary}>{label}</button>
         ))}
       </div>
-      {tab === 'cuts' ? <DishOfferPanel menu={menu} now={now} /> : <CouponPanel now={now} menu={menu} />}
-    </Modal>
+      {tab === 'festival' ? <FestivalPanel menu={menu} now={now} /> : (
+        <>
+          <p className="m-0 text-sm text-muted-ink">Online payment only. Offers take money off the food; delivery and packing stay.</p>
+          {tab === 'cuts' ? <DishOfferPanel menu={menu} now={now} /> : <CouponPanel now={now} menu={menu} />}
+        </>
+      )}
+    </div>
   );
 }
 
