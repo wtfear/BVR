@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { buildTemplates, createPayload, editPayload, lintTemplate, planCreate, planEdit } from '../lib/wa-templates.mjs';
 
 const ORIGIN = 'https://order.bangaruvakili.in';
-const T = buildTemplates(ORIGIN);
+const CHANNEL = 'https://whatsapp.com/channel/0029VaSampleChannelId01';
+const T = buildTemplates(ORIGIN, CHANNEL);
 const byName = Object.fromEntries(T.map((t) => [t.name, t]));
 const params = (text) => [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
 
@@ -23,11 +24,11 @@ const CODE_SHAPE = {
 };
 
 describe('WhatsApp templates match the code', () => {
-  it('defines exactly the 8 templates of WA_TEMPLATES (whatsapp.ts:9-12), in order', () => {
+  it('defines exactly the 9 templates of WA_TEMPLATES (whatsapp.ts:9-12), in order', () => {
     const src = readFileSync(new URL('../../apps/api/src/adapters/whatsapp.ts', import.meta.url), 'utf8');
     const block = src.slice(src.indexOf('export const WA_TEMPLATES'), src.indexOf('] as const'));
     const names = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-    expect(names).toHaveLength(8);
+    expect(names).toHaveLength(9);
     expect(T.map((t) => t.name)).toEqual(names);
   });
 
@@ -45,6 +46,14 @@ describe('WhatsApp templates match the code', () => {
     const t = byName.returning_cod_otp;
     expect(t.category).toBe('AUTHENTICATION');
     expect(t.codeExpirationMinutes).toBe(5);
+  });
+
+  it('delivery_handover_pin is AUTHENTICATION with no "do not share" line and no expiry footer (BD-163)', () => {
+    // The customer must tell this code to the rider, and it lives 60 min (30 after a resend), so neither preset line fits.
+    const t = byName.delivery_handover_pin;
+    expect(t.category).toBe('AUTHENTICATION');
+    expect(t.securityRecommendation).toBe(false);
+    expect(t.codeExpirationMinutes).toBeUndefined();
   });
 
   it('every link points at /order/{{1}} on the production origin, never the old domain (BD-99)', () => {
@@ -71,7 +80,7 @@ describe('WhatsApp templates match the code', () => {
 });
 
 describe('lintTemplate: Meta review rules', () => {
-  it('all 8 templates pass', () => {
+  it('all 9 templates pass', () => {
     for (const t of T) expect(lintTemplate(t, ORIGIN), t.name).toEqual([]);
   });
 
@@ -106,6 +115,43 @@ describe('createPayload: Graph API shapes (Meta template components / authentica
       components: [
         { type: 'BODY', add_security_recommendation: true },
         { type: 'FOOTER', code_expiration_minutes: 5 },
+        { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
+      ],
+    });
+  });
+});
+
+describe('#5 order_delivered_feedback: channel button (BD-163, owner 2026-12-23; Meta: at most two URL buttons)', () => {
+  it('View Order stays first (the status link the code fills at index 0); the channel is a fixed second link', () => {
+    const p = createPayload(byName.order_delivered_feedback);
+    expect(p.components[1]).toEqual({ type: 'BUTTONS', buttons: [
+      { type: 'URL', text: 'View Order', url: `${ORIGIN}/order/{{1}}`, example: [byName.order_delivered_feedback.button.example] },
+      { type: 'URL', text: 'Join our channel', url: CHANNEL },
+    ] });
+    expect(lintTemplate(byName.order_delivered_feedback, ORIGIN)).toEqual([]);
+  });
+
+  it('the body stays a thank-you with no offer words, so it reads as an order update (Meta utility guidelines)', () => {
+    expect(byName.order_delivered_feedback.body).not.toMatch(/offer|discount|deal|%|free|join for/i);
+  });
+
+  it('no channel link, or not a whatsapp.com/channel link: no channel button, and the lint refuses a bad one', () => {
+    for (const bad of [undefined, '', 'https://evil.example/channel/0029VaSampleChannelId01', 'http://whatsapp.com/channel/0029VaSampleChannelId01']) {
+      expect(buildTemplates(ORIGIN, bad).find((t) => t.name === 'order_delivered_feedback').staticButton, String(bad)).toBeUndefined();
+    }
+    const t = { ...byName.order_delivered_feedback, staticButton: { text: 'Join our channel', url: 'https://evil.example/x' } };
+    expect(lintTemplate(t, ORIGIN)).toEqual(['staticButton: must be a https://whatsapp.com/channel/ link']);
+    const noLink = { ...byName.order_delivered_feedback, button: undefined };
+    expect(lintTemplate(noLink, ORIGIN)).toContain('staticButton: the status link must stay the first button (the code fills index 0)');
+  });
+});
+
+describe('createPayload: delivery handover PIN (BD-163; Meta copy-code docs: both optional parts left out)', () => {
+  it('sends add_security_recommendation false, no FOOTER, and the COPY_CODE button', () => {
+    expect(createPayload(byName.delivery_handover_pin)).toEqual({
+      name: 'delivery_handover_pin', languages: ['en'], category: 'AUTHENTICATION',
+      components: [
+        { type: 'BODY', add_security_recommendation: false },
         { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
       ],
     });

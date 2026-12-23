@@ -8,11 +8,11 @@ import { callJson, isObj, str, transient, type HttpDeps } from './http.js';
 export const META_GRAPH_VERSION = 'v27.0';
 export const WA_TEMPLATES = [
   'order_confirmed_prepaid', 'order_placed_cod', 'order_status_cancelled_refund', 'out_for_delivery_dispatch',
-  'order_delivered_feedback', 'delivery_boy_assigned', 'counter_offline_alert', 'returning_cod_otp',
+  'order_delivered_feedback', 'delivery_boy_assigned', 'counter_offline_alert', 'returning_cod_otp', 'delivery_handover_pin',
 ] as const;
 export type WaTemplate = (typeof WA_TEMPLATES)[number];
 /** Meta AUTHENTICATION category (OPS:L57): the code goes in the body and in the copy-code button. */
-const AUTH_TEMPLATES: ReadonlySet<WaTemplate> = new Set(['returning_cod_otp']);
+const AUTH_TEMPLATES: ReadonlySet<WaTemplate> = new Set(['returning_cod_otp', 'delivery_handover_pin']); // BD-163: the handover PIN too
 const OTP_MAX = 15; // Meta: an authentication code is at most 15 characters
 const PARAM_MAX = 1024;
 const TEMPLATE_LANG = 'en'; // OPS:L46

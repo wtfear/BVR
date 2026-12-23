@@ -1050,3 +1050,15 @@ Local only (dev PG16 on 5433, mock adapters, jsdom). No printer, Counter PC, pri
 | S3, S5–S10 | N/A | No new route, cookie, upload, webhook, SSE/WSS, secret, dependency or loopback change. |
 
 Commands: `pnpm verify:fast` (121 files, 1656 pass); `BVR_PG_PORT=5433 pnpm test:pg16` (52 files, 843 pass, 3 skipped); `pnpm build:web` + `check:bundle-budget` PASS (gzip 102.64/105, br 88.54/90 KiB).
+
+### 2026-12-23 — Handover PIN by WhatsApp, channel button, rider phone with the PIN (BD-163) — branch `claude/project-onboarding-plan-09477b`
+
+Local only (dev PG16 on 5433, mock WhatsApp and Cashfree adapters, jsdom). Meta was not contacted; no template was submitted. Counter PC, printers and print agent untouched; printed slips unchanged.
+
+| Check | Result | Evidence |
+|---|---|---|
+| S2 PII / secrets | PASS | The PIN is sealed in the outbox (BD-24) and replaced by `[REDACTED]` once the row settles (`wa-dispatch.pg16` "sent then wiped"); it is not in logs (same test) or in `order_state_events.metadata_json` (`flows.pg16` resend). It goes only to the order's customer phone (`writers.pg16`, `wa-dispatch.pg16`). |
+| S3 Access (IDOR) | PASS | `rider_phone_e164` is returned only by #14, behind the same cookie gate as the PIN; `?t=`, other customers, forged/revoked cookies and staff tokens still get 403 `PIN_ACCESS_DENIED` (`tracking.pg16` #14, 21/21). The `?t=` status keeps the rider's first name only (G2). |
+| Stale codes | PASS | After a Counter resend the old PIN message is dropped as SUPERSEDED, never sent (`wa-dispatch.pg16`); each queued PIN equals the live hashed PIN (`flows.pg16`). |
+| S4 Inputs | PASS | The writer refuses a PIN that is not exactly 4 digits, a 4th resend and a missing order lock (`writers.pg16`); the adapter refuses a link suffix or a second value on the PIN template (`whatsapp.test`). The channel button takes only `https://whatsapp.com/channel/<id>` (`wa-templates.test`). |
+| S1, S5–S10 | N/A | No new route, role, cookie, upload, webhook, SSE/WSS, dependency or loopback change. |

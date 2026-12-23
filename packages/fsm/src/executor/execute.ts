@@ -22,7 +22,7 @@ import { noteHoldsCustomerData } from '../pure/kotPrivacy.js';
 import { sanitizeFreeText } from '../pure/sanitize.js';
 import { attemptExpiryMin, reconStepsMin } from '../pure/paymentTimers.js';
 import { assertRiderFree, lockRider } from '../effects/riders.js';
-import { hashCode, issueStatusToken, newCode, newSalt, seal } from '../effects/secrets.js';
+import { hashCode, issueStatusToken, newCode, newSalt, open, seal } from '../effects/secrets.js';
 import { MACHINES, actorMayTake } from '../machines/index.js';
 import { classifyPaymentSuccess } from '../machines/payment.js';
 import { OTP_MAX_ATTEMPTS } from '../machines/assignment.js';
@@ -407,6 +407,13 @@ async function apply(run: Run, m: ExecMachine, id: string, ctx: AnyCtx, e: Effec
       if (input === null) return;
       const r = await enqueueWa(tx, run.deps.keys, input);
       if (r.inserted) tx.effects.bossJobs.push({ queue: 'wa-dispatch', data: { outboxId: r.id }, opts: { singletonKey: `outbox:${r.id}` } });
+      if (input.message === 'WA3') {
+        // BD-163: the PIN by WhatsApp as well as on the order page (#14). Read where #14 reads it, in this same
+        // transaction, after this command's CREATE / rotate wrote it; it is sealed again for the outbox (BD-24).
+        const p = await pinMessage(run, input);
+        const q = await enqueueWa(tx, run.deps.keys, p);
+        if (q.inserted) tx.effects.bossJobs.push({ queue: 'wa-dispatch', data: { outboxId: q.id }, opts: { singletonKey: `outbox:${q.id}` } });
+      }
       return;
     }
     case 'ENQUEUE_PRINT': {
@@ -478,6 +485,14 @@ async function capturedAttemptOf(run: Run): Promise<string> {
   return r.id;
 }
 
+/** BD-163: the PIN message that goes with this WA #3 (same customer, assignment and resend round). */
+async function pinMessage(run: Run, w: Extract<WaInput, { message: 'WA3' }>): Promise<WaInput> {
+  const a = (await sql<{ c: string }>`SELECT otp_ciphertext AS c FROM delivery_assignments WHERE id = ${w.assignmentId}::uuid`.execute(run.tx.trx)).rows[0];
+  if (!a) throw new InvariantViolation('WA_WITHOUT_ASSIGNMENT');
+  const pin = open(run.deps.keys, { enc: a.c }, ASSIGNMENT_PIN_PURPOSE);
+  return { message: 'WA3_PIN', assignmentId: w.assignmentId, pin, resendCount: w.resendCount, orderId: w.orderId, displayCode: w.displayCode, to: w.to };
+}
+
 async function waInput(run: Run, m: ExecMachine, id: string, message: WaInput['message'], to: string, local: Local): Promise<WaInput | null> {
   if (message === 'COD_OTP') {
     if (!run.lastOtp) throw new InvariantViolation('COD_OTP_NOT_ROTATED');
@@ -502,6 +517,7 @@ async function waInput(run: Run, m: ExecMachine, id: string, message: WaInput['m
   switch (message) {
     case 'WA1A': case 'WA1B': return { message, totalPaise: o.total_paise, ...ref };
     case 'WA4': return { message, ...ref };
+    case 'WA3_PIN': throw new InvariantViolation('WA3_PIN_NOT_AN_EFFECT', 'queued only with WA #3 (BD-163)');
     case 'WA2_REFUND':
       if (!local.refund) throw new InvariantViolation('WA2_REFUND_WITHOUT_REFUND');
       return { message, reason: local.refund.reason, refundPaise: local.refund.amountPaise, ...ref };

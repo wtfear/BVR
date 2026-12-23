@@ -65,7 +65,7 @@ async function write(tx: TxCtx, r: Row, to: OutboxStatus, o: { code?: string | n
 }
 
 const lostPin = (r: Row, to: OutboxStatus): LostPin | null =>
-  to === 'FAILED_TERMINAL' && r.template === WA_TEMPLATES.WA3 && r.order_id !== null && r.display_code !== null ? { orderId: r.order_id, displayCode: r.display_code } : null;
+  to === 'FAILED_TERMINAL' && (r.template === WA_TEMPLATES.WA3 || r.template === WA_TEMPLATES.WA3_PIN) && r.order_id !== null && r.display_code !== null ? { orderId: r.order_id, displayCode: r.display_code } : null;
 
 // ---------------------------------------------------------------------------------------------- 131042 breaker
 
@@ -91,11 +91,13 @@ async function billingAfterFailure(tx: TxCtx, wasBlocked: boolean): Promise<bool
 
 /** A code that stopped working must not arrive after (or instead of) the one that works. */
 async function outdated(tx: TxCtx, r: Row): Promise<boolean> {
-  if (r.template === WA_TEMPLATES.WA3 || r.template === WA_TEMPLATES.BOY_WA) {
+  if (r.template === WA_TEMPLATES.WA3 || r.template === WA_TEMPLATES.WA3_PIN || r.template === WA_TEMPLATES.BOY_WA) {
+    // BD-163: a PIN message is outdated once a resend rotated the PIN (its round is no longer the live one)
+    const round = r.template === WA_TEMPLATES.WA3 ? 'wa3' : r.template === WA_TEMPLATES.WA3_PIN ? 'pin' : null;
     return (await sql`
       SELECT 1 FROM delivery_assignments a
        WHERE a.id = ${r.assignment_id}::uuid AND a.status IN ('ASSIGNED','AWAITING_COD_SETTLEMENT','AWAITING_OTP','OTP_LOCKED','FAILURE_REQUESTED')
-         AND (${r.template !== WA_TEMPLATES.WA3} OR ${r.dedup_key} = 'assign:' || a.id || ':wa3:r' || a.otp_resend_count)`.execute(tx.trx)).rows.length === 0;
+         AND (${round}::text IS NULL OR ${r.dedup_key} = 'assign:' || a.id || ':' || ${round}::text || ':r' || a.otp_resend_count)`.execute(tx.trx)).rows.length === 0;
   }
   if (r.template === WA_TEMPLATES.COD_OTP) {
     return (await sql`SELECT 1 FROM cod_verification_otps WHERE 'cod_otp:' || id = ${r.dedup_key} AND consumed_at IS NULL AND expires_at > now()`.execute(tx.trx)).rows.length === 0;

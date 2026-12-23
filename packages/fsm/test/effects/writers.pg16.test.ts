@@ -80,6 +80,24 @@ describe('outbox writer (BD-24, BD-48)', () => {
     expect((await outboxRow(resend.id))?.dedup_key).toBe(`assign:${w.assignment}:wa3:r1`);
   });
 
+  it('BD-163: the handover PIN message seals the 4-digit PIN, goes to the customer, one row per PIN (dedup assign:{id}:pin:r{n})', async () => {
+    const pin = (resendCount: number, p = '4821') => ({ message: 'WA3_PIN' as const, orderId: w.order, assignmentId: w.assignment, displayCode: w.displayCode, to: CUSTOMER_PHONE, pin: p, resendCount });
+    const r = await withOrder(w.order, (t) => enqueueWa(t, keys, pin(0)));
+    const row = await outboxRow(r.id);
+    expect(row).toMatchObject({ template_name: 'delivery_handover_pin', recipient_phone: CUSTOMER_PHONE, order_id: w.order, assignment_id: w.assignment, dedup_key: `assign:${w.assignment}:pin:r0` });
+    expect(JSON.stringify(row)).not.toMatch(/4821/);
+    const p = row?.template_vars_json.body[0];
+    expect(row?.template_vars_json.body).toHaveLength(1);
+    expect(row?.template_vars_json.button).toBeUndefined(); // the copy-code button is filled by the adapter, never a status link
+    expect(isSealed(p) && open(keys, p, OUTBOX_SEAL_PURPOSE)).toBe('4821');
+    expect(await withOrder(w.order, (t) => enqueueWa(t, keys, pin(0)))).toEqual({ id: r.id, inserted: false });
+    const resend = await withOrder(w.order, (t) => enqueueWa(t, keys, pin(1, '0937')));
+    expect((await outboxRow(resend.id))?.dedup_key).toBe(`assign:${w.assignment}:pin:r1`);
+    for (const bad of ['482', '48210', 'abcd']) expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, pin(2, bad))))).toBe('OUTBOX_INPUT');
+    expect(await rule(withOrder(w.order, (t) => enqueueWa(t, keys, pin(4))))).toBe('OUTBOX_INPUT');
+    expect(await rule(tx((t) => enqueueWa(t, keys, pin(2))))).toBe('PARENT_LOCK_REQUIRED');
+  });
+
   it('returning_cod_otp: the 6-digit OTP is sealed and never stored; one row per OTP, dedup_key cod_otp:{otpId} (C1:L181)', async () => {
     const otpId = uuidv7();
     const i = { message: 'COD_OTP' as const, checkoutSessionId: w.session, otpId, otp: '619204', to: CUSTOMER_PHONE };

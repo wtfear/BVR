@@ -1,4 +1,4 @@
-// The 8 WhatsApp templates to submit to Meta (OPS §2.3 L44-L57), as data, plus Meta's review rules and the Graph API
+// The 9 WhatsApp templates to submit to Meta (OPS §2.3 L44-L57), as data, plus Meta's review rules and the Graph API
 // payload shapes (Meta docs "Template components", "Authentication templates", "Template review", read 2026-12-15).
 // Wording is OPS §2.3 verbatim except:
 //   - links and the Counter URL use the production origin (BD-99), not the old order.nagarajurestaurant.in;
@@ -8,8 +8,15 @@
 
 export const TEMPLATE_LANGUAGE = 'en'; // apps/api/src/adapters/whatsapp.ts TEMPLATE_LANG
 
-/** @param {string} origin e.g. https://order.bangaruvakili.in */
-export function buildTemplates(origin) {
+/** A channel link Meta can open: https://whatsapp.com/channel/<id> only (BD-138 g, BD-163). */
+export const CHANNEL_URL_RE = /^https:\/\/(www\.)?whatsapp\.com\/channel\/[A-Za-z0-9]{10,40}$/;
+
+/**
+ * @param {string} origin e.g. https://order.bangaruvakili.in
+ * @param {string} [channelUrl] the restaurant's WhatsApp channel (env, never in Git); without it #5 has no channel button
+ */
+export function buildTemplates(origin, channelUrl) {
+  const channel = channelUrl && CHANNEL_URL_RE.test(channelUrl) ? { text: 'Join our channel', url: channelUrl } : null;
   const link = (text) => ({ text, url: `${origin}/order/{{1}}`, example: '0193d7a2-5b1c-7e4f-9a2b-3c4d5e6f7a8b?t=sample' });
   return [
     {
@@ -40,6 +47,8 @@ export function buildTemplates(origin) {
       // BD-151 (owner 2026-12-20): thank-you + the order page's WhatsApp channel button, instead of a rating request
       body: 'Your Bangaru Vakili order {{1}} has been delivered. Thank you for ordering with us! Tap View Order below for your bill and our WhatsApp channel.',
       example: ['NLG-261210-042'], button: link('View Order'),
+      // BD-163 (owner 2026-12-23): a second, fixed link button opens the channel straight from WhatsApp
+      ...(channel ? { staticButton: channel } : {}),
     },
     {
       name: 'delivery_boy_assigned', category: 'UTILITY',
@@ -53,6 +62,9 @@ export function buildTemplates(origin) {
     },
     // Meta presets the body: "<code> is your verification code. For your security, do not share this code."
     { name: 'returning_cod_otp', category: 'AUTHENTICATION', codeExpirationMinutes: 5, example: ['619204'] },
+    // BD-163: the doorstep handover PIN. "<code> is your verification code." only: the customer must tell it to the
+    // rider (no "do not share" line) and it lives 60 min, 30 after a resend (no expiry line). Both are optional (Meta docs).
+    { name: 'delivery_handover_pin', category: 'AUTHENTICATION', securityRecommendation: false, example: ['4821'] },
   ];
 }
 
@@ -75,6 +87,11 @@ export function lintTemplate(t, origin) {
     if (!/\{\{1\}\}$/.test(t.button.url) || (t.button.url.match(/\{\{/g) ?? []).length !== 1) p.push('button: URL must end with {{1}} and have no other parameter');
     if (!t.button.example) p.push('button: sample suffix missing');
   }
+  if (t.staticButton) {
+    if (!t.button) p.push('staticButton: the status link must stay the first button (the code fills index 0)');
+    if (t.staticButton.text.length > 25) p.push('staticButton: text over 25 characters');
+    if (!CHANNEL_URL_RE.test(t.staticButton.url)) p.push('staticButton: must be a https://whatsapp.com/channel/ link');
+  }
   return p;
 }
 
@@ -84,14 +101,18 @@ export function createPayload(t) {
     return {
       name: t.name, languages: [TEMPLATE_LANGUAGE], category: t.category,
       components: [
-        { type: 'BODY', add_security_recommendation: true },
-        { type: 'FOOTER', code_expiration_minutes: t.codeExpirationMinutes },
+        { type: 'BODY', add_security_recommendation: t.securityRecommendation !== false },
+        ...(t.codeExpirationMinutes === undefined ? [] : [{ type: 'FOOTER', code_expiration_minutes: t.codeExpirationMinutes }]),
         { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
       ],
     };
   }
   const components = [{ type: 'BODY', text: t.body, example: { body_text: [t.example] } }];
-  if (t.button) components.push({ type: 'BUTTONS', buttons: [{ type: 'URL', text: t.button.text, url: t.button.url, example: [t.button.example] }] });
+  if (t.button) {
+    const buttons = [{ type: 'URL', text: t.button.text, url: t.button.url, example: [t.button.example] }];
+    if (t.staticButton) buttons.push({ type: 'URL', text: t.staticButton.text, url: t.staticButton.url }); // Meta: at most two URL buttons
+    components.push({ type: 'BUTTONS', buttons });
+  }
   return { name: t.name, language: TEMPLATE_LANGUAGE, category: t.category, components };
 }
 

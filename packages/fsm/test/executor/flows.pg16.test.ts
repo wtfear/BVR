@@ -78,6 +78,14 @@ async function pinFor(assignmentId: string): Promise<string> {
   return open(keys, { enc: row.c }, ASSIGNMENT_PIN_PURPOSE);
 }
 
+/** BD-163: the PIN the WhatsApp PIN message for resend n will send (sealed in the outbox, BD-24). */
+async function sealedPinOf(assignmentId: string, resend: number): Promise<string> {
+  const row = await one<{ v: { body: unknown[] } }>(`SELECT template_vars_json AS v FROM notification_outbox WHERE dedup_key = $1`, [`assign:${assignmentId}:pin:r${resend}`]);
+  const p = row.v.body[0];
+  if (!isSealed(p) || row.v.body.length !== 1) throw new Error('PIN not sealed');
+  return open(keys, p, OUTBOX_SEAL_PURPOSE);
+}
+
 let riderSeq = 0;
 async function newRider(): Promise<string> {
   const id = uuidv7();
@@ -162,8 +170,10 @@ describe('F1 prepaid happy path', () => {
     expect(JSON.stringify(a)).not.toContain(`"${pin}"`);
     expect(await all(`SELECT template_name, recipient_phone, dedup_key FROM notification_outbox WHERE assignment_id = $1 ORDER BY template_name`, [aid])).toEqual([
       { template_name: 'delivery_boy_assigned', recipient_phone: '+919000000003', dedup_key: `BOY_WA:${aid}` },
+      { template_name: 'delivery_handover_pin', recipient_phone: phone, dedup_key: `assign:${aid}:pin:r0` }, // BD-163: the PIN by WhatsApp too
       { template_name: 'out_for_delivery_dispatch', recipient_phone: phone, dedup_key: `assign:${aid}:wa3:r0` },
     ]);
+    expect(await sealedPinOf(aid, 0)).toBe(pin);
     expect(b64((await one<{ payload_escpos: string }>(`SELECT payload_escpos FROM print_jobs WHERE order_id = $1 AND job_type = 'ORDER_BILL'`, [order])).payload_escpos)).toContain('Lakshmi Devi');
 
     expect((await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: RIDER })).status).toBe('AWAITING_OTP');
@@ -179,6 +189,26 @@ describe('F1 prepaid happy path', () => {
     expect(await one(`SELECT delivered_orders_count FROM customers WHERE phone_e164 = $1`, [phone])).toEqual({ delivered_orders_count: 1 });
     expect(done.log).toContain(`cache:cust:elig:${phone}`);
     expect(await all(`SELECT 1 FROM notification_outbox WHERE order_id = $1 AND template_name = 'order_delivered_feedback'`, [order])).toHaveLength(1);
+  });
+
+  it('BD-163: a Counter resend rotates the PIN and queues a new PIN message holding the new PIN (C1:L351)', async () => {
+    const { order } = await payPrepaid(await toPaymentMethod(newPhone()));
+    await exec({ machine: 'order', id: order, event: 'COUNTER_ACCEPT', actor: 'COUNTER', actorId: COUNTER });
+    const aid = created(await exec({ machine: 'order', id: order, event: 'ASSIGN_RIDER_DISPATCH', actor: 'COUNTER', actorId: COUNTER, data: { riderId: RIDER } }), 'assignment');
+    const first = await pinFor(aid);
+    await exec({ machine: 'assignment', id: aid, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: RIDER });
+    const ports = fakePorts();
+    expect((await exec({ machine: 'assignment', id: aid, event: 'COUNTER_RESEND_OTP', actor: 'COUNTER', actorId: COUNTER }, ports)).status).toBe('AWAITING_OTP');
+    const second = await pinFor(aid);
+    expect(await sealedPinOf(aid, 0)).toBe(first);
+    expect(await sealedPinOf(aid, 1)).toBe(second);
+    expect(await all(`SELECT dedup_key FROM notification_outbox WHERE assignment_id = $1 AND dedup_key LIKE '%:r1' ORDER BY dedup_key`, [aid]))
+      .toEqual([{ dedup_key: `assign:${aid}:pin:r1` }, { dedup_key: `assign:${aid}:wa3:r1` }]);
+    expect(ports.log.filter((l) => l === 'job:wa-dispatch')).toHaveLength(2); // WA #3 r1 and the PIN r1, each sent after commit
+    // The PIN never reaches the event log in clear (CLAUDE.md §5)
+    const ev = await all(`SELECT metadata_json FROM order_state_events WHERE order_id = $1`, [order]);
+    expect(ev.length).toBeGreaterThan(0);
+    expect(JSON.stringify(ev)).not.toContain(`"${second}"`);
   });
 
   it('a webhook amount that differs from the attempt is refused and changes nothing (Invariant 4)', async () => {

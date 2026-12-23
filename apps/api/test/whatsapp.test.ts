@@ -14,9 +14,9 @@ beforeEach(() => { agent = new MockAgent(); agent.disableNetConnect(); });
 afterEach(async () => { await agent.close(); });
 
 describe('Meta adapter request shape', () => {
-  it('the 8 templates of OPS:L50-L57 and nothing else', () => {
+  it('the 8 templates of OPS:L50-L57 plus the handover PIN (BD-163), and nothing else', () => {
     expect([...WA_TEMPLATES]).toEqual(['order_confirmed_prepaid', 'order_placed_cod', 'order_status_cancelled_refund', 'out_for_delivery_dispatch',
-      'order_delivered_feedback', 'delivery_boy_assigned', 'counter_offline_alert', 'returning_cod_otp']);
+      'order_delivered_feedback', 'delivery_boy_assigned', 'counter_offline_alert', 'returning_cod_otp', 'delivery_handover_pin']);
   });
 
   it('a utility template: bearer token, positional body parameters, the URL button suffix, language en, digits-only recipient', async () => {
@@ -40,6 +40,18 @@ describe('Meta adapter request shape', () => {
       { type: 'body', parameters: [{ type: 'text', text: '619204' }] },
       { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '619204' }] },
     ]);
+  });
+
+  it('BD-163: the handover PIN goes like the COD OTP: the code in the body and the copy-code button, no link suffix allowed', async () => {
+    let body = '';
+    agent.get(GRAPH).intercept({ path: PATH, method: 'POST' }).reply((o) => { body = String(o.body); return { statusCode: 200, data: okBody }; });
+    await wa().send({ to: '+919876543210', template: 'delivery_handover_pin', params: ['4821'] });
+    expect((JSON.parse(body) as { template: { name: string; components: unknown } }).template).toEqual({ name: 'delivery_handover_pin', language: { code: 'en' }, components: [
+      { type: 'body', parameters: [{ type: 'text', text: '4821' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '4821' }] },
+    ] });
+    await expect(wa().send({ to: '+919876543210', template: 'delivery_handover_pin', params: ['4821'], urlSuffix: 'x' })).rejects.toThrow();
+    await expect(wa().send({ to: '+919876543210', template: 'delivery_handover_pin', params: ['4821', '1'] })).rejects.toThrow();
   });
 
   it('refuses a non-+91 recipient, an unknown template and an empty or over-long parameter before sending', async () => {

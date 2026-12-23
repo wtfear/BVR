@@ -2,7 +2,7 @@
 // C2:L495, L512-L515, API:L228, DX:L237-L239; BD-24, BD-48, BD-58, BD-80).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { OUTBOX_SEAL_PURPOSE, seal, type ExternalOutcome } from '@bvr/fsm';
+import { ASSIGNMENT_PIN_PURPOSE, OUTBOX_SEAL_PURPOSE, open, seal, type ExternalOutcome } from '@bvr/fsm';
 import { SSE_PAYLOAD_SCHEMAS } from '@bvr/contracts';
 import { AuthHarness, COUNTER, RIDER, code, type Res } from './support/authHarness.js';
 import { LUNCH, dispatch, newPhone, nextIp, placedOrder, prepaidAttempt, runCmd, type Placed } from './support/checkoutFlow.js';
@@ -43,6 +43,7 @@ const due = (id: string) => h.q(`UPDATE notification_outbox SET next_retry_at = 
 const blockedInDb = async () => (await h.q<{ v: unknown }>(`SELECT value_json AS v FROM store_settings WHERE key = 'WA_BILLING_BLOCKED'`)).rows[0]?.v ?? false;
 const go = (id: string) => h.t.app.dispatchWa(id);
 const sealed = { enc: expect.stringMatching(/^v1:/) as string };
+const sealedOk = async (ciphertext: string, sent: string) => open(h.t.app.commandDeps.exec.keys, { enc: ciphertext }, ASSIGNMENT_PIN_PURPOSE) === sent;
 
 async function dispatched(): Promise<Placed & { asg: string; wa3: Row }> {
   const p = await placedOrder(h);
@@ -120,6 +121,39 @@ describe('sending (C1:L449, C2:L495, BD-24, BD-48)', () => {
     await startWaDispatch({ work: async (name, _o, fn) => { expect(name).toBe('wa-dispatch'); handler = fn; return 'w'; } }, async (id) => { ran.push(id); return 'NONE'; });
     await handler!([{ data: { outboxId: wa1.id } }, { data: null }, { data: { outboxId: 7 } }]);
     expect(ran).toEqual([wa1.id]);
+  });
+
+  it('BD-163: the handover PIN goes to the customer by the authentication template, then is wiped from the row; never in logs', async () => {
+    const p = await dispatched();
+    const pinRow = await byKey(`assign:${p.asg}:pin:r0`);
+    expect(pinRow).toMatchObject({ status: 'PENDING', to: p.phone });
+    expect(pinRow.vars).toEqual({ body: [sealed] });
+    const pin = (await h.q<{ c: string }>('SELECT otp_ciphertext AS c FROM delivery_assignments WHERE id = $1', [p.asg])).rows[0]!.c;
+    expect(await go(pinRow.id)).toBe('SENT_ACCEPTED');
+    const m = wa.calls.at(-1)!;
+    expect(m).toMatchObject({ to: p.phone, template: 'delivery_handover_pin', params: [expect.stringMatching(/^\d{4}$/)] });
+    expect(m.urlSuffix).toBeUndefined();
+    expect(await sealedOk(pin, m.params[0]!)).toBe(true); // the PIN the rider will ask for, not some other code
+    expect((await byId(pinRow.id)).vars.body).toEqual(['[REDACTED]']);
+    expect(h.t.logs.join('\n')).not.toContain(m.params[0]!);
+    expect(await go(pinRow.id)).toBe('NONE');
+    await free();
+  });
+
+  it('BD-163: after a Counter resend the old PIN message is never sent; a PIN message that cannot arrive alerts the Counter', async () => {
+    const p = await dispatched();
+    const old = await byKey(`assign:${p.asg}:pin:r0`);
+    await runCmd(h, { machine: 'assignment', id: p.asg, event: 'START_HANDOVER', actor: 'DELIVERY_BOY', actorId: (await h.staffRow(RIDER)).id });
+    await runCmd(h, { machine: 'assignment', id: p.asg, event: 'COUNTER_RESEND_OTP', actor: 'COUNTER', actorId: (await h.staffRow(COUNTER)).id });
+    expect(await go(old.id)).toBe('FAILED_TERMINAL');
+    expect(await byId(old.id)).toMatchObject({ error_code: 'SUPERSEDED', vars: { body: ['[REDACTED]'] } });
+    expect(alerts()).toEqual([]); // replaced on purpose: nothing lost
+    const fresh = await byKey(`assign:${p.asg}:pin:r1`);
+    wa.script = [refused(400, 132001)]; // e.g. the template is not approved yet
+    expect(await go(fresh.id)).toBe('FAILED_TERMINAL');
+    expect(alerts()).toEqual([{ kind: 'OTP_DELIVERY_FAILED', order_id: p.order, display_code: expect.stringMatching(/^NLG-/) as string, refund_id: null, since: expect.any(String) as string }]);
+    expect(wa.calls.filter((c) => c.template === 'delivery_handover_pin')).toHaveLength(1);
+    await free();
   });
 
   it('timeouts retry after 5 s and 15 s; the third failure is final and alerts the Counter once (the rider message did not arrive)', async () => {

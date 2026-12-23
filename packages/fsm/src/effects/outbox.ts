@@ -1,5 +1,5 @@
 // WhatsApp outbox writer (Slice 1.10b). Templates and parameters: C1:L572-577, LAUNCH:L50-57.
-// BD-24: secret params (WA #3 handover PIN {{4}}, returning_cod_otp {{1}}) are sealed before they reach the DB.
+// BD-24: secret params (the handover PIN of delivery_handover_pin, returning_cod_otp {{1}}) are sealed before they reach the DB.
 // BD-48: links that carry ?t=<status_token> are stored as {"button":"STATUS_LINK"} only; the dispatcher re-issues
 // the token from the order id at send time, so no bearer token is ever written to the outbox either.
 // Dedup keys are deterministic, so a retried command never queues the same message twice (ON CONFLICT DO NOTHING).
@@ -18,6 +18,8 @@ export const WA_TEMPLATES = {
   WA2_REFUND: 'order_status_cancelled_refund',
   WA2_NEUTRAL: 'order_status_cancelled_refund',
   WA3: 'out_for_delivery_dispatch',
+  /** BD-163: the handover PIN in its own AUTHENTICATION message, sent with every WA #3 (dispatch and each resend). */
+  WA3_PIN: 'delivery_handover_pin',
   WA4: 'order_delivered_feedback',
   BOY_WA: 'delivery_boy_assigned',
   COD_OTP: 'returning_cod_otp',
@@ -44,6 +46,7 @@ export type WaInput =
   | ({ message: 'WA2_NEUTRAL'; reason: Wa2Reason } & OrderRef)
   /** BD-111: no handover PIN. Meta refuses codes in UTILITY templates; the customer reads it on the order page (route #14). */
   | ({ message: 'WA3'; assignmentId: string; riderName: string; riderPhone: string; resendCount: number } & OrderRef)
+  | ({ message: 'WA3_PIN'; assignmentId: string; pin: string; resendCount: number } & OrderRef)
   | ({ message: 'WA4' } & OrderRef)
   | ({ message: 'BOY_WA'; assignmentId: string; areaTag: string; paymentMode: PaymentMode; totalPaise: number } & OrderRef)
   | { message: 'COD_OTP'; checkoutSessionId: string; otpId: string; otp: string; to: string };
@@ -78,6 +81,11 @@ function check(i: WaInput): void {
     if (!Number.isSafeInteger(i.resendCount) || i.resendCount < 0 || i.resendCount > 3) bad('resendCount (C1 SM4: at most 3 resends)');
     if (clean(i.riderName, 30) === '') bad('rider name');
   }
+  if (i.message === 'WA3_PIN') {
+    if (!UUID_RE.test(i.assignmentId)) bad('assignment id');
+    if (!/^\d{4}$/.test(i.pin)) bad('handover PIN must be 4 digits');
+    if (!Number.isSafeInteger(i.resendCount) || i.resendCount < 0 || i.resendCount > 3) bad('resendCount (C1 SM4: at most 3 resends)');
+  }
   if (i.message === 'BOY_WA' && !UUID_RE.test(i.assignmentId)) bad('assignment id');
   if (i.message === 'WA2_REFUND' && (!Number.isSafeInteger(i.refundPaise) || i.refundPaise <= 0)) bad('refund amount');
 }
@@ -93,6 +101,7 @@ export function buildWa(keys: SecretKeys, i: WaInput): { dedupKey: string; vars:
     case 'WA2_NEUTRAL': return { dedupKey: `WA2:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode, WA2_REASON_TEXT[i.reason], WA2_NEUTRAL_TEXT] } };
     case 'WA3': return { dedupKey: `assign:${i.assignmentId}:wa3:r${i.resendCount}`, orderId: i.orderId, assignmentId: i.assignmentId,
       vars: { body: [i.displayCode, clean(i.riderName, 30), nationalNumber(i.riderPhone)], button: 'STATUS_LINK' } };
+    case 'WA3_PIN': return { dedupKey: `assign:${i.assignmentId}:pin:r${i.resendCount}`, orderId: i.orderId, assignmentId: i.assignmentId, vars: { body: [s(i.pin)] } };
     case 'WA4': return { dedupKey: `WA4:${i.orderId}`, orderId: i.orderId, assignmentId: null, vars: { body: [i.displayCode], button: 'STATUS_LINK' } };
     case 'BOY_WA': return { dedupKey: `BOY_WA:${i.assignmentId}`, orderId: i.orderId, assignmentId: i.assignmentId,
       vars: { body: [i.displayCode, clean(i.areaTag, 40), i.paymentMode === 'COD' ? `COD ₹${rupees(i.totalPaise)}` : 'Prepaid'] } };
