@@ -27,7 +27,8 @@ export const PublicStatusResponseSchema = z.strictObject({
 export type PublicStatusResponse = z.infer<typeof PublicStatusResponseSchema>;
 
 /** #14 (C2:L578): the PIN is 4 digits (C1:L346). */
-export const PinResponseSchema = z.strictObject({ delivery_pin: z.string().regex(/^\d{4}$/), expires_at: z.string() });
+/** BD-163: the rider's phone comes with the PIN (cookie-gated #14 only; `?t=` status stays zero-PII, G2). */
+export const PinResponseSchema = z.strictObject({ delivery_pin: z.string().regex(/^\d{4}$/), expires_at: z.string(), rider_phone_e164: z.string().regex(/^\+91[6-9]\d{9}$/) });
 
 export const ReceiptLineSchema = z.strictObject({
   name: z.string(), variant_label: z.string(), qty: z.number().int().positive(),

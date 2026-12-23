@@ -605,6 +605,14 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                 <p className="mt-1 mb-0 text-[11px] font-medium text-muted-ink tabular-nums">
                   Valid until {formatIstDateTime(pinData.expires_at)}
                 </p>
+                {/* BD-163 (owner 2026-12-23): call the rider; only this order's own customer gets the number (#14) */}
+                <a
+                  href={`tel:${pinData.rider_phone_e164}`}
+                  className="mt-3 inline-flex min-h-11 items-center justify-center rounded-lg border-2 border-dark-espresso bg-crisp-white px-4 text-sm font-extrabold text-dark-espresso tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-espresso"
+                >
+                  {locale === 'te' ? 'రైడర్‌కు కాల్ చేయండి' : 'Call rider'}{' '}
+                  {pinData.rider_phone_e164.slice(3, 8)} {pinData.rider_phone_e164.slice(8)}
+                </a>
               </section>
             ) : !isTerminal && pinAuthRequired ? (
               <section

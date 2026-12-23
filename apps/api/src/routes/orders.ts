@@ -91,12 +91,13 @@ export function registerOrderRoutes(routes: Registry, deps: { db: Kysely<DB>; ke
     const { id } = OrderIdParamsSchema.parse(req.params);
     const o = await orderById(db, id);
     if (!o || !(await cookieOwns(db, req, o))) throw new ApiError('PIN_ACCESS_DENIED');
-    const a = (await sql<{ c: string; exp: Date }>`
-      SELECT otp_ciphertext AS c, otp_expires_at AS exp FROM delivery_assignments
-       WHERE order_id = ${o.id}::uuid AND status = ANY(${LIVE_ASSIGNMENT}::text[]) ORDER BY created_at DESC LIMIT 1`.execute(db)).rows[0];
+    const a = (await sql<{ c: string; exp: Date; rider_phone: string }>`
+      SELECT da.otp_ciphertext AS c, da.otp_expires_at AS exp, s.phone_e164 AS rider_phone FROM delivery_assignments da JOIN staff_users s ON s.id = da.rider_id
+       WHERE da.order_id = ${o.id}::uuid AND da.status = ANY(${LIVE_ASSIGNMENT}::text[]) ORDER BY da.created_at DESC LIMIT 1`.execute(db)).rows[0];
     if (!a) throw new ApiError('NOT_FOUND'); // no rider assigned yet, or already delivered
     void reply.header('cache-control', 'no-store');
-    return { delivery_pin: open(deps.keys, { enc: a.c }, ASSIGNMENT_PIN_PURPOSE), expires_at: a.exp.toISOString() };
+    // BD-163: the rider's phone too (owner 2026-12-23), so the customer can call them; same cookie gate as the PIN
+    return { delivery_pin: open(deps.keys, { enc: a.c }, ASSIGNMENT_PIN_PURPOSE), expires_at: a.exp.toISOString(), rider_phone_e164: a.rider_phone };
   } });
 
   // #16: two-shape receipt (BD-R22). COUNTER/ADMIN (attached by the registry) see the customer; a `?t=` holder sees

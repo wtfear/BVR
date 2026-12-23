@@ -161,7 +161,7 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
         });
       }
       if (path === `/orders/${TEST_OID}/pin`) {
-        return Promise.resolve({ delivery_pin: '4821', expires_at: '2026-12-12T23:59:00Z' });
+        return Promise.resolve({ delivery_pin: '4821', expires_at: '2026-12-12T23:59:00Z', rider_phone_e164: '+919000000004' });
       }
       throw new Error(`Unexpected GET ${path}`);
     });
@@ -179,6 +179,8 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
     expect(screen.getByText('Order Received ●')).toBeInTheDocument();
     expect(screen.queryByText('Preparing')).toBeNull();
     expect(screen.getByText('4 8 2 1')).toBeInTheDocument();
+    // BD-163: the rider's phone next to the PIN, as a call link
+    expect(screen.getByRole('link', { name: /Call rider 90000 00004/ })).toHaveAttribute('href', 'tel:+919000000004');
 
     // Pause when tab hidden -> 25s elapses with zero extra polls
     const callsBeforeHide = getSpy.mock.calls.filter(([p]) => String(p).includes('public-status')).length;
@@ -226,7 +228,7 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
         });
       }
       if (String(path).includes('/pin')) {
-        return Promise.resolve({ delivery_pin: '7788', expires_at: '2026-12-12T23:59:00Z' });
+        return Promise.resolve({ delivery_pin: '7788', expires_at: '2026-12-12T23:59:00Z', rider_phone_e164: '+919000000004' });
       }
       throw new Error(`Unexpected GET ${path}`);
     });
@@ -266,7 +268,7 @@ describe('Sector 4 — Return Polling, Tracker, PIN Unlock, Doorstep UPI & Invoi
       }
       if (path.endsWith('/pin')) {
         if (!pinUnlocked) return Promise.reject(new ApiClientError(401, 'UNAUTHENTICATED', 'Reauth required'));
-        return Promise.resolve({ delivery_pin: '7391', expires_at: '2026-12-12T23:59:00Z' });
+        return Promise.resolve({ delivery_pin: '7391', expires_at: '2026-12-12T23:59:00Z', rider_phone_e164: '+919000000004' });
       }
       if (path.includes('/receipt')) {
         return Promise.resolve({

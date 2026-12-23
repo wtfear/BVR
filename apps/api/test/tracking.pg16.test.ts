@@ -114,7 +114,9 @@ describe('#14 delivery PIN (IDOR-safe, RT-19b; C2:L578, C1:L550)', () => {
     const r = await pin(p.order, { ngr_order_sess: p.orderSess });
     expect(r.statusCode).toBe(200);
     const cur = await currentPin(aid);
-    expect(r.json()).toEqual({ delivery_pin: cur.pin, expires_at: cur.exp.toISOString() });
+    // BD-163 (owner 2026-12-23): the rider's phone with the PIN, only for the order's own customer (never on ?t=, G2)
+    const rider = (await h.q<{ p: string }>('SELECT s.phone_e164 AS p FROM delivery_assignments a JOIN staff_users s ON s.id = a.rider_id WHERE a.id = $1', [aid])).rows[0]!.p;
+    expect(r.json()).toEqual({ delivery_pin: cur.pin, expires_at: cur.exp.toISOString(), rider_phone_e164: rider });
     expect(r.headers['cache-control']).toBe('no-store');
   });
 
